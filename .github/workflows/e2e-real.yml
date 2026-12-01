@@ -1,22 +1,23 @@
-name: E2E QA — conta isolada
+name: E2E produção — somente leitura
 
 on:
   workflow_dispatch:
   schedule:
+    # Dias úteis às 08:00 no horário de Brasília (11:00 UTC).
     - cron: '0 11 * * 1-5'
 
 permissions:
   contents: read
 
 concurrency:
-  group: e2e-qa
+  group: e2e-production-readonly
   cancel-in-progress: false
 
 jobs:
   e2e:
-    name: E2E em ambiente e conta de QA
+    name: E2E produção (read-only)
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 15
 
     steps:
       - name: Checkout
@@ -29,24 +30,17 @@ jobs:
           cache: npm
           cache-dependency-path: package-lock.json
 
-      - name: Validate QA configuration
+      - name: Validate required secrets
         env:
-          E2E_BASE_URL: ${{ secrets.E2E_QA_BASE_URL }}
-          E2E_QA_EMAIL: ${{ secrets.E2E_QA_EMAIL }}
-          E2E_QA_PASSWORD: ${{ secrets.E2E_QA_PASSWORD }}
+          E2E_EMAIL: ${{ secrets.E2E_EMAIL }}
+          E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
         shell: bash
         run: |
           set -euo pipefail
-          if [ -z "$E2E_BASE_URL" ] || [ -z "$E2E_QA_EMAIL" ] || [ -z "$E2E_QA_PASSWORD" ]; then
-            echo "::error::Configure E2E_QA_BASE_URL, E2E_QA_EMAIL e E2E_QA_PASSWORD em GitHub Actions Secrets."
+          if [[ -z "$E2E_EMAIL" || -z "$E2E_PASSWORD" ]]; then
+            echo "::error::Configure E2E_EMAIL e E2E_PASSWORD em Settings > Secrets and variables > Actions."
             exit 1
           fi
-          node -e "
-            const u = new URL(process.env.E2E_BASE_URL);
-            if (u.protocol !== 'https:') throw new Error('O ambiente E2E deve usar HTTPS.');
-            if (u.hostname === 'contabilidade-pj.vercel.app') throw new Error('Execução bloqueada: o E2E não pode alterar a produção.');
-            console.log('Ambiente QA validado:', u.origin);
-          "
 
       - name: Install dependencies
         run: npm ci
@@ -57,18 +51,17 @@ jobs:
       - name: Install Playwright browser
         run: npx playwright install --with-deps chromium
 
-      - name: Run E2E
+      - name: Run read-only production E2E
         env:
-          CI: true
-          E2E_BASE_URL: ${{ secrets.E2E_QA_BASE_URL }}
-          E2E_QA_EMAIL: ${{ secrets.E2E_QA_EMAIL }}
-          E2E_QA_PASSWORD: ${{ secrets.E2E_QA_PASSWORD }}
+          E2E_BASE_URL: https://contabilidade-pj.vercel.app
+          E2E_EMAIL: ${{ secrets.E2E_EMAIL }}
+          E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
         run: npx playwright test --config=playwright.config.js
 
       - name: Upload Playwright report
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: playwright-report
+          name: playwright-production-readonly-report
           path: playwright-report/
           if-no-files-found: ignore
