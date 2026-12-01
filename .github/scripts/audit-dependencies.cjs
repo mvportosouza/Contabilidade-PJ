@@ -7,6 +7,7 @@ const { spawnSync } = require('node:child_process');
 // dependency advisory in braces. Remove this entry once upstream publishes a
 // fixed release and the dependency tree no longer reports this GHSA.
 const ALLOWED_ADVISORIES = new Set(['GHSA-VFJ7-8CJW-P6XM']);
+const ALLOWLIST_EXPIRES_ON = '2026-12-15';
 const BLOCKING_SEVERITIES = new Set(['high', 'critical']);
 
 function runNpm(args) {
@@ -33,6 +34,12 @@ function printOutput(result) {
   if (result.stderr.trim()) process.stderr.write(result.stderr.endsWith('\n') ? result.stderr : `${result.stderr}\n`);
 }
 
+if (new Date().toISOString().slice(0, 10) > ALLOWLIST_EXPIRES_ON) {
+  console.error(`FAIL: temporary advisory exception expired on ${ALLOWLIST_EXPIRES_ON}; review and remove it.`);
+  process.exit(1);
+}
+
+console.log(`Temporary advisory exception review deadline: ${ALLOWLIST_EXPIRES_ON}`);
 console.log('== Blocking audit: production dependencies ==');
 const productionAudit = runNpm(['audit', '--omit=dev', '--audit-level=high']);
 printOutput(productionAudit);
