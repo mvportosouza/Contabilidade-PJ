@@ -96,7 +96,7 @@ function App() {
       // Os valores de referência entram no cálculo em memória.
       // A persistência continua reservada às ações explícitas do usuário.
       setFavs(fv); setCtbMap(ct); setIrrfMap(irrf); setPfOtherIncomeMap(pfOther); setSaldoDia01Map(saldoMap); setPlManual(seededPL);
-      const updated=await cascadePL(t,seededPL);
+      const updated=await cascadePL(t,seededPL,{persist:false});
       setTxs(t); setPlMap(updated);
        hydratedRef.current = true;
     })();
@@ -573,7 +573,7 @@ const handleSubmit=async()=>{
       // version/schema checks, unknown-field checks and collection limits.
       const d=normalizeBackup(backupData);
       const {txs:txData,favs:favData,plMap:plData,plManual:manualData,ctbMap:ctbData,irrfMap:irrfData,pfOtherIncomeMap:pfOtherData,saldoMap:saldoData}=d;
-      const up=await cascadePL(txData,manualData);
+      const up=await cascadePL(txData,manualData,{persist:false});
 
       // One storage transaction replaces the complete application state.
       // No individual backup field is persisted before this point.
