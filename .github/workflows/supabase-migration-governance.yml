@@ -16,6 +16,8 @@ on:
       - "docs/SUPABASE_NEW_TABLE_AUDIT.md"
       - ".github/workflows/supabase-migration-governance.yml"
   workflow_dispatch:
+  schedule:
+    - cron: '30 11 * * 1-5'
 
 # Read-only governance workflow.
 # It never connects to Supabase and never changes the repository.
@@ -123,6 +125,50 @@ jobs:
             "docs/SUPABASE_NEW_TABLE_AUDIT.md"
 
           echo "Governance documentation verified."
+
+      - name: Compare local and remote migration history (read-only)
+        if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "$SUPABASE_DB_URL" ]; then
+            echo "::error::Configure o secret SUPABASE_DB_URL no GitHub para habilitar a comparação remota."
+            exit 1
+          fi
+
+          # This command only reads the migration history table. It does not
+          # apply, repair, or alter migrations in the production database.
+          npx --yes supabase@2 migration list --db-url "$SUPABASE_DB_URL" | tee migration-parity.txt
+
+          node <<'NODE'
+          const fs = require('node:fs');
+          const output = fs.readFileSync('migration-parity.txt', 'utf8').replace(/\x1b\[[0-9;]*m/g, '');
+          const rows = output.split(/\r?\n/).map((line) => line.split('│').map((cell) => cell.trim()));
+          const mismatches = [];
+          for (const cells of rows) {
+            if (cells.length < 3) continue;
+            const local = cells[0].match(/\b\d{14}\b/)?.[0] || '';
+            const remote = cells[1].match(/\b\d{14}\b/)?.[0] || '';
+            if (!local && !remote) continue;
+            if (!local || !remote || local !== remote) mismatches.push({ local, remote });
+          }
+          if (mismatches.length) {
+            console.error('Migration history mismatch detected. No automatic repair was attempted.');
+            for (const item of mismatches) console.error(`LOCAL=${item.local || '(missing)'} REMOTE=${item.remote || '(missing)'}`);
+            process.exit(1);
+          }
+          console.log('Local and remote migration histories are aligned.');
+          NODE
+
+      - name: Upload migration parity report
+        if: always() && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+        uses: actions/upload-artifact@v6
+        with:
+          name: supabase-migration-parity
+          path: migration-parity.txt
+          if-no-files-found: ignore
 
       - name: Confirm read-only scope
         run: |
