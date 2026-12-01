@@ -75,10 +75,8 @@ function App() {
       const fv=sortFavorites(await sGet("pj_favs2")||[]);
       const pl=await sGet("pj_pl")||{};
       const pmStored=await sGet("pj_plm")||{};
+      // Reconcilia em memória durante a hidratação, sem gravar no login.
       const pm=reconcileLegacyAccountingPL(pmStored);
-      if (JSON.stringify(pm) !== JSON.stringify(pmStored)) {
-        await sSet("pj_plm", pm);
-      }
       const ct=await sGet("pj_ctb")||{};
       const storedIrrf=await sGet("pj_irrf")||{};
       const pfOther=await sGet("pj_pf_outros")||{};
@@ -88,18 +86,15 @@ function App() {
       const irrf=Object.fromEntries(
         Object.entries(storedIrrf).filter(([, value]) => Number(value) > 0)
       );
-      if (JSON.stringify(irrf) !== JSON.stringify(storedIrrf)) {
-        await sSet("pj_irrf", irrf);
-      }
+      // A filtragem é aplicada em memória; não grava durante a hidratação.
       // Os valores de referência são semeados apenas em um estado
       // já existente do usuário. Assim, "Excluir Todos os Dados" realmente
       // deixa a conta sem dados e não recria valores automaticamente.
       const seededPL = t.length > 0
         ? { ...ACCOUNTING_PL_BY_MONTH, ...pm }
         : pm;
-      if (t.length > 0 && JSON.stringify(seededPL) !== JSON.stringify(pm)) {
-        await sSet("pj_plm", seededPL);
-      }
+      // Os valores de referência entram no cálculo em memória.
+      // A persistência continua reservada às ações explícitas do usuário.
       setFavs(fv); setCtbMap(ct); setIrrfMap(irrf); setPfOtherIncomeMap(pfOther); setSaldoDia01Map(saldoMap); setPlManual(seededPL);
       const updated=await cascadePL(t,seededPL);
       setTxs(t); setPlMap(updated);
