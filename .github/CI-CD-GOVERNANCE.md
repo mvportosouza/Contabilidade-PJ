@@ -29,3 +29,11 @@ The dependency repair workflow is therefore manual (`workflow_dispatch`) and rea
 ## CI
 
 CI may run on Pull Requests and after merges to `main`. CI validates the submitted code but does not write it back to the repository.
+
+## QA E2E
+
+The real E2E suite runs only against a dedicated HTTPS QA deployment and a dedicated synthetic-data account. The workflow blocks the production hostname. Required GitHub Actions secrets: `E2E_QA_BASE_URL`, `E2E_QA_EMAIL`, and `E2E_QA_PASSWORD`.
+
+## Supabase migration history
+
+The scheduled/manual governance check runs `supabase migration list` against `SUPABASE_DB_URL`. It is read-only and fails on local/remote history differences. It never runs `db push`, `migration repair`, or any DDL/DML operation.
