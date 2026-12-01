@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 
-const email = process.env.E2E_EMAIL
-const password = process.env.E2E_PASSWORD
+const email = process.env.E2E_QA_EMAIL
+const password = process.env.E2E_QA_PASSWORD
 
 // A suíte real só executa quando as credenciais de QA existem no ambiente.
 test.skip(!email || !password, 'Configure E2E_EMAIL e E2E_PASSWORD.')
