@@ -3,8 +3,7 @@ import { test, expect } from '@playwright/test'
 const email = process.env.E2E_EMAIL
 const password = process.env.E2E_PASSWORD
 
-// Bloqueia no navegador qualquer escrita no Supabase REST antes de ela
-// alcançar a produção. A tentativa continua sendo registrada e reprova o teste.
+// Bloqueia escritas no Supabase REST antes que alcancem o banco.
 async function installReadOnlyGuard(context, attemptedDatabaseWrites) {
   await context.route('**/rest/v1/**', async route => {
     const request = route.request()
@@ -26,11 +25,12 @@ async function installReadOnlyGuard(context, attemptedDatabaseWrites) {
 test.describe('E2E produção — somente leitura', () => {
   let attemptedDatabaseWrites = []
 
-  test.beforeEach(async ({ page, context }) => {
+  test.beforeEach(async ({ page, context }, testInfo) => {
     attemptedDatabaseWrites = []
-    // Instalar antes do primeiro acesso à aplicação é essencial: a proteção
-    // também cobre gravações disparadas automaticamente durante o login.
     await installReadOnlyGuard(context, attemptedDatabaseWrites)
+
+    // O teste de visitante não deve autenticar a página principal.
+    if (testInfo.title.startsWith('acesso sem autenticação')) return
 
     if (!email || !password) {
       throw new Error('Configure os secrets E2E_EMAIL e E2E_PASSWORD no GitHub Actions.')
@@ -54,7 +54,7 @@ test.describe('E2E produção — somente leitura', () => {
   test.afterEach(async () => {
     expect(
       attemptedDatabaseWrites,
-      `O E2E de produção tentou realizar operações de escrita (bloqueadas antes de chegar ao banco): ${attemptedDatabaseWrites.join('; ')}`,
+      `O E2E de produção tentou realizar operações de escrita: ${attemptedDatabaseWrites.join('; ')}`,
     ).toEqual([])
   })
 
