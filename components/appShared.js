@@ -85,7 +85,7 @@ const storedMoneyInput = value => value ? fmtIn(String(Math.round(Number(value) 
 /* ─── Storage / Supabase ─────────────────────────── */
 
 /* ─── Tax Calculations ───────────────────────────── */
-async function cascadePL(txs, manual = {}) {
+async function cascadePL(txs, manual = {}, { persist = true } = {}) {
   const keys = new Set();
 
   (txs || [])
@@ -116,7 +116,9 @@ async function cascadePL(txs, manual = {}) {
     map[key] = calcRecommendedPL(txs, map, yNum, mNum);
   }
 
-  await sSet("pj_pl", map);
+  // Durante hidratação e cálculos de apresentação, o mapa é derivado em memória.
+  // A persistência só ocorre quando a chamada vem de uma ação explícita.
+  if (persist) await sSet("pj_pl", map);
   return map;
 }
 
