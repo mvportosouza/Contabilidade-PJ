@@ -1,10 +1,8 @@
 name: E2E Preview — somente leitura
 
 on:
-  pull_request:
-    branches:
-      - main
-    types: [opened, synchronize, reopened, ready_for_review]
+  deployment_status:
+    types: [success]
   workflow_dispatch:
     inputs:
       preview_url:
@@ -16,19 +14,21 @@ permissions:
   contents: read
 
 concurrency:
-  group: e2e-preview-${{ github.event.pull_request.number || github.ref }}
+  group: e2e-preview-${{ github.event.deployment.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
   e2e-preview:
     name: E2E Preview (read-only)
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'deployment_status' && github.event.deployment_status.state == 'success')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
 
     steps:
-      - name: Checkout
+      - name: Checkout deployment commit
         uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.deployment.sha || github.sha }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v6.5.0
@@ -47,28 +47,28 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-
           if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
             candidate="$INPUT_PREVIEW_URL"
           else
+            if [[ "${DEPLOYMENT_ENVIRONMENT,,}" != *preview* ]]; then
+              echo "::notice::Deployment ignorado: o ambiente não é Preview."
+              exit 0
+            fi
             candidate="$DEPLOYMENT_URL"
           fi
-
           if [[ -z "$candidate" ]]; then
-            echo "::error::A URL do deployment Preview não foi fornecida. Execute manualmente informando a URL do deployment Preview da Vercel."
+            echo "::error::URL do Preview ausente. No modo manual, informe a URL do deployment Preview da Vercel."
             exit 1
           fi
-
           node - "$candidate" <<'NODE'
           const value = process.argv[2];
           let url;
           try { url = new URL(value); } catch { throw new Error('URL Preview inválida.'); }
           if (url.protocol !== 'https:') throw new Error('Preview deve usar HTTPS.');
-          if (!url.hostname.endsWith('.vercel.app')) throw new Error('Preview deve ser um deployment hospedado em vercel.app.');
+          if (!url.hostname.endsWith('.vercel.app')) throw new Error('Preview deve estar hospedado em vercel.app.');
           if (url.hostname === 'contabilidade-pj.vercel.app') throw new Error('O domínio de produção está proibido neste workflow.');
           console.log(`Preview validado: https://${url.hostname}`);
           NODE
-
           echo "base_url=$candidate" >> "$GITHUB_OUTPUT"
 
       - name: Validate required secrets
