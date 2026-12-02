@@ -20,6 +20,56 @@ async function installReadOnlyGuard(context, attemptedDatabaseWrites) {
   })
 }
 
+
+// Captura a causa raiz quando o Next.js entrega o HTML, mas o React não monta a UI.
+function attachBrowserDiagnostics(page) {
+  const diagnostics = { pageErrors: [], consoleErrors: [], failedRequests: [] }
+
+  page.on('pageerror', error => {
+    diagnostics.pageErrors.push(error?.stack || error?.message || String(error))
+  })
+  page.on('console', message => {
+    if (message.type() === 'error') diagnostics.consoleErrors.push(message.text())
+  })
+  page.on('requestfailed', request => {
+    diagnostics.failedRequests.push({
+      url: request.url(),
+      method: request.method(),
+      failure: request.failure()?.errorText || 'Falha sem detalhe',
+    })
+  })
+
+  return diagnostics
+}
+
+async function getBrowserState(page) {
+  return page.evaluate(() => {
+    const root = document.querySelector('#__next')
+    return {
+      url: location.href,
+      readyState: document.readyState,
+      title: document.title,
+      nextRootExists: Boolean(root),
+      nextRootChildren: root?.children.length ?? null,
+      nextRootText: root?.innerText?.slice(0, 1200) ?? '',
+      nextRootHtml: root?.innerHTML?.slice(0, 4000) ?? '',
+      scripts: Array.from(document.scripts).map(script => script.src).filter(Boolean),
+      nextDataPresent: Boolean(window.__NEXT_DATA__),
+    }
+  }).catch(error => ({ stateReadError: error?.message || String(error) }))
+}
+
+async function expectVisibleWithDiagnostics(locator, page, diagnostics, description) {
+  try {
+    await expect(locator).toBeVisible({ timeout: 15_000 })
+  } catch (error) {
+    const browserState = await getBrowserState(page)
+    throw new Error(
+      `${description}. Diagnóstico do navegador: ${JSON.stringify({ ...diagnostics, browserState })}. Erro original: ${error?.message || error}`,
+    )
+  }
+}
+
 // Production E2E is intentionally read-only. Missing credentials fail the
 // workflow instead of silently skipping the suite.
 test.describe('E2E produção — somente leitura', () => {
@@ -27,6 +77,7 @@ test.describe('E2E produção — somente leitura', () => {
 
   test.beforeEach(async ({ page, context }, testInfo) => {
     attemptedDatabaseWrites = []
+    const diagnostics = attachBrowserDiagnostics(page)
     await installReadOnlyGuard(context, attemptedDatabaseWrites)
 
     // O teste de visitante não deve autenticar a página principal.
@@ -43,7 +94,12 @@ test.describe('E2E produção — somente leitura', () => {
     if (await signedOutButton.isVisible().catch(() => false)) return
 
     const authForm = page.locator('form').filter({ has: page.locator('input[type="email"]') })
-    await expect(authForm.locator('input[type="email"]')).toBeVisible({ timeout: 15_000 })
+    await expectVisibleWithDiagnostics(
+      authForm.locator('input[type="email"]'),
+      page,
+      diagnostics,
+      'A interface de autenticação não foi montada no navegador',
+    )
     await authForm.locator('input[type="email"]').fill(email)
     await authForm.locator('input[type="password"]').fill(password)
     await authForm.locator('button[type="submit"]').click()
@@ -70,8 +126,14 @@ test.describe('E2E produção — somente leitura', () => {
     try {
       await installReadOnlyGuard(guestContext, attemptedDatabaseWrites)
       const guest = await guestContext.newPage()
+      const diagnostics = attachBrowserDiagnostics(guest)
       await guest.goto('/')
-      await expect(guest.locator('input[type="email"]')).toBeVisible({ timeout: 15_000 })
+      await expectVisibleWithDiagnostics(
+        guest.locator('input[type="email"]'),
+        guest,
+        diagnostics,
+        'A tela de login do visitante não foi montada no navegador',
+      )
       await expect(guest.getByRole('button', { name: 'Criar conta', exact: true })).toBeVisible()
     } finally {
       await guestContext.close()

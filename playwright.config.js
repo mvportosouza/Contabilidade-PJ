@@ -17,6 +17,10 @@ if (process.env.CI && e2eTarget === 'preview') {
   if (!isVercelPreview) {
     throw new Error('E2E Preview exige uma URL HTTPS de deployment Vercel diferente do domínio de produção.')
   }
+
+  if (!process.env.VERCEL_AUTOMATION_BYPASS_SECRET) {
+    throw new Error('Configure o secret VERCEL_AUTOMATION_BYPASS_SECRET no GitHub Actions para acessar o Preview protegido.')
+  }
 }
 
 if (!['production', 'preview'].includes(e2eTarget)) {
@@ -34,7 +38,17 @@ export default defineConfig({
   reporter: process.env.CI ? [['html', { outputFolder: 'playwright-report', open: 'never' }], ['list']] : 'list',
   use: {
     baseURL,
-    trace: 'retain-on-failure',
+    ...(e2eTarget === 'preview'
+      ? {
+          extraHTTPHeaders: {
+            'x-vercel-protection-bypass': process.env.VERCEL_AUTOMATION_BYPASS_SECRET,
+            'x-vercel-set-bypass-cookie': 'true',
+          },
+        }
+      : {}),
+    // Preview usa bypass header secreto; não gravar headers/segredos em traces.
+    // A coleta de erros do navegador é feita diretamente pela suíte E2E.
+    trace: e2eTarget === 'preview' ? 'off' : 'retain-on-failure',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',
     serviceWorkers: 'allow',
