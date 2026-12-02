@@ -1,10 +1,26 @@
 import { defineConfig, devices } from '@playwright/test'
 
 const baseURL = process.env.E2E_BASE_URL || 'https://contabilidade-pj.vercel.app'
+const e2eTarget = process.env.E2E_TARGET || 'production'
 const productionHost = 'contabilidade-pj.vercel.app'
+const parsedBaseURL = new URL(baseURL)
 
-if (process.env.CI && new URL(baseURL).hostname !== productionHost) {
+if (process.env.CI && e2eTarget === 'production' && parsedBaseURL.hostname !== productionHost) {
   throw new Error(`E2E de produção deve apontar exclusivamente para https://${productionHost}.`)
+}
+
+if (process.env.CI && e2eTarget === 'preview') {
+  const isVercelPreview = parsedBaseURL.protocol === 'https:'
+    && parsedBaseURL.hostname.endsWith('.vercel.app')
+    && parsedBaseURL.hostname !== productionHost
+
+  if (!isVercelPreview) {
+    throw new Error('E2E Preview exige uma URL HTTPS de deployment Vercel diferente do domínio de produção.')
+  }
+}
+
+if (!['production', 'preview'].includes(e2eTarget)) {
+  throw new Error(`E2E_TARGET inválido: ${e2eTarget}. Use production ou preview.`)
 }
 
 export default defineConfig({
