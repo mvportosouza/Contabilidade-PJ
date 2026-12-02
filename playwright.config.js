@@ -46,7 +46,9 @@ export default defineConfig({
           },
         }
       : {}),
-    trace: 'retain-on-failure',
+    // Preview usa bypass header secreto; não gravar headers/segredos em traces.
+    // A coleta de erros do navegador é feita diretamente pela suíte E2E.
+    trace: e2eTarget === 'preview' ? 'off' : 'retain-on-failure',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',
     serviceWorkers: 'allow',
