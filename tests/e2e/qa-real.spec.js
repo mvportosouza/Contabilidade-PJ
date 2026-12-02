@@ -21,9 +21,29 @@ async function installReadOnlyGuard(context, attemptedDatabaseWrites) {
 }
 
 
-// Captura a causa raiz quando o Next.js entrega o HTML, mas o React não monta a UI.
+// Captura falhas de rede, CSP e hidratação quando o HTML chega, mas o React não monta a UI.
 function attachBrowserDiagnostics(page) {
-  const diagnostics = { pageErrors: [], consoleErrors: [], failedRequests: [] }
+  const diagnostics = {
+    pageErrors: [],
+    consoleErrors: [],
+    failedRequests: [],
+    scriptResponses: [],
+    securityPolicyViolations: [],
+  }
+
+  // Executa antes dos scripts da aplicação para registrar violações CSP do documento.
+  page.addInitScript(() => {
+    window.__e2eSecurityPolicyViolations = []
+    document.addEventListener('securitypolicyviolation', event => {
+      window.__e2eSecurityPolicyViolations.push({
+        directive: event.effectiveDirective,
+        blockedURI: event.blockedURI,
+        disposition: event.disposition,
+        sourceFile: event.sourceFile,
+        lineNumber: event.lineNumber,
+      })
+    })
+  })
 
   page.on('pageerror', error => {
     diagnostics.pageErrors.push(error?.stack || error?.message || String(error))
@@ -32,11 +52,27 @@ function attachBrowserDiagnostics(page) {
     if (message.type() === 'error') diagnostics.consoleErrors.push(message.text())
   })
   page.on('requestfailed', request => {
+    const url = new URL(request.url())
     diagnostics.failedRequests.push({
-      url: request.url(),
+      url: `${url.origin}${url.pathname}`,
       method: request.method(),
+      resourceType: request.resourceType(),
       failure: request.failure()?.errorText || 'Falha sem detalhe',
     })
+  })
+  page.on('response', response => {
+    const request = response.request()
+    const url = new URL(response.url())
+    const isNextAsset = url.pathname.startsWith('/_next/')
+    const isScript = request.resourceType() === 'script'
+    if (isNextAsset || isScript) {
+      diagnostics.scriptResponses.push({
+        url: `${url.origin}${url.pathname}`,
+        status: response.status(),
+        resourceType: request.resourceType(),
+        contentType: response.headers()['content-type'] || '',
+      })
+    }
   })
 
   return diagnostics
@@ -45,16 +81,32 @@ function attachBrowserDiagnostics(page) {
 async function getBrowserState(page) {
   return page.evaluate(() => {
     const root = document.querySelector('#__next')
+    const nextData = window.__NEXT_DATA__
     return {
       url: location.href,
       readyState: document.readyState,
       title: document.title,
+      bodyText: document.body?.innerText?.slice(0, 1600) ?? '',
       nextRootExists: Boolean(root),
       nextRootChildren: root?.children.length ?? null,
       nextRootText: root?.innerText?.slice(0, 1200) ?? '',
       nextRootHtml: root?.innerHTML?.slice(0, 4000) ?? '',
       scripts: Array.from(document.scripts).map(script => script.src).filter(Boolean),
-      nextDataPresent: Boolean(window.__NEXT_DATA__),
+      nextDataPresent: Boolean(nextData),
+      nextBuildId: nextData?.buildId || null,
+      nextPage: nextData?.page || null,
+      securityPolicyViolations: window.__e2eSecurityPolicyViolations || [],
+      performanceResources: performance.getEntriesByType('resource')
+        .filter(entry => /\/_next\//.test(entry.name))
+        .map(entry => ({
+          name: (() => {
+            const url = new URL(entry.name)
+            return `${url.origin}${url.pathname}`
+          })(),
+          duration: Math.round(entry.duration),
+          transferSize: entry.transferSize || 0,
+        }))
+        .slice(-40),
     }
   }).catch(error => ({ stateReadError: error?.message || String(error) }))
 }
@@ -236,7 +288,18 @@ test.describe('E2E produção — somente leitura', () => {
   test('smoke test — não há erros de console na navegação inicial', async ({ page }) => {
     const errors = []
     page.on('console', message => {
-      if (message.type() === 'error') errors.push(message.text())
+      if (message.type() !== 'error') return
+
+      const errorText = message.text()
+      const isVercelPreviewFeedbackCsp =
+        process.env.E2E_TARGET === 'preview'
+        && errorText.includes(
+          "Loading the script 'https://vercel.live/_next-live/feedback/feedback.js' violates the following Content Security Policy directive",
+        )
+
+      // A Vercel injeta esse script de feedback nos Previews. A CSP da aplicação
+      // o bloqueia corretamente; isso não é erro de execução da aplicação.
+      if (!isVercelPreviewFeedbackCsp) errors.push(errorText)
     })
 
     await page.reload()
