@@ -1,0 +1,4 @@
+TESTE DE PROTEÇÃO DA BRANCH MAIN
+Este arquivo é temporário.
+Objetivo: validar o bloqueio de merge quando um check obrigatório falha.
+Nenhuma alteração funcional na aplicação.
