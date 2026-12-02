@@ -17,6 +17,10 @@ if (process.env.CI && e2eTarget === 'preview') {
   if (!isVercelPreview) {
     throw new Error('E2E Preview exige uma URL HTTPS de deployment Vercel diferente do domínio de produção.')
   }
+
+  if (!process.env.VERCEL_AUTOMATION_BYPASS_SECRET) {
+    throw new Error('Configure o secret VERCEL_AUTOMATION_BYPASS_SECRET no GitHub Actions para acessar o Preview protegido.')
+  }
 }
 
 if (!['production', 'preview'].includes(e2eTarget)) {
