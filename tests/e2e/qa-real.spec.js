@@ -288,7 +288,18 @@ test.describe('E2E produção — somente leitura', () => {
   test('smoke test — não há erros de console na navegação inicial', async ({ page }) => {
     const errors = []
     page.on('console', message => {
-      if (message.type() === 'error') errors.push(message.text())
+      if (message.type() !== 'error') return
+
+      const errorText = message.text()
+      const isVercelPreviewFeedbackCsp =
+        process.env.E2E_TARGET === 'preview'
+        && errorText.includes(
+          "Loading the script 'https://vercel.live/_next-live/feedback/feedback.js' violates the following Content Security Policy directive",
+        )
+
+      // A Vercel injeta esse script de feedback nos Previews. A CSP da aplicação
+      // o bloqueia corretamente; isso não é erro de execução da aplicação.
+      if (!isVercelPreviewFeedbackCsp) errors.push(errorText)
     })
 
     await page.reload()
