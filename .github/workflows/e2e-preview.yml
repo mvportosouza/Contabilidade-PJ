@@ -48,7 +48,7 @@ jobs:
 
       - name: Localizar URL do Preview da Vercel
         id: preview
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_PREVIEW_URL: ${{ inputs.preview_url }}
