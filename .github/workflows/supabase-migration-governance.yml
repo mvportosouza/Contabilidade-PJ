@@ -19,8 +19,8 @@ on:
   schedule:
     - cron: '30 11 * * 1-5'
 
-# Read-only governance workflow.
-# It never connects to Supabase and never changes the repository.
+# Governance checks are read-only. The manual/scheduled parity step reads
+# Supabase migration history; it never applies or repairs migrations.
 permissions:
   contents: read
 
@@ -53,7 +53,6 @@ jobs:
           found=0
           while IFS= read -r -d '' file; do
             found=1
-
             if [ ! -s "$file" ]; then
               echo "::error file=$file::Migration file is empty."
               exit 1
@@ -86,10 +85,8 @@ jobs:
           fi
 
           echo "$changed"
-
           while IFS=$'\t' read -r status file; do
             [ -n "$file" ] || continue
-
             case "$status" in
               A)
                 case "$file" in
@@ -99,7 +96,6 @@ jobs:
                     exit 1
                     ;;
                 esac
-
                 if [ ! -s "$file" ]; then
                   echo "::error file=$file::New migration file is empty."
                   exit 1
@@ -114,19 +110,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-
           test -s "docs/SUPABASE_MIGRATION_LEDGER.md"
           test -s "docs/SUPABASE_NEW_TABLE_AUDIT.md"
-
           grep -Fq "Every future structural database change must have a corresponding migration" \
             "docs/SUPABASE_MIGRATION_LEDGER.md"
-
-          grep -Fq "supabase/migrations/" \
-            "docs/SUPABASE_NEW_TABLE_AUDIT.md"
-
+          grep -Fq "supabase/migrations/" "docs/SUPABASE_NEW_TABLE_AUDIT.md"
           echo "Governance documentation verified."
 
-      - name: Compare local and remote migration history (read-only)
+      - name: Verify production history against the documented ledger (read-only)
         if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
@@ -134,32 +125,58 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "$SUPABASE_DB_URL" ]; then
-            echo "::error::Configure o secret SUPABASE_DB_URL no GitHub para habilitar a comparação remota."
+            echo "::error::Configure o secret SUPABASE_DB_URL no GitHub para habilitar a auditoria remota."
             exit 1
           fi
 
-          # This command only reads the migration history table. It does not
-          # apply, repair, or alter migrations in the production database.
+          # migration list only reads local files and the remote migration ledger.
+          # It does not apply, repair, insert, update, or delete migrations.
           npx --yes supabase@2 migration list --db-url "$SUPABASE_DB_URL" | tee migration-parity.txt
 
           node <<'NODE'
           const fs = require('node:fs');
+          const ledger = fs.readFileSync('docs/SUPABASE_MIGRATION_LEDGER.md', 'utf8');
           const output = fs.readFileSync('migration-parity.txt', 'utf8').replace(/\x1b\[[0-9;]*m/g, '');
-          const rows = output.split(/\r?\n/).map((line) => line.split('│').map((cell) => cell.trim()));
-          const mismatches = [];
-          for (const cells of rows) {
-            if (cells.length < 3) continue;
-            const local = cells[0].match(/\b\d{14}\b/)?.[0] || '';
-            const remote = cells[1].match(/\b\d{14}\b/)?.[0] || '';
-            if (!local && !remote) continue;
-            if (!local || !remote || local !== remote) mismatches.push({ local, remote });
-          }
-          if (mismatches.length) {
-            console.error('Migration history mismatch detected. No automatic repair was attempted.');
-            for (const item of mismatches) console.error(`LOCAL=${item.local || '(missing)'} REMOTE=${item.remote || '(missing)'}`);
+
+          // The ledger is the authoritative record for intentionally retained
+          // historical production migrations. Local filenames are not required
+          // to have identical timestamps because the repository documents
+          // legacy renames/compaction and intentionally removed historical SQL.
+          const expectedRemote = new Set(
+            [...ledger.matchAll(/^\|\s*`(\d{14})`\s*\|/gm)].map((match) => match[1])
+          );
+          if (expectedRemote.size === 0) {
+            console.error('::error::No 14-digit production versions found in SUPABASE_MIGRATION_LEDGER.md.');
             process.exit(1);
           }
-          console.log('Local and remote migration histories are aligned.');
+
+          const actualRemote = new Set();
+          const localVersions = new Set();
+          for (const line of output.split(/\r?\n/)) {
+            const cells = line.split('│').map((cell) => cell.trim());
+            if (cells.length < 3) continue;
+            const local = cells[0].match(/\b\d{14}\b/)?.[0];
+            const remote = cells[1].match(/\b\d{14}\b/)?.[0];
+            if (local) localVersions.add(local);
+            if (remote) actualRemote.add(remote);
+          }
+
+          const undocumented = [...actualRemote].filter((version) => !expectedRemote.has(version));
+          const missingFromProduction = [...expectedRemote].filter((version) => !actualRemote.has(version));
+          if (undocumented.length || missingFromProduction.length) {
+            console.error('::error::Production migration history differs from the documented ledger. No automatic repair was attempted.');
+            for (const version of undocumented) console.error(`UNDOCUMENTED_REMOTE=${version}`);
+            for (const version of missingFromProduction) console.error(`LEDGER_NOT_FOUND_IN_REMOTE=${version}`);
+            process.exit(1);
+          }
+
+          const localOnly = [...localVersions].filter((version) => !actualRemote.has(version));
+          const remoteWithoutLocal = [...actualRemote].filter((version) => !localVersions.has(version));
+          console.log(`Production migration history matches the ledger (${actualRemote.size} versions).`);
+          console.log(`Local CLI versions: ${localVersions.size}; local-only versions: ${localOnly.length}; remote versions without identical local timestamps: ${remoteWithoutLocal.length}.`);
+          if (localOnly.length) console.log(`LOCAL_ONLY (informational): ${localOnly.join(', ')}`);
+          if (remoteWithoutLocal.length) console.log(`REMOTE_WITHOUT_IDENTICAL_LOCAL_TIMESTAMP (documented historical state): ${remoteWithoutLocal.join(', ')}`);
+          console.log('Historical timestamp/name differences are informational and are not automatically repaired.');
           NODE
 
       - name: Upload migration parity report
@@ -174,5 +191,6 @@ jobs:
         run: |
           echo "Governance checks completed."
           echo "No Supabase DDL/DML was executed."
+          echo "No migration apply or repair was performed."
           echo "No GitHub write operation was requested."
           echo "No Vercel configuration was changed."
