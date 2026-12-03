@@ -153,7 +153,7 @@ jobs:
           const actualRemote = new Set();
           const localVersions = new Set();
           for (const line of output.split(/\r?\n/)) {
-            const cells = line.split('│').map((cell) => cell.trim());
+            const cells = line.split('|').map((cell) => cell.trim());
             if (cells.length < 3) continue;
             const local = cells[0].match(/\b\d{14}\b/)?.[0];
             const remote = cells[1].match(/\b\d{14}\b/)?.[0];
