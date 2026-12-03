@@ -3,8 +3,8 @@ name: E2E produção — somente leitura
 on:
   workflow_dispatch:
   schedule:
-    # Dias úteis às 08:00 no horário de Brasília (11:00 UTC).
-    - cron: '17 11 * * 1-5'
+    # Todos os dias às 08:37 no horário de Brasília (11:37 UTC).
+    - cron: '37 11 * * *'
   push:
     branches:
       - main
