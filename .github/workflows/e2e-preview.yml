@@ -1,9 +1,8 @@
 name: E2E Preview — somente leitura
 
 on:
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
+  pull_request:
+    types: [opened, synchronize, reopened]
   workflow_dispatch:
     inputs:
       preview_url:
@@ -19,17 +18,12 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: e2e-preview-${{ github.event.workflow_run.head_sha || inputs.preview_url || github.ref }}
+  group: e2e-preview-${{ github.event.pull_request.head.sha || inputs.preview_url || github.ref }}
   cancel-in-progress: true
 
 jobs:
   e2e-preview:
     name: E2E Preview (read-only)
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'workflow_run' &&
-       github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.event == 'pull_request')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
 
@@ -45,8 +39,8 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_PREVIEW_URL: ${{ inputs.preview_url }}
-          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
-          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         with:
           script: |
             const eventName = process.env.EVENT_NAME;
@@ -56,20 +50,22 @@ jobs:
             if (eventName === 'workflow_dispatch') {
               candidate = process.env.INPUT_PREVIEW_URL || '';
             } else {
+              const prNumber = Number(process.env.PR_NUMBER);
               const sha = process.env.HEAD_SHA;
-              const branch = process.env.HEAD_BRANCH;
-              const response = await github.rest.pulls.list({
+
+              if (!Number.isInteger(prNumber) || prNumber < 1 || !sha) {
+                throw new Error('Não foi possível identificar o PR e o commit de origem.');
+              }
+
+              const response = await github.rest.pulls.get({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
-                state: 'open',
-                per_page: 100,
+                pull_number: prNumber,
               });
-              pull = response.data.find(item =>
-                item.head.sha === sha && item.head.ref === branch
-              );
+              pull = response.data;
 
-              if (!pull) {
-                core.notice(`Nenhum PR aberto corresponde ao commit ${sha}; execução antiga ou PR já encerrado. E2E não será executado.`);
+              if (pull.state !== 'open' || pull.head.sha !== sha) {
+                core.notice(`O PR #${prNumber} não está aberto ou seu commit mudou. Execução cancelada para evitar testar uma revisão diferente.`);
                 core.setOutput('skip', 'true');
                 return;
               }
@@ -100,22 +96,32 @@ jobs:
                   issue_number: pull.number,
                   per_page: 100,
                 });
+
                 for (const comment of comments.data.reverse()) {
                   if (comment.user?.login !== 'vercel[bot]') continue;
-                  const match = comment.body.match(/\[Preview\]\((https:\/\/[^)]+\.vercel\.app)\)/i);
+                  const body = comment.body || '';
+                  const match = body.match(/\[Preview\]\((https:\/\/[^)]+\.vercel\.app)\)/i);
                   if (match) {
                     candidate = match[1];
                     break;
                   }
                 }
+
                 if (!candidate) await new Promise(resolve => setTimeout(resolve, 15000));
               }
             }
 
-            if (!candidate) throw new Error('A URL Preview da Vercel não apareceu no prazo. Confira o deployment e o comentário do vercel[bot].');
+            if (!candidate) {
+              throw new Error('A URL Preview da Vercel não apareceu no prazo. Confira o deployment e o comentário do vercel[bot].');
+            }
 
             let url;
-            try { url = new URL(candidate); } catch { throw new Error('URL Preview inválida.'); }
+            try {
+              url = new URL(candidate);
+            } catch {
+              throw new Error('URL Preview inválida.');
+            }
+
             if (url.protocol !== 'https:') throw new Error('Preview deve usar HTTPS.');
             if (!url.hostname.endsWith('.vercel.app')) throw new Error('Preview deve estar hospedado em vercel.app.');
             if (url.hostname === 'contabilidade-pj.vercel.app') throw new Error('O domínio de produção está proibido neste workflow.');
@@ -182,6 +188,7 @@ jobs:
             const skipped = process.env.SKIPPED === 'true';
             const success = process.env.E2E_OUTCOME === 'success';
             const conclusion = skipped ? 'cancelled' : (success ? 'success' : 'failure');
+
             await github.rest.checks.update({
               owner: context.repo.owner,
               repo: context.repo.repo,
@@ -192,7 +199,7 @@ jobs:
               output: {
                 title: skipped ? 'E2E Preview não executado' : (success ? 'E2E Preview aprovado' : 'E2E Preview reprovado'),
                 summary: skipped
-                  ? 'O PR não corresponde mais ao commit que iniciou o CI.'
+                  ? 'O PR não corresponde mais ao commit que iniciou o teste.'
                   : (success ? 'A suíte E2E read-only passou no Preview da Vercel.' : 'A suíte E2E Preview falhou. Consulte os logs desta execução do GitHub Actions.'),
               },
             });
