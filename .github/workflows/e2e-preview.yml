@@ -1,10 +1,9 @@
 name: E2E Preview — somente leitura
 
 on:
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
-  deployment_status:
-    types: [success]
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
   workflow_dispatch:
     inputs:
       preview_url:
@@ -13,12 +12,14 @@ on:
         type: string
 
 permissions:
+  actions: read
+  checks: write
   contents: read
-  pull-requests: read
   issues: read
+  pull-requests: read
 
 concurrency:
-  group: e2e-preview-${{ github.event.pull_request.number || github.event.deployment.sha || github.ref }}
+  group: e2e-preview-${{ github.event.workflow_run.head_sha || inputs.preview_url || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -26,59 +27,80 @@ jobs:
     name: E2E Preview (read-only)
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      github.event_name == 'pull_request' ||
-      (github.event_name == 'deployment_status' &&
-       github.event.deployment_status.state == 'success' &&
-       contains(github.event.deployment.environment, 'Preview'))
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'pull_request')
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 30
 
     steps:
-      - name: Checkout commit do PR ou deployment
+      - name: Checkout código confiável da main
         uses: actions/checkout@v5
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.event.deployment.sha || github.sha }}
+          ref: main
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v6.5.0
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: package-lock.json
-
-      - name: Localizar URL do Preview da Vercel
+      - name: Identificar PR e localizar Preview da Vercel
         id: preview
         uses: actions/github-script@v9
         env:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_PREVIEW_URL: ${{ inputs.preview_url }}
-          DEPLOYMENT_URL: ${{ github.event.deployment_status.target_url }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
         with:
           script: |
             const eventName = process.env.EVENT_NAME;
             let candidate = '';
+            let pull = null;
 
             if (eventName === 'workflow_dispatch') {
               candidate = process.env.INPUT_PREVIEW_URL || '';
-            } else if (eventName === 'deployment_status') {
-              candidate = process.env.DEPLOYMENT_URL || '';
             } else {
-              const pull_number = Number(process.env.PR_NUMBER);
-              if (!pull_number) throw new Error('Número do PR não encontrado.');
+              const sha = process.env.HEAD_SHA;
+              const branch = process.env.HEAD_BRANCH;
+              const response = await github.rest.pulls.list({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                state: 'open',
+                per_page: 100,
+              });
+              pull = response.data.find(item =>
+                item.head.sha === sha && item.head.ref === branch
+              );
 
-              // O comentário da Vercel contém o link Preview real. Aguarda a
-              // publicação do comentário porque o deploy pode terminar após o evento do PR.
-              const deadline = Date.now() + 10 * 60 * 1000;
+              if (!pull) {
+                core.notice(`Nenhum PR aberto corresponde ao commit ${sha}; execução antiga ou PR já encerrado. E2E não será executado.`);
+                core.setOutput('skip', 'true');
+                return;
+              }
+
+              core.setOutput('pr_number', String(pull.number));
+              core.setOutput('head_sha', sha);
+
+              const check = await github.rest.checks.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                name: 'E2E Preview (read-only)',
+                head_sha: sha,
+                status: 'in_progress',
+                details_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+                output: {
+                  title: 'E2E Preview em execução',
+                  summary: 'Aguardando o Preview da Vercel e executando a suíte read-only com código de teste confiável da main.',
+                },
+              });
+              core.setOutput('check_run_id', String(check.data.id));
+
+              // A URL real é publicada pelo bot da Vercel no PR. Aguarda o deploy.
+              const deadline = Date.now() + 12 * 60 * 1000;
               while (Date.now() < deadline && !candidate) {
-                const response = await github.rest.issues.listComments({
+                const comments = await github.rest.issues.listComments({
                   owner: context.repo.owner,
                   repo: context.repo.repo,
-                  issue_number: pull_number,
+                  issue_number: pull.number,
                   per_page: 100,
                 });
-
-                for (const comment of response.data.reverse()) {
+                for (const comment of comments.data.reverse()) {
                   if (comment.user?.login !== 'vercel[bot]') continue;
                   const match = comment.body.match(/\[Preview\]\((https:\/\/[^)]+\.vercel\.app)\)/i);
                   if (match) {
@@ -86,12 +108,11 @@ jobs:
                     break;
                   }
                 }
-
                 if (!candidate) await new Promise(resolve => setTimeout(resolve, 15000));
               }
             }
 
-            if (!candidate) throw new Error('A URL Preview da Vercel não apareceu no prazo de 10 minutos. Confira se o deployment do PR foi concluído.');
+            if (!candidate) throw new Error('A URL Preview da Vercel não apareceu no prazo. Confira o deployment e o comentário do vercel[bot].');
 
             let url;
             try { url = new URL(candidate); } catch { throw new Error('URL Preview inválida.'); }
@@ -103,6 +124,7 @@ jobs:
             core.setOutput('base_url', url.origin);
 
       - name: Validar Secrets obrigatórios
+        if: steps.preview.outputs.skip != 'true'
         env:
           E2E_EMAIL: ${{ secrets.E2E_EMAIL }}
           E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
@@ -110,25 +132,34 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ -z "$E2E_EMAIL" || -z "$E2E_PASSWORD" ]]; then
-            echo "::error::Configure E2E_EMAIL e E2E_PASSWORD em Settings > Secrets and variables > Actions."
-            exit 1
-          fi
-          if [[ -z "$VERCEL_AUTOMATION_BYPASS_SECRET" ]]; then
-            echo "::error::Configure VERCEL_AUTOMATION_BYPASS_SECRET em Settings > Secrets and variables > Actions."
+          if [[ -z "$E2E_EMAIL" || -z "$E2E_PASSWORD" || -z "$VERCEL_AUTOMATION_BYPASS_SECRET" ]]; then
+            echo "::error::Configure E2E_EMAIL, E2E_PASSWORD e VERCEL_AUTOMATION_BYPASS_SECRET em Settings > Secrets and variables > Actions."
             exit 1
           fi
 
+      - name: Setup Node.js
+        if: steps.preview.outputs.skip != 'true'
+        uses: actions/setup-node@v6.5.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: package-lock.json
+
       - name: Instalar dependências
+        if: steps.preview.outputs.skip != 'true'
         run: npm ci
 
       - name: Instalar Playwright test runner
+        if: steps.preview.outputs.skip != 'true'
         run: npm install --no-save --package-lock=false @playwright/test@1.62.1
 
       - name: Instalar Chromium
+        if: steps.preview.outputs.skip != 'true'
         run: npx playwright install --with-deps chromium
 
       - name: Executar E2E Preview somente leitura
+        id: e2e
+        if: steps.preview.outputs.skip != 'true'
         env:
           CI: true
           E2E_TARGET: preview
@@ -137,6 +168,34 @@ jobs:
           E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
         run: npx playwright test --config=playwright.config.js
+
+      - name: Atualizar resultado do check no PR
+        if: always() && steps.preview.outputs.check_run_id != ''
+        uses: actions/github-script@v9
+        env:
+          CHECK_RUN_ID: ${{ steps.preview.outputs.check_run_id }}
+          E2E_OUTCOME: ${{ steps.e2e.outcome }}
+          SKIPPED: ${{ steps.preview.outputs.skip }}
+        with:
+          script: |
+            if (!process.env.CHECK_RUN_ID) return;
+            const skipped = process.env.SKIPPED === 'true';
+            const success = process.env.E2E_OUTCOME === 'success';
+            const conclusion = skipped ? 'cancelled' : (success ? 'success' : 'failure');
+            await github.rest.checks.update({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              check_run_id: Number(process.env.CHECK_RUN_ID),
+              status: 'completed',
+              conclusion,
+              completed_at: new Date().toISOString(),
+              output: {
+                title: skipped ? 'E2E Preview não executado' : (success ? 'E2E Preview aprovado' : 'E2E Preview reprovado'),
+                summary: skipped
+                  ? 'O PR não corresponde mais ao commit que iniciou o CI.'
+                  : (success ? 'A suíte E2E read-only passou no Preview da Vercel.' : 'A suíte E2E Preview falhou. Consulte os logs desta execução do GitHub Actions.'),
+              },
+            });
 
       - name: Enviar relatório Playwright
         if: always()
