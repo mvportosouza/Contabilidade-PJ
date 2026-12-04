@@ -67,25 +67,40 @@ jobs:
               if (pull.state !== 'open' || pull.head.sha !== sha) {
                 core.notice(`O PR #${prNumber} não está aberto ou seu commit mudou. Execução cancelada para evitar testar uma revisão diferente.`);
                 core.setOutput('skip', 'true');
+                core.setOutput('skip_reason', 'stale-pr');
                 return;
               }
 
               core.setOutput('pr_number', String(pull.number));
               core.setOutput('head_sha', sha);
 
+              const isDependabot = pull.user?.login === 'dependabot[bot]';
               const check = await github.rest.checks.create({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
                 name: 'E2E Preview (read-only)',
                 head_sha: sha,
-                status: 'in_progress',
+                status: isDependabot ? 'completed' : 'in_progress',
+                ...(isDependabot ? {
+                  conclusion: 'success',
+                  completed_at: new Date().toISOString(),
+                } : {}),
                 details_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
                 output: {
-                  title: 'E2E Preview em execução',
-                  summary: 'Aguardando o Preview da Vercel e executando a suíte read-only com código de teste confiável da main.',
+                  title: isDependabot ? 'E2E Preview não aplicável para Dependabot' : 'E2E Preview em execução',
+                  summary: isDependabot
+                    ? 'O E2E Preview depende de secrets que não são disponibilizados em execuções do Dependabot. CI (lint, testes, build) e auditoria de dependências continuam sendo executados normalmente.'
+                    : 'Aguardando o Preview da Vercel e executando a suíte read-only com código de teste confiável da main.',
                 },
               });
               core.setOutput('check_run_id', String(check.data.id));
+
+              if (isDependabot) {
+                core.notice('E2E Preview ignorado para Dependabot: secrets não são disponibilizados nesse evento. Os checks de CI e auditoria continuam obrigatórios.');
+                core.setOutput('skip', 'true');
+                core.setOutput('skip_reason', 'dependabot');
+                return;
+              }
 
               // A URL real é publicada pelo bot da Vercel no PR. Aguarda o deploy.
               const deadline = Date.now() + 12 * 60 * 1000;
@@ -176,7 +191,7 @@ jobs:
         run: npx playwright test --config=playwright.config.js
 
       - name: Atualizar resultado do check no PR
-        if: always() && steps.preview.outputs.check_run_id != ''
+        if: always() && steps.preview.outputs.check_run_id != '' && steps.preview.outputs.skip_reason != 'dependabot'
         uses: actions/github-script@v9
         env:
           CHECK_RUN_ID: ${{ steps.preview.outputs.check_run_id }}
