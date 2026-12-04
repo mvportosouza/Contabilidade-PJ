@@ -150,7 +150,7 @@ These are immutable historical records. Do not rename or rewrite files/migration
 
 The baseline consists of production schema state, production migration history, repository migration directory and recorded security configuration. Where detailed schema properties are only available from the 2026-09-01 snapshot, that older observation is explicitly labeled; do not interpret it as a fresh 2026-11-26 re-audit.
 
-The production cleanup verification confirmed that `public.nfse_automation_runs` and `public.consume_nfse_otp(uuid)` no longer exist. `public.app_state` remained present with 3 rows at the time of verification; `public.profiles` remained present. The Edge Function `delete-account` remained ACTIVE (version 9, `verify_jwt=true`).
+The production cleanup verification confirmed that `public.nfse_automation_runs` and `public.consume_nfse_otp(uuid)` no longer exist. `public.app_state` remained present with 3 rows at the time of verification; `public.profiles` remained present. The Edge Function `delete-account` was confirmed ACTIVE (version 10, `verify_jwt=true`) on 2026-12-04.
 
 Security advisor: one warning remains for Leaked Password Protection in Supabase Auth. Performance advisor: no findings. Health advisor: no findings. No changes to these settings were made by the NFS-e cleanup.
 
@@ -190,9 +190,9 @@ GitHub is the versioned source of migration intent. Supabase production is the r
 
 ## 11. Verification notes
 
-- Migration count: 18 applied entries, verified 2026-11-26.
+- Migration count: 18 applied entries; the same 18-entry production history was rechecked live on 2026-12-04 (the detailed schema snapshot remains dated 2026-11-26).
 - NFS-e cleanup: table and OTP function absent after forward migration.
-- `delete-account`: Edge Function ACTIVE, version 9, `verify_jwt=true`.
+- `delete-account`: Edge Function ACTIVE, version 10, `verify_jwt=true`, confirmed live on 2026-12-04.
 - Supabase advisor: one existing Auth warning for Leaked Password Protection; no performance or health findings.
 - No changes to application financial records or user authentication data were made as part of the cleanup.
 
