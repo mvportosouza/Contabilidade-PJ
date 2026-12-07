@@ -9,6 +9,17 @@ if (process.env.CI && e2eTarget === 'production' && parsedBaseURL.hostname !== p
   throw new Error(`E2E de produção deve apontar exclusivamente para https://${productionHost}.`)
 }
 
+if (process.env.CI && e2eTarget === 'qa') {
+  const isAllowedVercelHost = parsedBaseURL.protocol === 'https:'
+    && (parsedBaseURL.hostname === productionHost || parsedBaseURL.hostname.endsWith('.vercel.app'))
+  if (!isAllowedVercelHost) {
+    throw new Error('E2E QA exige HTTPS no domínio oficial ou em um deployment Vercel.')
+  }
+  if (parsedBaseURL.hostname !== productionHost && !process.env.VERCEL_AUTOMATION_BYPASS_SECRET) {
+    throw new Error('Preview protegido exige VERCEL_AUTOMATION_BYPASS_SECRET.')
+  }
+}
+
 if (process.env.CI && e2eTarget === 'preview') {
   const isVercelPreview = parsedBaseURL.protocol === 'https:'
     && parsedBaseURL.hostname.endsWith('.vercel.app')
@@ -23,8 +34,8 @@ if (process.env.CI && e2eTarget === 'preview') {
   }
 }
 
-if (!['production', 'preview'].includes(e2eTarget)) {
-  throw new Error(`E2E_TARGET inválido: ${e2eTarget}. Use production ou preview.`)
+if (!['production', 'preview', 'qa'].includes(e2eTarget)) {
+  throw new Error(`E2E_TARGET inválido: ${e2eTarget}. Use production, preview ou qa.`)
 }
 
 export default defineConfig({
@@ -38,7 +49,7 @@ export default defineConfig({
   reporter: process.env.CI ? [['html', { outputFolder: 'playwright-report', open: 'never' }], ['list']] : 'list',
   use: {
     baseURL,
-    ...(e2eTarget === 'preview'
+    ...(e2eTarget === 'preview' || (e2eTarget === 'qa' && parsedBaseURL.hostname !== productionHost)
       ? {
           extraHTTPHeaders: {
             'x-vercel-protection-bypass': process.env.VERCEL_AUTOMATION_BYPASS_SECRET,
