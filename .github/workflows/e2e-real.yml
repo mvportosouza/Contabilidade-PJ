@@ -56,10 +56,11 @@ jobs:
 
       - name: Run read-only production E2E
         env:
+          E2E_TARGET: production
           E2E_BASE_URL: https://contabilidade-pj.vercel.app
           E2E_EMAIL: ${{ secrets.E2E_EMAIL }}
           E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
-        run: npx playwright test --config=playwright.config.js
+        run: npx playwright test --config=playwright.config.js tests/e2e/qa-real.spec.js
 
       - name: Upload Playwright report
         if: always()
