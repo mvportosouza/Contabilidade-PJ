@@ -21,43 +21,43 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
 
   test('cria, edita e exclui somente um lançamento sintético', async ({ page }) => {
     await page.locator('.app-bottom-nav').getByText('Lançamentos', { exact: true }).locator('..').click()
-    await page.getByRole('button', { name: /\\+ Receita/ }).first().click()
+    await page.getByRole('button', { name: /\+\s*Receita/ }).first().click()
 
     const dialog = page.locator('[role="dialog"]').last()
     await expect(dialog).toBeVisible()
     await dialog.locator('input').first().fill(`${marker} Clínica`)
-    // Nome da clínica, valor e data são campos obrigatórios.
     const dateInput = dialog.locator('input[type="date"]').first()
     await dateInput.fill(new Date().toISOString().slice(0, 10))
     await dialog.getByText('Valor *', { exact: true }).locator('..').locator('input').fill('12345')
     await dialog.getByRole('button', { name: 'Registrar Receita' }).click()
     await expect(page.getByText(`${marker} Clínica`, { exact: true })).toBeVisible({ timeout: 15_000 })
 
-    const item = page.getByText(`${marker} Clínica`, { exact: true }).first()
-    await item.click()
+    const card = page.locator('[data-testid="transaction-card"]').filter({ hasText: `${marker} Clínica` })
+    await expect(card).toHaveCount(1)
+    await card.getByRole('button').click()
+    await card.getByRole('button', { name: /Editar/i }).click()
+
     const editDialog = page.locator('[role="dialog"]').last()
     await expect(editDialog).toBeVisible()
-    const nameInput = editDialog.locator('input').first()
-    await nameInput.fill(`${marker} Clínica Editada`)
+    await editDialog.locator('input').first().fill(`${marker} Clínica Editada`)
     await editDialog.getByRole('button', { name: 'Salvar Alterações' }).click()
     await expect(page.getByText(`${marker} Clínica Editada`, { exact: true })).toBeVisible({ timeout: 15_000 })
 
-    const card = page.locator('[data-testid="transaction-card"]').filter({ hasText: `${marker} Clínica Editada` })
-    await expect(card).toHaveCount(1)
-    await card.locator('button').first().click()
-    await card.getByRole('button', { name: /Excluir/i }).click()
+    const editedCard = page.locator('[data-testid="transaction-card"]').filter({ hasText: `${marker} Clínica Editada` })
+    await expect(editedCard).toHaveCount(1)
+    await editedCard.getByRole('button').click()
+    await editedCard.getByRole('button', { name: /Excluir/i }).click()
     await expect(page.getByText(`${marker} Clínica Editada`, { exact: true })).toHaveCount(0)
   })
 
-  test('exporta e restaura backup criptografado sem apagar dados preexistentes', async ({ page }) => {
+  test('exporta e restaura backup criptografado na mesma conta QA', async ({ page }) => {
     await page.getByRole('button', { name: 'Configurações' }).click()
     page.on('dialog', dialogEvent => dialogEvent.accept('E2E-QA-Backup-2026!'))
     const downloadPromise = page.waitForEvent('download')
     await page.getByText('📤 Exportar dados', { exact: true }).click()
     const download = await downloadPromise
-    expect(download.suggestedFilename()).toMatch(/contabilidade-pj-backup-.*\\.json$/i)
+    expect(download.suggestedFilename()).toMatch(/^contabilidade-pj-backup-.*\.json$/i)
 
-    // Restauração é exercitada com o próprio arquivo exportado, na mesma conta QA.
     const path = await download.path()
     expect(path).toBeTruthy()
     page.once('dialog', dialogEvent => dialogEvent.accept('E2E-QA-Backup-2026!'))
@@ -65,12 +65,12 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     await expect(page.getByText(/Backup importado e validado com sucesso/i)).toBeVisible({ timeout: 15_000 })
   })
 
-  test('mantém a sessão e o shell disponíveis offline e sincroniza ao reconectar', async ({ page, context }) => {
+  test('mantém a sessão e o shell disponíveis offline e reconecta', async ({ page, context }) => {
     await expect(page.getByRole('button', { name: /^Sair$/i })).toBeVisible()
     await context.setOffline(true)
     try {
       await page.locator('.app-bottom-nav').getByText('Lançamentos', { exact: true }).locator('..').click()
-      await expect(page.getByRole('button', { name: /\\+ Receita/ }).first()).toBeVisible()
+      await expect(page.getByRole('button', { name: /\+\s*Receita/ }).first()).toBeVisible()
     } finally {
       await context.setOffline(false)
     }
