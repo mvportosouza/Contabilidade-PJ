@@ -188,7 +188,7 @@ jobs:
           E2E_EMAIL: ${{ secrets.E2E_EMAIL }}
           E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
-        run: npx playwright test --config=playwright.config.js
+        run: npx playwright test --config=playwright.config.js tests/e2e/qa-real.spec.js
 
       - name: Atualizar resultado do check no PR
         if: always() && steps.preview.outputs.check_run_id != '' && steps.preview.outputs.skip_reason != 'dependabot'

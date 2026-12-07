@@ -33,6 +33,7 @@ jobs:
           E2E_QA_BASE_URL: ${{ secrets.E2E_QA_BASE_URL }}
           E2E_QA_EMAIL: ${{ secrets.E2E_QA_EMAIL }}
           E2E_QA_PASSWORD: ${{ secrets.E2E_QA_PASSWORD }}
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
         shell: bash
         run: |
           set -euo pipefail
@@ -73,8 +74,8 @@ jobs:
           CI: true
           E2E_TARGET: qa
           E2E_BASE_URL: ${{ secrets.E2E_QA_BASE_URL }}
-          E2E_EMAIL: ${{ secrets.E2E_QA_EMAIL }}
-          E2E_PASSWORD: ${{ secrets.E2E_QA_PASSWORD }}
+          E2E_QA_EMAIL: ${{ secrets.E2E_QA_EMAIL }}
+          E2E_QA_PASSWORD: ${{ secrets.E2E_QA_PASSWORD }}
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
         run: npx playwright test --config=playwright.config.js --grep "E2E QA"
 

@@ -1,12 +1,16 @@
 import { test, expect } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
 
-const email = process.env.E2E_EMAIL
-const password = process.env.E2E_PASSWORD
+const email = process.env.E2E_QA_EMAIL
+const password = process.env.E2E_QA_PASSWORD
 const backupPassword = 'E2E-QA-Backup-2026!'
-const marker = `E2E QA ${Date.now()}`
 
 test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
   test.beforeEach(async ({ page }) => {
+    // Barreira de segurança: esta suíte nunca pode operar com credenciais comuns.
+    if (process.env.E2E_TARGET !== 'qa') {
+      throw new Error('BLOQUEADO: a suíte de escrita só pode rodar com E2E_TARGET=qa.')
+    }
     if (!email || !password) {
       throw new Error('Configure E2E_QA_EMAIL e E2E_QA_PASSWORD.')
     }
@@ -24,6 +28,7 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
   })
 
   test('cria, edita e exclui somente um lançamento sintético', async ({ page }) => {
+    const marker = `E2E QA ${Date.now()}`
     await page.locator('.app-bottom-nav').getByText('Lançamentos', { exact: true }).locator('..').click()
     await page.getByRole('button', { name: /\+\s*Receita/ }).first().click()
 
@@ -38,38 +43,53 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     await expect(card).toHaveCount(1, { timeout: 15_000 })
 
     try {
-      // O cartão recém-criado pode estar recolhido. Expande somente se Editar ainda não estiver visível.
-      if (!(await card.getByRole('button', { name: /Editar/i }).isVisible().catch(() => false))) {
-        await card.getByRole('button', { name: '▲' }).click()
+      const editButton = card.getByRole('button', { name: /Editar/i })
+      // No componente TransactionCard, ▾ expande o cartão e ▲ o recolhe.
+      if (!(await editButton.isVisible().catch(() => false))) {
+        await card.getByRole('button', { name: '▾', exact: true }).click()
       }
-      await card.getByRole('button', { name: /Editar/i }).click()
+      await expect(editButton).toBeVisible()
+      await editButton.click()
 
       const editDialog = page.locator('[role="dialog"]').last()
       await expect(editDialog).toBeVisible()
       await editDialog.locator('input').first().fill(`${marker} Clínica Editada`)
-      await editDialog.getByRole('button', { name: /Salvar Alterações/i }).click()
+      await editDialog.getByRole('button', { name: 'Salvar Alterações', exact: true }).click()
 
       const editedCard = page.locator('[data-testid="transaction-card"]').filter({ hasText: `${marker} Clínica Editada` })
       await expect(editedCard).toHaveCount(1, { timeout: 15_000 })
-      await editedCard.getByRole('button', { name: /Excluir/i }).click()
+
+      const deleteButton = editedCard.getByRole('button', { name: /Excluir/i })
+      if (!(await deleteButton.isVisible().catch(() => false))) {
+        await editedCard.getByRole('button', { name: '▾', exact: true }).click()
+      }
+      await expect(deleteButton).toBeVisible()
+      await deleteButton.click()
       await expect(page.getByText(`${marker} Clínica Editada`, { exact: true })).toHaveCount(0)
     } finally {
-      // Limpa o lançamento sintético se alguma etapa intermediária falhar.
-      const remainingCard = page.locator('[data-testid="transaction-card"]').filter({ hasText: marker }).first()
-      if (await remainingCard.count()) {
-        if (!(await remainingCard.getByRole('button', { name: /Excluir/i }).isVisible().catch(() => false))) {
-          await remainingCard.getByRole('button', { name: '▲' }).click().catch(() => {})
+      // Limpeza defensiva; não tenta usar locators se o Playwright já encerrou a página.
+      if (!page.isClosed()) {
+        const remainingCard = page.locator('[data-testid="transaction-card"]').filter({ hasText: marker }).first()
+        const remainingCount = await remainingCard.count().catch(() => 0)
+        if (remainingCount > 0) {
+          const remainingDelete = remainingCard.getByRole('button', { name: /Excluir/i })
+          if (!(await remainingDelete.isVisible().catch(() => false))) {
+            await remainingCard.getByRole('button', { name: '▾', exact: true }).click().catch(() => {})
+          }
+          await remainingDelete.click().catch(() => {})
         }
-        await remainingCard.getByRole('button', { name: /Excluir/i }).click().catch(() => {})
       }
     }
   })
 
   test('exporta e restaura backup criptografado na mesma conta QA', async ({ page }) => {
-    // Um único listener atende os dois prompts da exportação e o prompt da importação.
-    // Não registrar um segundo listener no restore: isso poderia tentar responder ao mesmo diálogo duas vezes.
+    // Exportação e importação pedem a mesma senha de backup nos prompts do aplicativo.
     page.on('dialog', async dialog => {
-      await dialog.accept(backupPassword)
+      if (dialog.type() === 'prompt') {
+        await dialog.accept(backupPassword)
+      } else {
+        await dialog.dismiss()
+      }
     })
 
     await page.getByRole('button', { name: 'Configurações' }).click()
@@ -78,15 +98,25 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     await page.getByText('📤 Exportar dados', { exact: true }).click()
     const download = await downloadPromise
 
-    expect(download.suggestedFilename()).toMatch(/^contabilidade-pj-backup-.*\.json$/i)
-    const path = await download.path()
-    expect(path).toBeTruthy()
+    const filename = download.suggestedFilename()
+    expect(filename).toMatch(/^contabilidade-pj-backup-.*\.json$/i)
 
-    // O controle "Importar dados" abre o input de arquivo oculto e inicia a restauração.
+    const downloadPath = await download.path()
+    expect(downloadPath).toBeTruthy()
+
+    // download.path() pode apontar para um arquivo temporário sem extensão.
+    // Enviar o buffer com o nome original preserva a validação .json do aplicativo.
+    const fileBuffer = await readFile(downloadPath)
     await page.getByText('📥 Importar dados', { exact: true }).click()
-    await page.locator('input[type="file"][accept*="application/json"]').setInputFiles(path)
+    await page.locator('input[type="file"][accept*="application/json"]').setInputFiles({
+      name: filename,
+      mimeType: 'application/json',
+      buffer: fileBuffer,
+    })
 
-    await expect(page.getByText(/Backup importado e validado com sucesso/i)).toBeVisible({ timeout: 30_000 })
+    await expect(
+      page.getByText(/Backup importado e validado com sucesso/i)
+    ).toBeVisible({ timeout: 15_000 })
   })
 
   test('mantém a sessão e o shell disponíveis offline e reconecta', async ({ page, context }) => {
