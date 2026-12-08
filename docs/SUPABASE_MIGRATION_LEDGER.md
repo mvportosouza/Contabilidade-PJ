@@ -195,4 +195,7 @@ GitHub is the versioned source of migration intent. Supabase production is the r
 - `delete-account`: Edge Function ACTIVE, version 10, `verify_jwt=true`, confirmed live on 2026-12-04.
 - Supabase advisor: one existing Auth warning for Leaked Password Protection; no performance or health findings.
 - No changes to application financial records or user authentication data were made as part of the cleanup.
+- 2026-12-08 live verification: Edge Function `delete-account` is ACTIVE at version 10 with `verify_jwt=true`.
+- Deployed source SHA-256: `36f55f0684f9223d4b4af2a8788de31e1c8e02f8ecabdefc7c7f6dd7a4d3dfb5`.
+- The repository source was synchronized to the deployed version-10 source; no redeployment or database migration was performed.
 
