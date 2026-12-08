@@ -119,6 +119,78 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     ).toBeVisible({ timeout: 15_000 })
   })
 
+  test('cria lançamento offline, sincroniza ao reconectar e confirma persistência na nuvem', async ({ page, context }) => {
+    const marker = `E2E QA OFFLINE ${Date.now()}`
+    const transactionName = `${marker} Clínica`
+    const queuePrefix = 'pj_app_state_sync_queue_v2_'
+
+    await expect(page.getByRole('button', { name: /^Sair$/i })).toBeVisible()
+    await page.locator('.app-bottom-nav').getByText('Lançamentos', { exact: true }).locator('..').click()
+
+    // A operação é criada sem rede; a fila local deve conter exatamente o lançamento sintético.
+    await context.setOffline(true)
+    try {
+      await page.getByRole('button', { name: /\+\s*Receita/ }).first().click()
+      const dialog = page.locator('[role="dialog"]').last()
+      await expect(dialog).toBeVisible()
+      await dialog.locator('input').first().fill(transactionName)
+      await dialog.locator('input[type="date"]').first().fill(new Date().toISOString().slice(0, 10))
+      await dialog.getByText('Valor *', { exact: true }).locator('..').locator('input').fill('9876')
+      await dialog.getByRole('button', { name: 'Registrar Receita' }).click()
+
+      const card = page.locator('[data-testid="transaction-card"]').filter({ hasText: transactionName })
+      await expect(card).toHaveCount(1, { timeout: 15_000 })
+
+      await expect.poll(async () => page.evaluate(({ prefix, marker }) => {
+        return Object.keys(localStorage)
+          .filter(key => key.startsWith(prefix))
+          .some(key => {
+            try {
+              const queue = JSON.parse(localStorage.getItem(key) || 'null')
+              return queue?.state?.pj_tx2?.some(tx => String(tx.nome || '').includes(marker))
+            } catch {
+              return false
+            }
+          })
+      }, { prefix: queuePrefix, marker }), { timeout: 10_000 }).toBe(true)
+    } finally {
+      // Sempre restabelece a rede, inclusive se uma asserção offline falhar.
+      await context.setOffline(false)
+      await page.evaluate(() => window.dispatchEvent(new Event('online')))
+    }
+
+    // A fila só pode desaparecer depois de a sincronização terminar com sucesso.
+    await expect.poll(async () => page.evaluate(({ prefix, marker }) => {
+      return Object.keys(localStorage)
+        .filter(key => key.startsWith(prefix))
+        .some(key => {
+          try {
+            const queue = JSON.parse(localStorage.getItem(key) || 'null')
+            return queue?.state?.pj_tx2?.some(tx => String(tx.nome || '').includes(marker))
+          } catch {
+            return false
+          }
+        })
+    }, { prefix: queuePrefix, marker }), { timeout: 25_000 }).toBe(false)
+
+    // Recarregar força uma nova leitura do estado remoto; o registro deve sobreviver ao reload.
+    await page.reload()
+    await expect(page.getByRole('button', { name: /^Sair$/i })).toBeVisible({ timeout: 25_000 })
+    await page.locator('.app-bottom-nav').getByText('Lançamentos', { exact: true }).locator('..').click()
+
+    const syncedCard = page.locator('[data-testid="transaction-card"]').filter({ hasText: transactionName })
+    await expect(syncedCard).toHaveCount(1, { timeout: 20_000 })
+
+    // Limpa exclusivamente o lançamento criado por este teste, já com a rede ativa.
+    const deleteButton = syncedCard.getByRole('button', { name: /Excluir/i })
+    if (!(await deleteButton.isVisible().catch(() => false))) {
+      await syncedCard.getByRole('button', { name: '▾', exact: true }).click()
+    }
+    await expect(deleteButton).toBeVisible()
+    await deleteButton.click()
+    await expect(page.getByText(transactionName, { exact: true })).toHaveCount(0)
+  })
+
   test('mantém a sessão e o shell disponíveis offline e reconecta', async ({ page, context }) => {
     await expect(page.getByRole('button', { name: /^Sair$/i })).toBeVisible()
     await context.setOffline(true)
