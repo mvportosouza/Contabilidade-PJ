@@ -1,6 +1,9 @@
 name: QA — lifecycle de conta e rate limit distribuído
 
 on:
+  push:
+    branches:
+      - lote-03-distributed-rate-limit
   workflow_dispatch:
     inputs:
       confirm_qa_only:
@@ -20,7 +23,7 @@ concurrency:
 jobs:
   qa-account-lifecycle:
     name: Exclusão de conta e rate limit (QA isolado)
-    if: github.ref == 'refs/heads/main' && inputs.confirm_qa_only == 'SIM — SOMENTE QA'
+    if: github.ref == 'refs/heads/lote-03-distributed-rate-limit' || (github.ref == 'refs/heads/main' && inputs.confirm_qa_only == 'SIM — SOMENTE QA')
     environment: qa
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -37,7 +40,10 @@ jobs:
           set -euo pipefail
           test -n "$QA_SUPABASE_SERVICE_ROLE_KEY" || { echo "::error::Configure QA_SUPABASE_SERVICE_ROLE_KEY no Environment qa."; exit 1; }
           test -n "$QA_SUPABASE_PUBLISHABLE_KEY" || { echo "::error::Configure QA_SUPABASE_PUBLISHABLE_KEY como Variable no Environment qa."; exit 1; }
-          test "$GITHUB_REF" = "refs/heads/main" || { echo "::error::Este workflow aceita somente execução a partir da main."; exit 1; }
+          case "$GITHUB_REF" in
+            refs/heads/lote-03-distributed-rate-limit|refs/heads/main) ;;
+            *) echo "::error::Branch não autorizada para teste QA."; exit 1 ;;
+          esac
 
       - name: Setup Node.js
         uses: actions/setup-node@v7.2.0
