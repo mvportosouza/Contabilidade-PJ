@@ -235,7 +235,7 @@ The QA project's remote migration ledger currently contains these two entries, a
 
 ### QA security and health verification
 
-- Security Advisor: no findings.
+- Security Advisor: the only finding is `auth_leaked_password_protection` (WARN). Leaked Password Protection remains disabled because it is unavailable under the current Free-plan restriction; this documented limitation is explicitly accepted and is not a Lote 01 blocker.
 - Health Advisor: no findings.
 - Performance Advisor: one informational `unused_index` finding for `public.app_state.app_state_updated_at_idx`, expected on a newly created database. The index was retained.
 - The platform-managed default privileges owned by `supabase_admin` were not broadly changed. The connector could not alter those platform-managed defaults; application-object grants and RLS policies were explicitly configured and verified.
