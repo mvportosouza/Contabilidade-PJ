@@ -321,4 +321,4 @@ A live concurrency check executed ten simultaneous RPC calls using one synthetic
 
 The production project `qthvrxnldlttvyspnesc` received no schema change. Its migration ledger remains at 18 entries. The production Edge Function remains on version 10 and was not redeployed.
 
-The updated Edge Function and end-to-end lifecycle workflow are staged in the separate Lote 03 branch. Do not apply this migration to production until the corresponding PR is reviewed and approved.
+The updated Edge Function is deployed only to QA as version 3 (verify_jwt=true; source SHA-256 006eafaac507601100fe169164979d48de8308c1599dfdf95d1dd0d94d5d053d). The matching source, workflow, and migration are staged in the Lote 03 review branch. The end-to-end workflow still requires its one-time GitHub QA credentials and a successful run. Do not apply this migration to production until the corresponding PR is reviewed and approved.
