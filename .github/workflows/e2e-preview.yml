@@ -24,14 +24,36 @@ concurrency:
 jobs:
   e2e-preview:
     name: E2E Preview (read-only)
+    # Secrets só são disponibilizados automaticamente para PR do próprio repositório
+    # aberto pelo proprietário. Forks e PRs de terceiros não executam código com secrets.
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner) ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.user.login == github.repository_owner)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
 
     steps:
-      - name: Checkout código confiável da main
+      - name: Checkout da revisão exata do PR
         uses: actions/checkout@v5
         with:
-          ref: main
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Confirmar revisão que será testada
+        if: github.event_name == 'pull_request'
+        env:
+          EXPECTED_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ACTUAL_SHA="$(git rev-parse HEAD)"
+          if [[ "$ACTUAL_SHA" != "$EXPECTED_HEAD_SHA" ]]; then
+            echo "::error::O checkout não corresponde ao HEAD do PR. Esperado $EXPECTED_HEAD_SHA; obtido $ACTUAL_SHA."
+            exit 1
+          fi
+          echo "Validada a revisão exata do PR: $ACTUAL_SHA"
 
       - name: Identificar PR e localizar Preview da Vercel
         id: preview
@@ -74,33 +96,19 @@ jobs:
               core.setOutput('pr_number', String(pull.number));
               core.setOutput('head_sha', sha);
 
-              const isDependabot = pull.user?.login === 'dependabot[bot]';
               const check = await github.rest.checks.create({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
                 name: 'E2E Preview (read-only)',
                 head_sha: sha,
-                status: isDependabot ? 'completed' : 'in_progress',
-                ...(isDependabot ? {
-                  conclusion: 'success',
-                  completed_at: new Date().toISOString(),
-                } : {}),
+                status: 'in_progress',
                 details_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
                 output: {
-                  title: isDependabot ? 'E2E Preview não aplicável para Dependabot' : 'E2E Preview em execução',
-                  summary: isDependabot
-                    ? 'O E2E Preview depende de secrets que não são disponibilizados em execuções do Dependabot. CI (lint, testes, build) e auditoria de dependências continuam sendo executados normalmente.'
-                    : 'Aguardando o Preview da Vercel e executando a suíte read-only com código de teste confiável da main.',
+                  title: 'E2E Preview em execução',
+                  summary: `Aguardando o Preview da Vercel. O teste usará o código da revisão exata ${sha}.`,
                 },
               });
               core.setOutput('check_run_id', String(check.data.id));
-
-              if (isDependabot) {
-                core.notice('E2E Preview ignorado para Dependabot: secrets não são disponibilizados nesse evento. Os checks de CI e auditoria continuam obrigatórios.');
-                core.setOutput('skip', 'true');
-                core.setOutput('skip_reason', 'dependabot');
-                return;
-              }
 
               const deadline = Date.now() + 12 * 60 * 1000;
               while (Date.now() < deadline && !candidate) {
@@ -178,7 +186,7 @@ jobs:
         if: steps.preview.outputs.skip != 'true'
         run: npx playwright install --with-deps chromium
 
-      - name: Executar E2E Preview somente leitura
+      - name: Executar E2E Preview somente leitura — revisão do PR
         id: e2e
         if: steps.preview.outputs.skip != 'true'
         env:
@@ -215,7 +223,7 @@ jobs:
                 title: skipped ? 'E2E Preview não executado' : (success ? 'E2E Preview aprovado' : 'E2E Preview reprovado'),
                 summary: skipped
                   ? 'O PR não corresponde mais ao commit que iniciou o teste.'
-                  : (success ? 'A suíte E2E read-only passou no Preview da Vercel.' : 'A suíte E2E Preview falhou. Consulte os logs desta execução do GitHub Actions.'),
+                  : (success ? 'A suíte E2E read-only passou no Preview da Vercel usando o código do próprio HEAD do PR.' : 'A suíte E2E Preview falhou. Consulte os logs desta execução do GitHub Actions.'),
               },
             });
 
