@@ -1,4 +1,4 @@
-name: E2E Preview — somente leitura
+name: E2E Preview — somente leitura (Supabase QA)
 
 on:
   pull_request:
@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       preview_url:
-        description: URL HTTPS do deployment Preview da Vercel
+        description: URL HTTPS do Preview da Vercel (deve usar o Supabase QA)
         required: true
         type: string
 
@@ -23,7 +23,8 @@ concurrency:
 
 jobs:
   e2e-preview:
-    name: E2E Preview (read-only)
+    name: E2E Preview (read-only, Supabase QA)
+    environment: qa
     # Secrets só são disponibilizados automaticamente para PR do próprio repositório
     # aberto pelo proprietário. Forks e PRs de terceiros não executam código com secrets.
     if: >-
@@ -152,17 +153,50 @@ jobs:
             core.info(`Preview validado: ${url.origin}`);
             core.setOutput('base_url', url.origin);
 
-      - name: Validar Secrets obrigatórios
+      - name: Validar que o Preview usa exclusivamente o backend Supabase QA
         if: steps.preview.outputs.skip != 'true'
         env:
-          E2E_EMAIL: ${{ secrets.E2E_EMAIL }}
-          E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
+          PREVIEW_BASE_URL: ${{ steps.preview.outputs.base_url }}
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          E2E_QA_BACKEND_ID: ${{ vars.E2E_QA_BACKEND_ID }}
+          E2E_QA_EXPECTED_BACKEND_ID: ${{ vars.E2E_QA_EXPECTED_BACKEND_ID }}
         shell: bash
         run: |
           set -euo pipefail
-          if [[ -z "$E2E_EMAIL" || -z "$E2E_PASSWORD" || -z "$VERCEL_AUTOMATION_BYPASS_SECRET" ]]; then
-            echo "::error::Configure E2E_EMAIL, E2E_PASSWORD e VERCEL_AUTOMATION_BYPASS_SECRET em Settings > Secrets and variables > Actions."
+          node <<'NODE'
+          const expected = 'iuthzochhxqhqawvymvu';
+          if (process.env.E2E_QA_BACKEND_ID !== expected || process.env.E2E_QA_EXPECTED_BACKEND_ID !== expected) {
+            throw new Error('BLOQUEADO: GitHub Environment qa não aponta para o projeto Supabase QA aprovado.');
+          }
+          const response = await fetch(process.env.PREVIEW_BASE_URL, {
+            headers: {
+              'x-vercel-protection-bypass': process.env.VERCEL_AUTOMATION_BYPASS_SECRET,
+              'x-vercel-set-bypass-cookie': 'true',
+            },
+            redirect: 'follow',
+          });
+          if (!response.ok) throw new Error('Preview inacessível para validação: HTTP ' + response.status);
+          const csp = response.headers.get('content-security-policy') || '';
+          const qaOrigin = 'https://' + expected + '.supabase.co';
+          const productionOrigin = 'https://qthvrxnldlttvyspnesc.supabase.co';
+          if (!csp.includes(qaOrigin)) throw new Error('BLOQUEADO: CSP do Preview não confirma o backend Supabase QA.');
+          if (csp.includes(productionOrigin)) throw new Error('BLOQUEADO: Preview contém referência ao Supabase de produção.');
+          console.log('Preview confirmado: HTTP ' + response.status + '; CSP aponta exclusivamente para Supabase QA.');
+          NODE
+
+      - name: Validar Secrets obrigatórios
+        if: steps.preview.outputs.skip != 'true'
+        env:
+          E2E_QA_EMAIL: ${{ secrets.E2E_QA_EMAIL }}
+          E2E_QA_PASSWORD: ${{ secrets.E2E_QA_PASSWORD }}
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          E2E_QA_BACKEND_ID: ${{ vars.E2E_QA_BACKEND_ID }}
+          E2E_QA_EXPECTED_BACKEND_ID: ${{ vars.E2E_QA_EXPECTED_BACKEND_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$E2E_QA_EMAIL" || -z "$E2E_QA_PASSWORD" || -z "$VERCEL_AUTOMATION_BYPASS_SECRET" || "$E2E_QA_BACKEND_ID" != "iuthzochhxqhqawvymvu" || "$E2E_QA_EXPECTED_BACKEND_ID" != "iuthzochhxqhqawvymvu" ]]; then
+            echo "::error::Configure E2E_QA_EMAIL, E2E_QA_PASSWORD, VERCEL_AUTOMATION_BYPASS_SECRET e os identificadores do backend QA no GitHub Environment qa."
             exit 1
           fi
 
@@ -193,8 +227,8 @@ jobs:
           CI: true
           E2E_TARGET: preview
           E2E_BASE_URL: ${{ steps.preview.outputs.base_url }}
-          E2E_EMAIL: ${{ secrets.E2E_EMAIL }}
-          E2E_PASSWORD: ${{ secrets.E2E_PASSWORD }}
+          E2E_EMAIL: ${{ secrets.E2E_QA_EMAIL }}
+          E2E_PASSWORD: ${{ secrets.E2E_QA_PASSWORD }}
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
         run: npx playwright test --config=playwright.config.js tests/e2e/qa-real.spec.js
 
