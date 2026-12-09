@@ -32,7 +32,6 @@ jobs:
         env:
           QA_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.QA_SUPABASE_SERVICE_ROLE_KEY }}
           QA_SUPABASE_PUBLISHABLE_KEY: ${{ vars.QA_SUPABASE_PUBLISHABLE_KEY }}
-          GITHUB_REF: ${{ github.ref }}
         shell: bash
         run: |
           set -euo pipefail
@@ -47,7 +46,6 @@ jobs:
 
       - name: Executar teste de lifecycle descartável
         env:
-          GITHUB_REF: ${{ github.ref }}
           QA_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.QA_SUPABASE_SERVICE_ROLE_KEY }}
           QA_SUPABASE_PUBLISHABLE_KEY: ${{ vars.QA_SUPABASE_PUBLISHABLE_KEY }}
         run: node scripts/qa-account-lifecycle.mjs
