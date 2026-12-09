@@ -1,0 +1,53 @@
+name: QA — lifecycle de conta e rate limit distribuído
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_qa_only:
+        description: "Confirme que este teste cria e exclui somente usuários sintéticos no Supabase QA"
+        required: true
+        type: choice
+        options:
+          - "SIM — SOMENTE QA"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qa-account-lifecycle
+  cancel-in-progress: false
+
+jobs:
+  qa-account-lifecycle:
+    name: Exclusão de conta e rate limit (QA isolado)
+    if: github.ref == 'refs/heads/main' && inputs.confirm_qa_only == 'SIM — SOMENTE QA'
+    environment: qa
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Validar credenciais e destino exclusivamente QA
+        env:
+          QA_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.QA_SUPABASE_SERVICE_ROLE_KEY }}
+          QA_SUPABASE_PUBLISHABLE_KEY: ${{ vars.QA_SUPABASE_PUBLISHABLE_KEY }}
+          GITHUB_REF: ${{ github.ref }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$QA_SUPABASE_SERVICE_ROLE_KEY" || { echo "::error::Configure QA_SUPABASE_SERVICE_ROLE_KEY no Environment qa."; exit 1; }
+          test -n "$QA_SUPABASE_PUBLISHABLE_KEY" || { echo "::error::Configure QA_SUPABASE_PUBLISHABLE_KEY como Variable no Environment qa."; exit 1; }
+          test "$GITHUB_REF" = "refs/heads/main" || { echo "::error::Este workflow aceita somente execução a partir da main."; exit 1; }
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+
+      - name: Executar teste de lifecycle descartável
+        env:
+          GITHUB_REF: ${{ github.ref }}
+          QA_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.QA_SUPABASE_SERVICE_ROLE_KEY }}
+          QA_SUPABASE_PUBLISHABLE_KEY: ${{ vars.QA_SUPABASE_PUBLISHABLE_KEY }}
+        run: node scripts/qa-account-lifecycle.mjs
