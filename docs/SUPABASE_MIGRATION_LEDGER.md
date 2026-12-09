@@ -252,3 +252,54 @@ Therefore:
 4. `supabase/config.toml` on branch `qa` points to the QA project ref. Keep that branch-specific configuration out of `main`; the production branch must retain its production project ref.
 
 This appendix documents the QA baseline and the current divergence. It does not claim that the QA bootstrap SQL has been reconstructed as repository migration files or that the two database histories are interchangeable.
+
+
+---
+
+## 12. Lote 02 — live verification and governance controls (2026-12-09)
+
+### Live project inventory
+
+| Environment | Project ref | Database | Status | Remote migration entries |
+|---|---|---|---|---:|
+| Production | qthvrxnldlttvyspnesc | PostgreSQL 17.6 | ACTIVE_HEALTHY | 18 |
+| QA | iuthzochhxqhqawvymvu | PostgreSQL 17.12.0.002 | ACTIVE_HEALTHY | 2 |
+
+Both project migration histories were read directly from Supabase. Production contains the 18 entries listed in Section 6. QA contains only the two bootstrap entries listed in Appendix A. The two histories are intentionally separate and must not be combined.
+
+The production repository configuration remains associated with the production project ref. The QA-specific configuration remains isolated on the QA branch. No config.toml change was made.
+
+### Current production application tables
+
+| Table | RLS enabled | Rows observed on 2026-12-09 |
+|---|---|---:|
+| public.app_state | yes | 2 |
+| public.profiles | yes | 0 |
+
+These counts are a point-in-time metadata check only; no row contents were read or changed. The earlier 2026-11-26 count is retained above as historical context.
+
+### Edge Function check
+
+The production Edge Function delete-account was confirmed ACTIVE at version 10 with verify_jwt=true. Its deployed source SHA-256 remains 36f55f0684f9223d4b4af2a8788de31e1c8e02f8ecabdefc7c7f6dd7a4d3dfb5.
+
+### Migration governance workflow
+
+The GitHub workflow was reviewed and hardened in the Lote 02 branch. Its production comparison now:
+
+1. Extracts expected versions only from Section 6 of this ledger, excluding QA entries in Appendix A.
+2. Fails when a production remote version is undocumented or a documented production version is absent remotely.
+3. Reports local-only versions and remote versions without an identical local timestamp as informational historical drift; it does not attempt to reconcile or rewrite them.
+4. Blocks modifications, deletion, renaming, or copying of existing migration files and requires new migration files to use the YYYYMMDDHHMMSS_description.sql convention.
+5. Uploads the CLI output and a separate read-only governance report as workflow artifacts.
+
+The manual/scheduled parity step is restricted to main and must use the GitHub secret SUPABASE_DB_URL pointing to the production database. QA is not queried by this production parity step.
+
+The Supabase CLI migration-list operation is read-only. No db push, migration up, migration repair, DDL, DML, or migration-ledger mutation was run during this audit.
+
+### Accepted authentication settings
+
+Leaked Password Protection remains disabled because the feature is unavailable under the current Free-plan restriction. The minimum password length remains 6 characters by explicit decision. These two settings are accepted constraints, not pending Lote 02 remediation items; do not attempt to enable or change them as part of migration governance.
+
+### Lote 02 change boundary
+
+This audit changed only the GitHub workflow and governance documentation in a dedicated branch. No SQL migration was created, applied, repaired, deleted, or renamed. No production or QA table, row, function, Edge Function, Auth setting, secret, Vercel variable, or deployment configuration was changed.
