@@ -124,6 +124,7 @@ Depois de alterar variáveis da Vercel, gere um novo deployment para que a build
 - **Lote O — PWA + CI/QA Final:** `docs/LOTE_O_PWA_CI_QA.md`
 - **Lote P — Documentation Cleanup:** `docs/LOTE_P_DOCUMENTATION.md`
 - **Lote 05 — Vercel e infraestrutura:** `docs/LOTE_05_VERCEL_INFRA.md`
+- **Lote 06 — Observabilidade e estabilidade:** `docs/LOTE_06_OBSERVABILIDADE.md`
 - **Lote Q — Final Hardening & Release QA:** `docs/LOTE_Q_FINAL_HARDENING.md`
 - **Supabase Migration Ledger:** `docs/SUPABASE_MIGRATION_LEDGER.md`
 - **Fase 5 — Refatoração, performance, CSP e documentação:** `docs/FASE_5_REFACTOR_PERFORMANCE_CSP.md`
