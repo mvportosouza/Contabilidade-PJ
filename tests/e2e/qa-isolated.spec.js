@@ -132,16 +132,70 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     }
   })
 
-  test('exporta e restaura backup criptografado na mesma conta QA', async ({ page }) => {
+  test('exporta, importa e recupera integralmente backup fiscal criptografado', async ({ page }) => {
+    const marker = `E2E QA BACKUP ${Date.now()}`
+    const fiscal = {
+      notaGerada: true,
+      numeroNota: `NF-E2E-${Date.now()}`,
+      dataEmissao: '2026-12-08',
+      taxaISS: '2,00',
+      informadoContab: true,
+      recebido: false,
+      municipioPrestacao: 'Aracaju/SE',
+      cnae: '8630-5/04',
+      codigoServico: '04.12.01',
+      nbs: '1.2301.23.00',
+      indOp: '030102',
+      descontoAtivo: true,
+      descontoTipo: 'percentual',
+      descontoValor: '10,00',
+      issMunicipal: true,
+      descricaoServico: `Prestação odontológica ${marker}`,
+    }
     await page.addInitScript(() => {
       try {
         Object.defineProperty(Navigator.prototype, 'share', { configurable: true, value: undefined })
         Object.defineProperty(Navigator.prototype, 'canShare', { configurable: true, value: () => false })
-      } catch {
-        // Navegadores sem essas APIs já usam o download padrão.
-      }
+      } catch {}
     })
     await page.reload()
+    const seeded = await page.evaluate(({ marker, fiscal }) => {
+      const key = Object.keys(localStorage).find(k => k.startsWith('pj_app_state_cache_v3_'))
+      if (!key) return false
+      const envelope = JSON.parse(localStorage.getItem(key) || 'null')
+      if (!envelope?.state || !Array.isArray(envelope.state.pj_tx2)) return false
+      const tx = {
+        id: marker, tipo: 'receita', valor: 321.45, data: '2026-12-08',
+        nome: marker, cnpj: '', telefone: '', cep: '', endereco: '', email: '',
+        especialidade: 'Ortodontia', dente: '', categoria: 'Receita',
+        descricao: fiscal.descricaoServico, ...fiscal,
+        createdAt: '2026-12-08T12:00:00.000Z', updatedAt: '2026-12-08T12:00:00.000Z',
+      }
+      envelope.state.pj_tx2.push(tx)
+      envelope.dirty = true
+      localStorage.setItem(key, JSON.stringify(envelope))
+      const userId = key.slice('pj_app_state_cache_v3_'.length)
+      localStorage.setItem(`pj_app_state_sync_queue_v2_${userId}`, JSON.stringify({
+        version: 3,
+        state: envelope.state,
+        baseUpdatedAt: envelope.remoteUpdatedAt || null,
+        queuedAt: new Date().toISOString(),
+      }))
+      return true
+    }, { marker, fiscal })
+    expect(seeded).toBe(true)
+    await page.reload()
+    await expect.poll(async () => page.evaluate(marker => {
+      const key = Object.keys(localStorage).find(k => k.startsWith('pj_app_state_cache_v3_'))
+      const envelope = JSON.parse(localStorage.getItem(key) || 'null')
+      return envelope?.dirty === false
+        && envelope?.state?.pj_tx2?.some(tx => tx.id === marker)
+        && !Object.keys(localStorage).some(k => k.startsWith('pj_app_state_sync_queue_v2_'))
+    }, marker), { timeout: 30_000 }).toBe(true)
+    await openTransactions(page)
+    const seededCard = page.locator('[data-testid="transaction-card"]').filter({ hasText: marker })
+    await expect(seededCard).toHaveCount(1, { timeout: 20_000 })
+
     let promptCount = 0
     page.on('dialog', async dialog => {
       if (dialog.type() === 'prompt') {
@@ -163,16 +217,83 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     const downloadPath = await download.path()
     expect(downloadPath).toBeTruthy()
     const fileBuffer = await readFile(downloadPath)
+    const encryptedEnvelope = JSON.parse(fileBuffer.toString('utf8'))
+    expect(encryptedEnvelope).toMatchObject({
+      format: 'contabilidade-pj-encrypted-backup',
+      version: 2,
+      algorithm: 'AES-256-GCM',
+      kdf: 'PBKDF2-SHA-256',
+      iterations: 250000,
+      integrity: { algorithm: 'SHA-256' },
+    })
+    expect(encryptedEnvelope.integrity.value).toMatch(/^[a-f0-9]{64}$/)
+    expect(encryptedEnvelope.data).toBeTruthy()
+
+    // Remove o lançamento fiscal pela interface para provar que o restore
+    // recupera um registro que realmente deixou de existir na conta QA.
+    await page.getByRole('button', { name: 'Configurações' }).click()
+    await openTransactions(page)
+    const cardToRemove = page.locator('[data-testid="transaction-card"]').filter({ hasText: marker })
+    await expect(cardToRemove).toHaveCount(1)
+    await openCardActions(cardToRemove)
+    await cardToRemove.getByRole('button', { name: /Excluir/i }).click()
+    await expect(page.getByText(marker, { exact: true })).toHaveCount(0)
+    await expect.poll(async () => page.evaluate(marker => {
+      const key = Object.keys(localStorage).find(k => k.startsWith('pj_app_state_cache_v3_'))
+      const envelope = JSON.parse(localStorage.getItem(key) || 'null')
+      return envelope?.dirty === false && !envelope?.state?.pj_tx2?.some(tx => tx.id === marker)
+    }, marker), { timeout: 25_000 }).toBe(true)
+
+    await page.getByRole('button', { name: 'Configurações' }).click()
     const importButton = page.getByRole('button').filter({ hasText: '📥 Importar dados' })
-    await expect(importButton).toBeVisible()
     await importButton.click()
     await page.locator('input[type="file"][accept=".json,application/json"]').setInputFiles({
-      name: filename,
-      mimeType: 'application/json',
-      buffer: fileBuffer,
+      name: filename, mimeType: 'application/json', buffer: fileBuffer,
     })
     await expect.poll(() => promptCount, { timeout: 10_000 }).toBe(3)
     await expect(page.getByText(/Backup importado e validado com sucesso/i)).toBeVisible({ timeout: 20_000 })
+    await page.reload()
+    await expect(page.getByRole('button', { name: /^Sair$/i })).toBeVisible({ timeout: 25_000 })
+    await openTransactions(page)
+    const restoredCard = page.locator('[data-testid="transaction-card"]').filter({ hasText: marker })
+    await expect(restoredCard).toHaveCount(1, { timeout: 20_000 })
+    const restored = await page.evaluate(marker => {
+      const key = Object.keys(localStorage).find(k => k.startsWith('pj_app_state_cache_v3_'))
+      const envelope = JSON.parse(localStorage.getItem(key) || 'null')
+      return envelope?.state?.pj_tx2?.find(tx => tx.id === marker) || null
+    }, marker)
+    expect(restored).toMatchObject({ id: marker, valor: 321.45, ...fiscal })
+    await expect.poll(async () => page.evaluate(marker => {
+      const key = Object.keys(localStorage).find(k => k.startsWith('pj_app_state_cache_v3_'))
+      const envelope = JSON.parse(localStorage.getItem(key) || 'null')
+      return envelope?.dirty === false && !Object.keys(localStorage).some(k => k.startsWith('pj_app_state_sync_queue_v2_'))
+    }, marker), { timeout: 25_000 }).toBe(true)
+
+    // Payload criptograficamente inválido deve ser rejeitado sem mutar dados.
+    const beforeInvalid = await page.evaluate(() => {
+      const key = Object.keys(localStorage).find(k => k.startsWith('pj_app_state_cache_v3_'))
+      return localStorage.getItem(key)
+    })
+    const corrupted = JSON.parse(JSON.stringify(encryptedEnvelope))
+    corrupted.integrity.value = '0'.repeat(64)
+    const corruptBuffer = Buffer.from(JSON.stringify(corrupted))
+    await page.locator('input[type="file"][accept=".json,application/json"]').setInputFiles({
+      name: 'invalid-integrity.json', mimeType: 'application/json', buffer: corruptBuffer,
+    })
+    await expect.poll(() => promptCount, { timeout: 10_000 }).toBe(4)
+    await expect(page.getByText(/Backup corrompido|integridade/i)).toBeVisible({ timeout: 15_000 })
+    const afterInvalid = await page.evaluate(() => {
+      const key = Object.keys(localStorage).find(k => k.startsWith('pj_app_state_cache_v3_'))
+      return localStorage.getItem(key)
+    })
+    expect(afterInvalid).toBe(beforeInvalid)
+
+    // Limpa apenas o lançamento sintético criado por este teste.
+    await openTransactions(page)
+    const finalCard = page.locator('[data-testid="transaction-card"]').filter({ hasText: marker })
+    await openCardActions(finalCard)
+    await finalCard.getByRole('button', { name: /Excluir/i }).click()
+    await expect(page.getByText(marker, { exact: true })).toHaveCount(0)
   })
 
   test('cria lançamento offline, sincroniza ao reconectar e confirma persistência na nuvem', async ({ page, context }) => {
@@ -201,6 +322,21 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
         try { const queue = JSON.parse(localStorage.getItem(key) || 'null'); return queue?.state?.pj_tx2?.some(tx => String(tx.nome || '').includes(marker)) } catch { return false }
       })
     }, { prefix: queuePrefix, marker }), { timeout: 25_000 }).toBe(false)
+    await expect.poll(async () => page.evaluate(() => {
+      const key = Object.keys(localStorage).find(item => item.startsWith('pj_app_state_cache_v3_'))
+      try { return JSON.parse(localStorage.getItem(key) || 'null')?.dirty } catch { return null }
+    }), { timeout: 15_000 }).toBe(false)
+    // Clear only the app's local cache and sync queue. The next navigation
+    // must fetch the saved state from Supabase using the signed-in session/RLS.
+    const removedLocalSnapshot = await page.evaluate(() => {
+      const keys = Object.keys(localStorage).filter(key =>
+        key.startsWith('pj_app_state_cache_v3_') || key.startsWith('pj_app_state_sync_queue_v2_')
+      )
+      const hadCache = keys.some(key => key.startsWith('pj_app_state_cache_v3_'))
+      keys.forEach(key => localStorage.removeItem(key))
+      return hadCache
+    })
+    expect(removedLocalSnapshot).toBe(true)
     await page.reload()
     await expect(page.getByRole('button', { name: /^Sair$/i })).toBeVisible({ timeout: 25_000 })
     await openTransactions(page)
@@ -213,16 +349,35 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     await expect(page.getByText(transactionName, { exact: true })).toHaveCount(0)
   })
 
-  test('mantém a sessão e o shell disponíveis offline e reconecta', async ({ page, context }) => {
-    await expect(page.getByRole('button', { name: /^Sair$/i })).toBeVisible()
+  test('reabre a PWA autenticada offline pelo Service Worker e reconecta', async ({ page, context }) => {
+    const signOut = page.getByRole('button', { name: /^Sair$/i })
+    await expect(signOut).toBeVisible()
     await openTransactions(page)
+
+    // Ensure the Service Worker controls this page and the shell/build assets
+    // are populated in cache before the offline navigation.
+    await expect.poll(() => page.evaluate(() =>
+      Boolean(navigator.serviceWorker?.controller)
+    ), { timeout: 15_000 }).toBe(true)
+    await page.reload()
+    await expect(signOut).toBeVisible({ timeout: 20_000 })
+    await openTransactions(page)
+
     await context.setOffline(true)
     try {
+      await page.reload()
+      await expect(signOut).toBeVisible({ timeout: 20_000 })
+      await expect(page.locator('.app-bottom-nav')).toBeVisible()
       await expect(page.getByRole('button', { name: /\+ Receita/ }).first()).toBeVisible()
+      await expect.poll(() => page.evaluate(() =>
+        Boolean(navigator.serviceWorker?.controller)
+      )).toBe(true)
     } finally {
       await context.setOffline(false)
     }
+
     await page.evaluate(() => window.dispatchEvent(new Event('online')))
-    await expect(page.getByRole('button', { name: /^Sair$/i })).toBeVisible()
+    await expect(signOut).toBeVisible()
+    await expect(page.locator('.app-bottom-nav')).toBeVisible()
   })
 })
