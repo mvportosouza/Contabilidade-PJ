@@ -39,8 +39,20 @@ async function api(path, { method = 'GET', body, admin = false, accessToken, pre
   return { response, data: parseJson(await response.text()) }
 }
 
+function responseErrorMessage(data) {
+  if (typeof data === 'string') return data.slice(0, 160)
+  if (data && typeof data === 'object') {
+    const message = data.message || data.error_description || data.error || data.code
+    return message ? String(message).slice(0, 160) : ''
+  }
+  return ''
+}
+
 function assertSuccess(result, label, expected = [200, 201, 204]) {
-  assert(expected.includes(result.response.status), `${label} falhou (HTTP ${result.response.status}).`)
+  const status = result.response.status
+  const detail = expected.includes(status) ? '' : responseErrorMessage(result.data)
+  const message = label + ' falhou (HTTP ' + status + ')' + (detail ? ': ' + detail : '') + '.'
+  assert(expected.includes(status), message)
 }
 
 async function testDistributedRateLimit() {
