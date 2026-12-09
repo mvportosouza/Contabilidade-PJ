@@ -106,7 +106,7 @@ The prior baseline recorded no `TRUNCATE`, `TRIGGER`, or `REFERENCES` privileges
 
 ## 6. Production migration history vs repository
 
-The production migration history contains **18 applied entries**, verified on 2026-11-26:
+The production migration history contains **19 applied entries**, verified live on 2026-12-09 after the Lote 03 production release:
 
 | Production version | Production migration name | Repository correspondence / current status |
 |---|---|---|
@@ -128,6 +128,7 @@ The production migration history contains **18 applied entries**, verified on 20
 | `20261119224301` | `nfse_consume_otp_atomic` | historical NFS-e OTP migration; function subsequently removed by forward migration |
 | `20261122142512` | `nfse_draft_preview_phase` | historical migration retained as provenance; old NFS-e automation discontinued |
 | `20261126103509` | `remove_nfse_automation_artifacts` | production-applied cleanup; matching SQL file: `supabase/migrations/20261126103509_remove_nfse_automation_artifacts.sql` |
+| `20261209213749` | `lote_03_distributed_edge_rate_limit` | Lote 03 production release; corresponding repository SQL: `supabase/migrations/20261209205522_lote_03_distributed_edge_rate_limit.sql` (Supabase generated a distinct remote timestamp) |
 
 ### Cleanup migration — important operational note
 
@@ -257,7 +258,7 @@ This appendix documents the QA baseline and the current divergence. It does not 
 
 ---
 
-## 12. Lote 02 — live verification and governance controls (2026-12-09)
+## 12. Lote 02 — live verification and governance controls (2026-12-09; pre-Lote 03 production release)
 
 ### Live project inventory
 
@@ -266,7 +267,7 @@ This appendix documents the QA baseline and the current divergence. It does not 
 | Production | qthvrxnldlttvyspnesc | PostgreSQL 17.6 | ACTIVE_HEALTHY | 18 |
 | QA | iuthzochhxqhqawvymvu | PostgreSQL 17.12.0.002 | ACTIVE_HEALTHY | 3 |
 
-Both project migration histories were read directly from Supabase. Production contains the 18 entries listed in Section 6. QA contains the two bootstrap entries and the QA-only Lote 03 rate-limit migration listed in Appendix A. The two histories are intentionally separate and must not be combined.
+Both project migration histories were read directly from Supabase at this pre-release Lote 02 checkpoint. Production then contained 18 entries; the subsequent 19th production entry is documented in Section 13. QA contains the two bootstrap entries and the QA-only Lote 03 rate-limit migration listed in Appendix A. The two histories are intentionally separate and must not be combined.
 
 The production repository configuration remains associated with the production project ref. The QA-specific configuration remains isolated on the QA branch. No config.toml change was made.
 
@@ -307,9 +308,11 @@ This audit changed only the GitHub workflow and governance documentation in a de
 
 ---
 
-## 13. Lote 03 — distributed rate limit (QA only, 2026-12-09)
+## 13. Lote 03 — distributed rate limit (QA and production, 2026-12-09)
 
-The forward migration `20261209205522_lote_03_distributed_edge_rate_limit.sql` was applied to QA only. The remote QA migration ledger was verified and now contains three entries:
+### QA deployment
+
+The forward migration `20261209205522_lote_03_distributed_edge_rate_limit.sql` was applied to QA project `iuthzochhxqhqawvymvu`. The QA migration ledger contains three entries:
 
 | QA version | Migration name |
 |---|---|
@@ -317,8 +320,19 @@ The forward migration `20261209205522_lote_03_distributed_edge_rate_limit.sql` w
 | `20261209152436` | `qa_bootstrap_privilege_hardening` |
 | `20261209205522` | `lote_03_distributed_edge_rate_limit` |
 
-A live concurrency check executed ten simultaneous RPC calls using one synthetic hash: exactly five were allowed and five were blocked; every blocked result returned a positive retry interval. The synthetic counter row was removed after the check.
+The QA Edge Function `delete-account` is ACTIVE at version 3 (`verify_jwt=true`; deployed source SHA-256 `006eafaac507601100fe169164979d48de8308c1599dfdf95d1dd0d94d5d053d`). The QA lifecycle workflow passed: it created a disposable Auth user, wrote synthetic `profiles` and `app_state` rows under the user JWT/RLS, validated the rate limit concurrently, invoked the real deletion function, verified Auth 404 and cascading row removal, and cleaned up. The concurrency assertion was exactly five allowed and five blocked from ten simultaneous calls.
 
-The production project `qthvrxnldlttvyspnesc` received no schema change. Its migration ledger remains at 18 entries. The production Edge Function remains on version 10 and was not redeployed.
+### Production deployment
 
-The updated Edge Function is deployed only to QA as version 3 (verify_jwt=true; source SHA-256 006eafaac507601100fe169164979d48de8308c1599dfdf95d1dd0d94d5d053d). The matching source, workflow, and migration are staged in the Lote 03 review branch. The end-to-end workflow still requires its one-time GitHub QA credentials and a successful run. Do not apply this migration to production until the corresponding PR is reviewed and approved.
+The same migration SQL was applied to production project `qthvrxnldlttvyspnesc`. Supabase recorded it as version `20261209213749`, named `lote_03_distributed_edge_rate_limit`. This remote timestamp differs from the repository/QA filename version `20261209205522`; no historical migration record was rewritten. Section 6 records the exact production version and its corresponding repository SQL file so the read-only governance workflow can compare the live production ledger.
+
+Production verification confirmed:
+
+- `private.edge_rate_limits` exists with RLS enabled.
+- `anon`, `authenticated` and `service_role` have no direct table privileges; all three also lack USAGE on schema `private`.
+- `public.consume_edge_rate_limit(text, integer, integer)` is SECURITY DEFINER, owned by `postgres`, configured with an empty `search_path`, and executable only by `service_role`.
+- A production concurrency test ran ten simultaneous calls with one synthetic SHA-256 key: exactly five were allowed and five blocked, with positive retry intervals. The synthetic row was deleted; the table returned to zero rows.
+- Production Edge Function `delete-account` is ACTIVE at version 11 with `verify_jwt=true`; deployed source SHA-256 `4a04b836c35d88ef94125201aeb55c911f2353e8894f1c9cee10aeac73667bbc`. Its `index.ts` content was compared with QA version 3 and is identical.
+- No production Auth users, profiles, app_state rows, or financial records were created, deleted, or edited for this deployment. The production test used only a temporary synthetic rate-limit key.
+
+Supabase security/performance/health checks completed. The only warning remains `auth_leaked_password_protection`, the previously accepted Free-plan limitation. No Auth settings or password requirements were changed.
