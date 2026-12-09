@@ -171,3 +171,21 @@ O lote só é considerado aprovado quando:
 > criptograficamente válidos até o `exp`. A exclusão remove a sessão/refresh
 > token e impede a emissão de novas sessões. Para operações sensíveis, a
 > própria API deve validar a sessão quando for necessária revogação imediata.
+
+
+---
+
+## 3.7 — Automação descartável do QA
+
+O workflow `.github/workflows/qa-account-lifecycle.yml` executa automaticamente após pushes na branch `lote-03-distributed-rate-limit` e, após o merge, pode ser iniciado manualmente na `main` mediante confirmação. A suíte integral sempre usa o projeto QA fixo `iuthzochhxqhqawvymvu`. Ele não usa a conta permanente de E2E, nem a conta de e-mail descartável utilizada no teste manual anterior.
+
+A cada execução, o script gera e confirma uma conta aleatória, autentica-a, insere dados sintéticos, valida dez chamadas concorrentes ao limitador (cinco liberações e cinco bloqueios), chama a Edge Function de exclusão e confirma a remoção de Auth, profile e app_state. Um bloco `finally` remove a conta temporária e quaisquer registros vinculados caso uma etapa falhe.
+
+### Configuração única no GitHub
+
+Em **Settings → Environments → qa**, configure:
+
+- Secret `QA_SUPABASE_SERVICE_ROLE_KEY`: chave service role do projeto Supabase QA. Não usar a chave de produção.
+A chave publishable pública do QA fica fixa no script, pois não é uma credencial secreta e não exige configuração adicional.
+
+A chave service role existe somente no ambiente do GitHub Actions; nunca é enviada ao navegador ou registrada nos logs. Antes do merge, a execução é disparada por push somente na branch de revisão. Depois do merge, a execução manual na `main` exige a confirmação `SIM — SOMENTE QA`. O projeto QA permanece fixado no script; produção e Preview não são destinos possíveis.
