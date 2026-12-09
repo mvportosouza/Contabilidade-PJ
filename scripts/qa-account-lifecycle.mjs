@@ -6,7 +6,8 @@ const RATE_LIMIT = 5
 const RATE_LIMIT_WINDOW_SECONDS = 600
 const runId = randomUUID()
 const serviceRoleKey = process.env.QA_SUPABASE_SERVICE_ROLE_KEY
-const publishableKey = process.env.QA_SUPABASE_PUBLISHABLE_KEY
+// Publishable keys are designed for client use and are not secrets.
+const publishableKey = 'sb_publishable__GfpBqxsrVyELbsatOjqWQ_kqwv7SUz'
 
 function assert(condition, message) {
   if (!condition) throw new Error(message)
@@ -87,7 +88,6 @@ async function cleanup(userId) {
 async function main() {
   assert(['refs/heads/main', 'refs/heads/lote-03-distributed-rate-limit'].includes(process.env.GITHUB_REF), 'Este teste só pode ser executado na branch aprovada do Lote 03 ou na main após o merge.')
   assert(serviceRoleKey, 'Configure o secret QA_SUPABASE_SERVICE_ROLE_KEY no GitHub Environment qa.')
-  assert(publishableKey, 'Configure a variável QA_SUPABASE_PUBLISHABLE_KEY no GitHub Environment qa.')
   assert(new URL(QA_SUPABASE_URL).hostname === `${QA_PROJECT_REF}.supabase.co`, 'Backend QA inválido.')
 
   await testDistributedRateLimit()
