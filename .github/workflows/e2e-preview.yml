@@ -163,26 +163,41 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          node <<'NODE'
-          const expected = 'iuthzochhxqhqawvymvu';
-          if (process.env.E2E_QA_BACKEND_ID !== expected || process.env.E2E_QA_EXPECTED_BACKEND_ID !== expected) {
-            throw new Error('BLOQUEADO: GitHub Environment qa não aponta para o projeto Supabase QA aprovado.');
-          }
-          const response = await fetch(process.env.PREVIEW_BASE_URL, {
-            headers: {
-              'x-vercel-protection-bypass': process.env.VERCEL_AUTOMATION_BYPASS_SECRET,
-              'x-vercel-set-bypass-cookie': 'true',
-            },
-            redirect: 'follow',
-          });
-          if (!response.ok) throw new Error('Preview inacessível para validação: HTTP ' + response.status);
-          const csp = response.headers.get('content-security-policy') || '';
-          const qaOrigin = 'https://' + expected + '.supabase.co';
-          const productionOrigin = 'https://qthvrxnldlttvyspnesc.supabase.co';
-          if (!csp.includes(qaOrigin)) throw new Error('BLOQUEADO: CSP do Preview não confirma o backend Supabase QA.');
-          if (csp.includes(productionOrigin)) throw new Error('BLOQUEADO: Preview contém referência ao Supabase de produção.');
-          console.log('Preview confirmado: HTTP ' + response.status + '; CSP aponta exclusivamente para Supabase QA.');
-          NODE
+          expected="iuthzochhxqhqawvymvu"
+          if [[ "$E2E_QA_BACKEND_ID" != "$expected" || "$E2E_QA_EXPECTED_BACKEND_ID" != "$expected" ]]; then
+            echo "::error::BLOQUEADO: GitHub Environment qa não aponta para o projeto Supabase QA aprovado."
+            exit 1
+          fi
+
+          headers_file="$(mktemp)"
+          cookie_jar="$(mktemp)"
+          trap 'rm -f "$headers_file" "$cookie_jar"' EXIT
+
+          # curl keeps the Vercel protection cookie across same-origin redirects.
+          curl --fail --silent --show-error --location --max-redirs 10 \
+            --cookie "$cookie_jar" --cookie-jar "$cookie_jar" \
+            --dump-header "$headers_file" --output /dev/null \
+            --header "x-vercel-protection-bypass: $VERCEL_AUTOMATION_BYPASS_SECRET" \
+            --header "x-vercel-set-bypass-cookie: true" \
+            "$PREVIEW_BASE_URL"
+
+          csp="$(awk 'BEGIN { IGNORECASE = 1 } /^content-security-policy:/ { sub(/^[^:]*:[[:space:]]*/, ""); print }' "$headers_file" | tail -n 1)"
+          qa_origin="https://$expected.supabase.co"
+          production_origin="https://qthvrxnldlttvyspnesc.supabase.co"
+
+          if [[ -z "$csp" ]]; then
+            echo "::error::Preview não retornou Content-Security-Policy verificável."
+            exit 1
+          fi
+          if ! grep -Fq "$qa_origin" <<< "$csp"; then
+            echo "::error::BLOQUEADO: CSP do Preview não confirma o backend Supabase QA."
+            exit 1
+          fi
+          if grep -Fq "$production_origin" <<< "$csp"; then
+            echo "::error::BLOQUEADO: Preview contém referência ao Supabase de produção."
+            exit 1
+          fi
+          echo "Preview confirmado: HTTP 200; CSP aponta exclusivamente para Supabase QA."
 
       - name: Validar Secrets obrigatórios
         if: steps.preview.outputs.skip != 'true'
