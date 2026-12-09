@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       confirm_isolated_account:
-        description: "Confirme que a conta E2E_QA é exclusiva e contém somente dados sintéticos"
+        description: "Confirme que a conta E2E_QA é exclusiva e contém somente dados sintéticos e backend separado"
         required: true
         type: choice
         options:
@@ -19,39 +19,49 @@ concurrency:
 
 jobs:
   e2e-qa:
-    name: E2E QA (escrita controlada em conta isolada)
+    name: E2E QA (escrita controlada em ambiente isolado)
     if: inputs.confirm_isolated_account == 'SIM — CONTA EXCLUSIVA'
+    environment: qa
     runs-on: ubuntu-24.04
     timeout-minutes: 35
-
     steps:
       - name: Checkout
         uses: actions/checkout@v5
 
-      - name: Validar Secrets e URL de destino
+      - name: Validar Secrets, host e backend QA
         env:
           E2E_QA_BASE_URL: ${{ secrets.E2E_QA_BASE_URL }}
+          E2E_QA_ALLOWED_HOST: ${{ vars.E2E_QA_ALLOWED_HOST }}
           E2E_QA_EMAIL: ${{ secrets.E2E_QA_EMAIL }}
           E2E_QA_PASSWORD: ${{ secrets.E2E_QA_PASSWORD }}
+          E2E_QA_BACKUP_PASSWORD: ${{ secrets.E2E_QA_BACKUP_PASSWORD }}
+          E2E_QA_BACKEND_ID: ${{ vars.E2E_QA_BACKEND_ID }}
+          E2E_QA_EXPECTED_BACKEND_ID: ${{ vars.E2E_QA_EXPECTED_BACKEND_ID }}
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
         shell: bash
         run: |
           set -euo pipefail
-          for name in E2E_QA_BASE_URL E2E_QA_EMAIL E2E_QA_PASSWORD; do
+          for name in E2E_QA_BASE_URL E2E_QA_ALLOWED_HOST E2E_QA_EMAIL E2E_QA_PASSWORD E2E_QA_BACKUP_PASSWORD E2E_QA_BACKEND_ID E2E_QA_EXPECTED_BACKEND_ID VERCEL_AUTOMATION_BYPASS_SECRET; do
             if [[ -z "${!name}" ]]; then
-              echo "::error::Configure o secret $name em Settings > Secrets and variables > Actions."
+              echo "::error::Configure $name no GitHub Environment qa (Secrets ou Variables conforme o nome)."
               exit 1
             fi
           done
-          node -e '
-            const u = new URL(process.env.E2E_QA_BASE_URL);
-            if (u.protocol !== "https:" || !(u.hostname === "contabilidade-pj.vercel.app" || u.hostname.endsWith(".vercel.app"))) {
-              throw new Error("E2E_QA_BASE_URL deve ser HTTPS no domínio oficial ou em um deployment Vercel.");
-            }
-            if (u.hostname.endsWith(".vercel.app") && u.hostname !== "contabilidade-pj.vercel.app" && !process.env.VERCEL_AUTOMATION_BYPASS_SECRET) {
-              throw new Error("Preview protegido exige VERCEL_AUTOMATION_BYPASS_SECRET.");
-            }
-          '
+          node <<'NODE'
+          const url = new URL(process.env.E2E_QA_BASE_URL)
+          const allowedHost = process.env.E2E_QA_ALLOWED_HOST.trim().toLowerCase()
+          const productionHosts = new Set([
+            'contabilidade-pj.vercel.app',
+            'contabilidade-pj-mvportosouza.vercel.app',
+            'contabilidade-pj-git-main-mvportosouza.vercel.app',
+          ])
+          if (url.protocol !== 'https:') throw new Error('E2E_QA_BASE_URL deve usar HTTPS.')
+          if (url.username || url.password) throw new Error('E2E_QA_BASE_URL não pode conter credenciais.')
+          if (url.pathname !== '/' || url.search || url.hash) throw new Error('E2E_QA_BASE_URL deve conter somente a origem HTTPS.')
+          if (url.hostname.toLowerCase() !== allowedHost) throw new Error('Host da URL não corresponde a E2E_QA_ALLOWED_HOST.')
+          if (productionHosts.has(url.hostname.toLowerCase())) throw new Error('BLOQUEADO: alias de produção proibido para QA.')
+          if (process.env.E2E_QA_BACKEND_ID !== process.env.E2E_QA_EXPECTED_BACKEND_ID) throw new Error('BLOQUEADO: backend QA não corresponde ao identificador permitido.')
+          NODE
 
       - name: Setup Node.js
         uses: actions/setup-node@v7.2.0
@@ -69,15 +79,19 @@ jobs:
       - name: Instalar Chromium
         run: npx playwright install --with-deps chromium
 
-      - name: Executar E2E QA — operações sintéticas
+      - name: Executar exclusivamente a suíte de escrita QA
         env:
           CI: true
           E2E_TARGET: qa
           E2E_BASE_URL: ${{ secrets.E2E_QA_BASE_URL }}
+          E2E_QA_ALLOWED_HOST: ${{ vars.E2E_QA_ALLOWED_HOST }}
+          E2E_QA_BACKEND_ID: ${{ vars.E2E_QA_BACKEND_ID }}
+          E2E_QA_EXPECTED_BACKEND_ID: ${{ vars.E2E_QA_EXPECTED_BACKEND_ID }}
           E2E_QA_EMAIL: ${{ secrets.E2E_QA_EMAIL }}
           E2E_QA_PASSWORD: ${{ secrets.E2E_QA_PASSWORD }}
+          E2E_QA_BACKUP_PASSWORD: ${{ secrets.E2E_QA_BACKUP_PASSWORD }}
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
-        run: npx playwright test --config=playwright.config.js --grep "E2E QA"
+        run: npx playwright test --config=playwright.config.js tests/e2e/qa-isolated.spec.js
 
       - name: Enviar relatório Playwright
         if: always()
