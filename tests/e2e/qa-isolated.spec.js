@@ -349,16 +349,35 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     await expect(page.getByText(transactionName, { exact: true })).toHaveCount(0)
   })
 
-  test('mantém a sessão e o shell disponíveis offline e reconecta', async ({ page, context }) => {
-    await expect(page.getByRole('button', { name: /^Sair$/i })).toBeVisible()
+  test('reabre a PWA autenticada offline pelo Service Worker e reconecta', async ({ page, context }) => {
+    const signOut = page.getByRole('button', { name: /^Sair$/i })
+    await expect(signOut).toBeVisible()
     await openTransactions(page)
+
+    // Ensure the Service Worker controls this page and the shell/build assets
+    // are populated in cache before the offline navigation.
+    await expect.poll(() => page.evaluate(() =>
+      Boolean(navigator.serviceWorker?.controller)
+    ), { timeout: 15_000 }).toBe(true)
+    await page.reload()
+    await expect(signOut).toBeVisible({ timeout: 20_000 })
+    await openTransactions(page)
+
     await context.setOffline(true)
     try {
+      await page.reload()
+      await expect(signOut).toBeVisible({ timeout: 20_000 })
+      await expect(page.locator('.app-bottom-nav')).toBeVisible()
       await expect(page.getByRole('button', { name: /\+ Receita/ }).first()).toBeVisible()
+      await expect.poll(() => page.evaluate(() =>
+        Boolean(navigator.serviceWorker?.controller)
+      )).toBe(true)
     } finally {
       await context.setOffline(false)
     }
+
     await page.evaluate(() => window.dispatchEvent(new Event('online')))
-    await expect(page.getByRole('button', { name: /^Sair$/i })).toBeVisible()
+    await expect(signOut).toBeVisible()
+    await expect(page.locator('.app-bottom-nav')).toBeVisible()
   })
 })
