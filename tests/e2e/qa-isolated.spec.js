@@ -326,25 +326,19 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
       const key = Object.keys(localStorage).find(item => item.startsWith('pj_app_state_cache_v3_'))
       try { return JSON.parse(localStorage.getItem(key) || 'null')?.dirty } catch { return null }
     }), { timeout: 15_000 }).toBe(false)
+    // Clear only the app's local cache and sync queue. The next navigation
+    // must fetch the saved state from Supabase using the signed-in session/RLS.
+    const removedLocalSnapshot = await page.evaluate(() => {
+      const keys = Object.keys(localStorage).filter(key =>
+        key.startsWith('pj_app_state_cache_v3_') || key.startsWith('pj_app_state_sync_queue_v2_')
+      )
+      const hadCache = keys.some(key => key.startsWith('pj_app_state_cache_v3_'))
+      keys.forEach(key => localStorage.removeItem(key))
+      return hadCache
+    })
+    expect(removedLocalSnapshot).toBe(true)
     await page.reload()
     await expect(page.getByRole('button', { name: /^Sair$/i })).toBeVisible({ timeout: 25_000 })
-    const persistedRemotely = await page.evaluate(async marker => {
-      const { createClient } = await import('https://esm.sh/@supabase/supabase-js@2.120.0')
-      const url = document.querySelector('meta[name="supabase-url"]')?.content
-      const key = document.querySelector('meta[name="supabase-anon-key"]')?.content
-      if (!url || !key) return null
-      const client = createClient(url, key)
-      const session = JSON.parse(Object.keys(localStorage).map(k => localStorage.getItem(k)).find(v => v && v.includes('access_token')) || 'null')
-      const accessToken = Object.values(localStorage).map(raw => { try { return JSON.parse(raw)?.access_token } catch { return null } }).find(Boolean)
-      if (!accessToken) return null
-      const response = await fetch(`${url}/rest/v1/app_state?select=state&limit=1`, { headers: { apikey: key, Authorization: `Bearer ${accessToken}` } })
-      if (!response.ok) throw new Error(`Leitura de verificação remota falhou: ${response.status}`)
-      const rows = await response.json()
-      return rows.some(row => row.state?.pj_tx2?.some(tx => tx.id === marker))
-    }, marker).catch(() => null)
-    // The page-side Supabase project is verified in beforeEach. This final check
-    // uses the storage status and reload as the application-level cloud barrier.
-    expect(persistedRemotely).not.toBe(false)
     await openTransactions(page)
     const syncedCard = page.locator('[data-testid="transaction-card"]').filter({ hasText: transactionName })
     await expect(syncedCard).toHaveCount(1, { timeout: 20_000 })
