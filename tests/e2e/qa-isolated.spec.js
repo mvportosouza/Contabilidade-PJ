@@ -159,6 +159,13 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
       } catch {}
     })
     await page.reload()
+    await expect(page.getByRole('button', { name: /^Sair$/i })).toBeVisible({ timeout: 25_000 })
+    await expect.poll(async () => page.evaluate(() => {
+      const key = Object.keys(localStorage).find(k => k.startsWith('pj_app_state_cache_v3_'))
+      const envelope = key ? JSON.parse(localStorage.getItem(key) || 'null') : null
+      return Boolean(envelope?.state && Array.isArray(envelope.state.pj_tx2))
+    }), { timeout: 15_000 }).toBe(true)
+
     const seeded = await page.evaluate(({ marker, fiscal }) => {
       const key = Object.keys(localStorage).find(k => k.startsWith('pj_app_state_cache_v3_'))
       if (!key) return false
@@ -229,9 +236,8 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     expect(encryptedEnvelope.integrity.value).toMatch(/^[a-f0-9]{64}$/)
     expect(encryptedEnvelope.data).toBeTruthy()
 
-    // Remove o lançamento fiscal pela interface para provar que o restore
-    // recupera um registro que realmente deixou de existir na conta QA.
-    await page.getByRole('button', { name: 'Configurações' }).click()
+    // Export mantém o modal de Configurações aberto. Feche-o antes de navegar.
+    await page.getByRole('dialog').getByRole('button', { name: '✕' }).click()
     await openTransactions(page)
     const cardToRemove = page.locator('[data-testid="transaction-card"]').filter({ hasText: marker })
     await expect(cardToRemove).toHaveCount(1)
@@ -277,6 +283,7 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     const corrupted = JSON.parse(JSON.stringify(encryptedEnvelope))
     corrupted.integrity.value = '0'.repeat(64)
     const corruptBuffer = Buffer.from(JSON.stringify(corrupted))
+    await page.getByRole('button', { name: 'Configurações' }).click()
     await page.locator('input[type="file"][accept=".json,application/json"]').setInputFiles({
       name: 'invalid-integrity.json', mimeType: 'application/json', buffer: corruptBuffer,
     })
@@ -289,6 +296,7 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     expect(afterInvalid).toBe(beforeInvalid)
 
     // Limpa apenas o lançamento sintético criado por este teste.
+    await page.getByRole('dialog').getByRole('button', { name: '✕' }).click()
     await openTransactions(page)
     const finalCard = page.locator('[data-testid="transaction-card"]').filter({ hasText: marker })
     await openCardActions(finalCard)
@@ -368,6 +376,9 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
       await page.reload()
       await expect(signOut).toBeVisible({ timeout: 20_000 })
       await expect(page.locator('.app-bottom-nav')).toBeVisible()
+      // A recarga offline volta ao Dashboard. Navegue para Lançamentos antes
+      // de validar o formulário de Receita, que pertence a essa tela.
+      await openTransactions(page)
       await expect(page.getByRole('button', { name: /\+ Receita/ }).first()).toBeVisible()
       await expect.poll(() => page.evaluate(() =>
         Boolean(navigator.serviceWorker?.controller)
