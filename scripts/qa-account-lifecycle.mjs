@@ -85,7 +85,7 @@ async function cleanup(userId) {
 }
 
 async function main() {
-  assert(process.env.GITHUB_REF === 'refs/heads/main', 'Este teste só pode ser executado a partir da branch main.')
+  assert(['refs/heads/main', 'refs/heads/lote-03-distributed-rate-limit'].includes(process.env.GITHUB_REF), 'Este teste só pode ser executado na branch aprovada do Lote 03 ou na main após o merge.')
   assert(serviceRoleKey, 'Configure o secret QA_SUPABASE_SERVICE_ROLE_KEY no GitHub Environment qa.')
   assert(publishableKey, 'Configure a variável QA_SUPABASE_PUBLISHABLE_KEY no GitHub Environment qa.')
   assert(new URL(QA_SUPABASE_URL).hostname === `${QA_PROJECT_REF}.supabase.co`, 'Backend QA inválido.')
