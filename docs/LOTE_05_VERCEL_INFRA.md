@@ -70,3 +70,14 @@ A migration de limpeza já foi aplicada em produção e removeu `public.nfse_aut
 6. Merge na `main` e remoção da branch temporária.
 
 Nenhum comando de migration, DDL, DML ou alteração de dados foi executado neste lote.
+
+
+## Atualização da configuração Vercel — 2026-12-09
+
+A normalização foi aplicada diretamente ao projeto Vercel `contabilidade-pj`:
+- `NEXT_PUBLIC_SUPABASE_URL` e `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` de produção: target exclusivo `production`.
+- As duas variáveis QA: target exclusivo `preview`, sem restrição de branch, para que todo Preview use o backend isolado.
+- Não foi criada variável duplicada; os registros QA existentes foram reaproveitados.
+- A configuração publicada foi consultada novamente e retornou quatro registros, dois por target.
+
+O primeiro deployment Preview da branch desta PR havia iniciado antes da alteração das variáveis e ainda apresentava a origem CSP de produção. Ele não foi considerado válido para a nova configuração. Esta atualização documental aciona um novo build da branch, que deve ser validado por HTTP/CSP e pelo E2E read-only antes do merge.
