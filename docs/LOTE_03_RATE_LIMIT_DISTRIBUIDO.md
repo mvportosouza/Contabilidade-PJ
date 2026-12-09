@@ -17,9 +17,19 @@ Esta mudança substitui o contador em memória da Edge Function `delete-account`
 
 ## QA e produção
 
-A migration `20261209205522_lote_03_distributed_edge_rate_limit.sql` foi aplicada exclusivamente no projeto QA `iuthzochhxqhqawvymvu`. A produção `qthvrxnldlttvyspnesc` não recebeu migration nem deploy.
+### QA
+- Projeto: `iuthzochhxqhqawvymvu`.
+- Migration version: `20261209205522`.
+- Edge Function `delete-account`: ACTIVE v3, `verify_jwt=true`.
+- O workflow de lifecycle passou, incluindo criação e exclusão de usuário sintético, verificação de CASCADE e teste concorrente com 5 liberações/5 bloqueios em 10 chamadas.
 
-A Edge Function atualizada está implantada somente no QA como versão 3 (`verify_jwt=true`). A execução integral pelo workflow `qa-account-lifecycle.yml` ocorre em pushes da branch de revisão e, depois do merge, pode ser iniciada manualmente na `main`; depende apenas da configuração única do secret administrativo do ambiente GitHub `qa`. O deploy de produção permanece bloqueado até revisão e aprovação explícita.
+### Produção
+- Projeto: `qthvrxnldlttvyspnesc`.
+- Migration version registrada remotamente: `20261209213749`, com nome `lote_03_distributed_edge_rate_limit`. A ferramenta de aplicação do Supabase gerou timestamp distinto do arquivo versionado/QA `20261209205522_lote_03_distributed_edge_rate_limit.sql`; o histórico de produção documenta essa correspondência em `docs/SUPABASE_MIGRATION_LEDGER.md`.
+- Edge Function `delete-account`: ACTIVE v11, `verify_jwt=true`; source SHA-256 `4a04b836c35d88ef94125201aeb55c911f2353e8894f1c9cee10aeac73667bbc`. O conteúdo implantado foi comparado com o código do QA v3 e é idêntico.
+- A tabela privada tem RLS habilitada, sem privilégios diretos de tabela para `anon`, `authenticated` ou `service_role`; a RPC é executável somente por `service_role`.
+- Teste concorrente de produção: 10 chamadas simultâneas, exatamente 5 permitidas e 5 bloqueadas, com intervalo positivo para retry. A chave sintética foi removida e a tabela voltou a zero linhas.
+- O teste de produção não excluiu nem alterou contas reais; o lifecycle completo com conta descartável permanece validado no QA.
 
 ## Testes obrigatórios
 

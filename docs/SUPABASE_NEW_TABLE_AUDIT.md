@@ -146,3 +146,22 @@ order by c.relname;
 ```
 
 This query is an audit aid only. It does not establish migration provenance by itself; migration provenance must be reconciled against the repository and Supabase migration history.
+
+## 9. Private schema objects — Lote 03 rate limit
+
+The production and QA projects now include `private.edge_rate_limits`, a backend-only counter table used by the `delete-account` Edge Function. It is not an application-facing table and must not be exposed through the Data API.
+
+Production verification (2026-12-09):
+
+- [x] Table exists in schema `private`; RLS is enabled.
+- [x] Primary key is the SHA-256 subject hash; raw Auth user IDs are not stored.
+- [x] `anon`, `authenticated`, and `service_role` have no direct table privileges.
+- [x] Those client/service roles have no USAGE on schema `private`.
+- [x] The only access path is `public.consume_edge_rate_limit(text, integer, integer)`.
+- [x] The RPC is SECURITY DEFINER, owned by `postgres`, and uses an empty `search_path`.
+- [x] EXECUTE is revoked from PUBLIC, `anon`, and `authenticated`; only `service_role` can execute it.
+- [x] The index on `updated_at` supports removal of stale counters; inactive counters older than 24 hours are deleted during rate-limit calls.
+- [x] Production concurrency check: 10 simultaneous calls produced 5 allowed and 5 blocked decisions. The synthetic counter was removed afterward.
+
+The production migration is recorded as `20261209213749_lote_03_distributed_edge_rate_limit`. Its source SQL is the repository file `supabase/migrations/20261209205522_lote_03_distributed_edge_rate_limit.sql`; the remote timestamp was generated during application and is intentionally documented as a timestamp difference. The QA project records the same migration under the repository/QA version `20261209205522`.
+
