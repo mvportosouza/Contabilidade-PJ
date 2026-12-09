@@ -27,7 +27,12 @@ async function installReadOnlyGuard(context, attemptedDatabaseWrites) {
       || url.pathname.startsWith('/auth/v1/')
     )
     const isAllowedAuthToken = isSupabaseRequest && allowedAuthTokenPath.test(url.pathname) && method === 'POST'
-    if (isAllowedAuthToken) {
+    // Endpoint interno de observabilidade: aceita apenas eventos sanitizados de telemetria,
+    // sem escrita de lançamentos, dados financeiros ou operações no Supabase.
+    const isAllowedObservability = isApplicationRequest
+      && url.pathname === '/api/observability'
+      && method === 'POST'
+    if (isAllowedAuthToken || isAllowedObservability) {
       await route.continue()
       return
     }
