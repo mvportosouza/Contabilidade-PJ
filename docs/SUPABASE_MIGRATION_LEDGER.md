@@ -232,6 +232,7 @@ The QA project's remote migration ledger currently contains these two entries, a
 |---|---|
 | `20261209152409` | `qa_bootstrap_schema_and_security` |
 | `20261209152436` | `qa_bootstrap_privilege_hardening` |
+| `20261209205522` | `lote_03_distributed_edge_rate_limit` |
 
 ### QA security and health verification
 
@@ -265,7 +266,7 @@ This appendix documents the QA baseline and the current divergence. It does not 
 | Production | qthvrxnldlttvyspnesc | PostgreSQL 17.6 | ACTIVE_HEALTHY | 18 |
 | QA | iuthzochhxqhqawvymvu | PostgreSQL 17.12.0.002 | ACTIVE_HEALTHY | 2 |
 
-Both project migration histories were read directly from Supabase. Production contains the 18 entries listed in Section 6. QA contains only the two bootstrap entries listed in Appendix A. The two histories are intentionally separate and must not be combined.
+Both project migration histories were read directly from Supabase. Production contains the 18 entries listed in Section 6. QA contains the two bootstrap entries and the QA-only Lote 03 rate-limit migration listed in Appendix A. The two histories are intentionally separate and must not be combined.
 
 The production repository configuration remains associated with the production project ref. The QA-specific configuration remains isolated on the QA branch. No config.toml change was made.
 
@@ -303,3 +304,21 @@ Leaked Password Protection remains disabled because the feature is unavailable u
 ### Lote 02 change boundary
 
 This audit changed only the GitHub workflow and governance documentation in a dedicated branch. No SQL migration was created, applied, repaired, deleted, or renamed. No production or QA table, row, function, Edge Function, Auth setting, secret, Vercel variable, or deployment configuration was changed.
+
+---
+
+## 13. Lote 03 — distributed rate limit (QA only, 2026-12-09)
+
+The forward migration `20261209205522_lote_03_distributed_edge_rate_limit.sql` was applied to QA only. The remote QA migration ledger was verified and now contains three entries:
+
+| QA version | Migration name |
+|---|---|
+| `20261209152409` | `qa_bootstrap_schema_and_security` |
+| `20261209152436` | `qa_bootstrap_privilege_hardening` |
+| `20261209205522` | `lote_03_distributed_edge_rate_limit` |
+
+A live concurrency check executed ten simultaneous RPC calls using one synthetic hash: exactly five were allowed and five were blocked; every blocked result returned a positive retry interval. The synthetic counter row was removed after the check.
+
+The production project `qthvrxnldlttvyspnesc` received no schema change. Its migration ledger remains at 18 entries. The production Edge Function remains on version 10 and was not redeployed.
+
+The updated Edge Function and end-to-end lifecycle workflow are staged in the separate Lote 03 branch. Do not apply this migration to production until the corresponding PR is reviewed and approved.
