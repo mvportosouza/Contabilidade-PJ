@@ -18,7 +18,7 @@ A configuração foi consolidada em `playwright.config.js`. Removido `playwright
 
 ## 3. Histórico de migrations
 
-O workflow `Supabase Migration Governance` executa a comparação remota somente em disparo manual/agendado na branch `main`, usando `supabase migration list` e o secret `SUPABASE_DB_URL`. Esse secret deve apontar exclusivamente para o banco de **PRODUÇÃO**; não use a connection string do projeto QA nessa verificação.
+O workflow `Supabase Migration Governance` executa a comparação remota em disparo manual, agendado ou após push na branch `main`, usando `supabase migration list` e o secret `SUPABASE_DB_URL`. Esse secret deve apontar exclusivamente para o banco de **PRODUÇÃO**; não use a connection string do projeto QA nessa verificação.
 
 A comparação de histórico remoto é feita exclusivamente contra a Seção 6 de `docs/SUPABASE_MIGRATION_LEDGER.md`. As entradas de QA no apêndice são excluídas. O job falha se houver versão remota de produção sem registro no ledger ou versão documentada que não exista no histórico remoto. Divergências históricas entre timestamps/nomes locais e remotos, arquivos SQL históricos ausentes e versões locais não aplicadas são reportadas como informativas, pois já estão documentadas; não são corrigidas nem renomeadas automaticamente.
 
@@ -76,6 +76,6 @@ Nenhum arquivo SQL, supabase/config.toml, código de aplicação, layout, dado, 
 
 ### Validação posterior obrigatória
 
-Depois de abrir o PR, aguardar os checks de CI do próprio GitHub e executar manualmente o workflow Supabase Migration Governance na branch main após o merge. Inspecionar os dois arquivos do artefato supabase-migration-governance. A etapa remota depende de SUPABASE_DB_URL configurada com a connection string de produção. Se a execução manual não tiver acesso ao secret, não trocar a conexão para QA; corrigir apenas o secret de produção.
+Depois de abrir o PR, aguardar os checks de CI do GitHub e integrar somente com todos os checks verdes. O push do merge na branch main aciona automaticamente a comparação remota de produção em modo somente leitura. Inspecionar os dois arquivos do artefato supabase-migration-governance. A etapa remota depende de SUPABASE_DB_URL configurada com a connection string de produção. Se o secret estiver ausente, não trocar a conexão para QA; corrigir apenas o secret de produção. O disparo manual continua disponível para verificações adicionais.
 
-O Lote 02 só deve ser considerado concluído após o PR ser integrado e a execução manual em main confirmar paridade de produção com a Seção 6. A auditoria remota atual confirmou as 18 entradas, mas a execução do workflow atualizado ainda precisa ocorrer depois do merge.
+O Lote 02 só deve ser considerado concluído após o PR ser integrado e a execução automática de pós-merge na main confirmar paridade de produção com a Seção 6. A auditoria remota atual confirmou as 18 entradas; a execução pós-merge deverá reconfirmá-las pelo workflow e publicar os artefatos.
