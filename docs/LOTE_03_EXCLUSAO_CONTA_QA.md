@@ -171,3 +171,21 @@ O lote só é considerado aprovado quando:
 > criptograficamente válidos até o `exp`. A exclusão remove a sessão/refresh
 > token e impede a emissão de novas sessões. Para operações sensíveis, a
 > própria API deve validar a sessão quando for necessária revogação imediata.
+
+
+---
+
+## 3.7 — Automação descartável do QA
+
+O workflow `.github/workflows/qa-account-lifecycle.yml` executa manualmente a suíte integral, sempre contra o projeto QA fixo `iuthzochhxqhqawvymvu`. Ele não usa a conta permanente de E2E, nem a conta de e-mail descartável utilizada no teste manual anterior.
+
+A cada execução, o script gera e confirma uma conta aleatória, autentica-a, insere dados sintéticos, valida dez chamadas concorrentes ao limitador (cinco liberações e cinco bloqueios), chama a Edge Function de exclusão e confirma a remoção de Auth, profile e app_state. Um bloco `finally` remove a conta temporária e quaisquer registros vinculados caso uma etapa falhe.
+
+### Configuração única no GitHub
+
+Em **Settings → Environments → qa**, configure:
+
+- Secret `QA_SUPABASE_SERVICE_ROLE_KEY`: chave service role do projeto Supabase QA. Não usar a chave de produção.
+- Variable `QA_SUPABASE_PUBLISHABLE_KEY`: chave publishable do mesmo projeto QA.
+
+A chave service role existe somente no ambiente do GitHub Actions; nunca é enviada ao navegador ou registrada nos logs. O workflow é manual, exige a confirmação `SIM — SOMENTE QA`, roda a partir da branch `main` e tem o projeto QA fixado no script. Produção e Preview não são destinos possíveis.
