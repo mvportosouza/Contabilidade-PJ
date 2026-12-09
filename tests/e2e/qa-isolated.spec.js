@@ -159,27 +159,43 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
       } catch {}
     })
     await page.reload()
-    const txBefore = await page.evaluate(() => {
+    const seeded = await page.evaluate(({ marker, fiscal }) => {
       const key = Object.keys(localStorage).find(k => k.startsWith('pj_app_state_cache_v3_'))
-      if (!key) return null
-      try { return JSON.parse(localStorage.getItem(key) || 'null')?.state?.pj_tx2 || null } catch { return null }
-    })
-    expect(txBefore).toBeTruthy()
-    const baselineIds = txBefore.map(tx => tx.id)
-    await page.evaluate(({ marker, fiscal }) => {
-      const key = Object.keys(localStorage).find(k => k.startsWith('pj_app_state_cache_v3_'))
-      const envelope = JSON.parse(localStorage.getItem(key))
-      envelope.state.pj_tx2.push({
+      if (!key) return false
+      const envelope = JSON.parse(localStorage.getItem(key) || 'null')
+      if (!envelope?.state || !Array.isArray(envelope.state.pj_tx2)) return false
+      const tx = {
         id: marker, tipo: 'receita', valor: 321.45, data: '2026-12-08',
         nome: marker, cnpj: '', telefone: '', cep: '', endereco: '', email: '',
         especialidade: 'Ortodontia', dente: '', categoria: 'Receita',
         descricao: fiscal.descricaoServico, ...fiscal,
         createdAt: '2026-12-08T12:00:00.000Z', updatedAt: '2026-12-08T12:00:00.000Z',
-      })
+      }
+      envelope.state.pj_tx2.push(tx)
+      envelope.dirty = true
       localStorage.setItem(key, JSON.stringify(envelope))
+      const userId = key.slice('pj_app_state_cache_v3_'.length)
+      localStorage.setItem(`pj_app_state_sync_queue_v2_${userId}`, JSON.stringify({
+        version: 3,
+        state: envelope.state,
+        baseUpdatedAt: envelope.remoteUpdatedAt || null,
+        queuedAt: new Date().toISOString(),
+      }))
+      return true
     }, { marker, fiscal })
+    expect(seeded).toBe(true)
     await page.reload()
-    await page.getByRole('button', { name: 'Configurações' }).click()
+    await expect.poll(async () => page.evaluate(marker => {
+      const key = Object.keys(localStorage).find(k => k.startsWith('pj_app_state_cache_v3_'))
+      const envelope = JSON.parse(localStorage.getItem(key) || 'null')
+      return envelope?.dirty === false
+        && envelope?.state?.pj_tx2?.some(tx => tx.id === marker)
+        && !Object.keys(localStorage).some(k => k.startsWith('pj_app_state_sync_queue_v2_'))
+    }, marker), { timeout: 30_000 }).toBe(true)
+    await openTransactions(page)
+    const seededCard = page.locator('[data-testid="transaction-card"]').filter({ hasText: marker })
+    await expect(seededCard).toHaveCount(1, { timeout: 20_000 })
+
     let promptCount = 0
     page.on('dialog', async dialog => {
       if (dialog.type() === 'prompt') {
@@ -189,7 +205,9 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
         await dialog.dismiss()
       }
     })
+    await page.getByRole('button', { name: 'Configurações' }).click()
     const exportButton = page.getByRole('button').filter({ hasText: '📤 Exportar dados' })
+    await expect(exportButton).toBeVisible()
     const downloadPromise = page.waitForEvent('download', { timeout: 15_000 })
     await exportButton.click()
     const download = await downloadPromise
@@ -199,8 +217,8 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     const downloadPath = await download.path()
     expect(downloadPath).toBeTruthy()
     const fileBuffer = await readFile(downloadPath)
-    const envelope = JSON.parse(fileBuffer.toString('utf8'))
-    expect(envelope).toMatchObject({
+    const encryptedEnvelope = JSON.parse(fileBuffer.toString('utf8'))
+    expect(encryptedEnvelope).toMatchObject({
       format: 'contabilidade-pj-encrypted-backup',
       version: 2,
       algorithm: 'AES-256-GCM',
@@ -208,17 +226,24 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
       iterations: 250000,
       integrity: { algorithm: 'SHA-256' },
     })
-    expect(envelope.integrity.value).toMatch(/^[a-f0-9]{64}$/)
-    expect(envelope.data).toBeTruthy()
+    expect(encryptedEnvelope.integrity.value).toMatch(/^[a-f0-9]{64}$/)
+    expect(encryptedEnvelope.data).toBeTruthy()
 
-    await page.evaluate(({ baselineIds, marker }) => {
+    // Remove o lançamento fiscal pela interface para provar que o restore
+    // recupera um registro que realmente deixou de existir na conta QA.
+    await page.getByRole('button', { name: 'Configurações' }).click()
+    await openTransactions(page)
+    const cardToRemove = page.locator('[data-testid="transaction-card"]').filter({ hasText: marker })
+    await expect(cardToRemove).toHaveCount(1)
+    await openCardActions(cardToRemove)
+    await cardToRemove.getByRole('button', { name: /Excluir/i }).click()
+    await expect(page.getByText(marker, { exact: true })).toHaveCount(0)
+    await expect.poll(async () => page.evaluate(marker => {
       const key = Object.keys(localStorage).find(k => k.startsWith('pj_app_state_cache_v3_'))
-      const envelope = JSON.parse(localStorage.getItem(key))
-      envelope.state.pj_tx2 = envelope.state.pj_tx2.filter(tx => !baselineIds.includes(tx.id))
-      envelope.state.pj_tx2 = envelope.state.pj_tx2.filter(tx => tx.id !== marker)
-      localStorage.setItem(key, JSON.stringify(envelope))
-    }, { baselineIds, marker })
-    await page.reload()
+      const envelope = JSON.parse(localStorage.getItem(key) || 'null')
+      return envelope?.dirty === false && !envelope?.state?.pj_tx2?.some(tx => tx.id === marker)
+    }, marker), { timeout: 25_000 }).toBe(true)
+
     await page.getByRole('button', { name: 'Configurações' }).click()
     const importButton = page.getByRole('button').filter({ hasText: '📥 Importar dados' })
     await importButton.click()
@@ -228,42 +253,47 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     await expect.poll(() => promptCount, { timeout: 10_000 }).toBe(3)
     await expect(page.getByText(/Backup importado e validado com sucesso/i)).toBeVisible({ timeout: 20_000 })
     await page.reload()
+    await expect(page.getByRole('button', { name: /^Sair$/i })).toBeVisible({ timeout: 25_000 })
+    await openTransactions(page)
+    const restoredCard = page.locator('[data-testid="transaction-card"]').filter({ hasText: marker })
+    await expect(restoredCard).toHaveCount(1, { timeout: 20_000 })
     const restored = await page.evaluate(marker => {
       const key = Object.keys(localStorage).find(k => k.startsWith('pj_app_state_cache_v3_'))
-      const envelope = JSON.parse(localStorage.getItem(key))
+      const envelope = JSON.parse(localStorage.getItem(key) || 'null')
       return envelope?.state?.pj_tx2?.find(tx => tx.id === marker) || null
     }, marker)
     expect(restored).toMatchObject({ id: marker, valor: 321.45, ...fiscal })
-    const restoredBaselineIds = await page.evaluate(() => {
+    await expect.poll(async () => page.evaluate(marker => {
       const key = Object.keys(localStorage).find(k => k.startsWith('pj_app_state_cache_v3_'))
-      const envelope = JSON.parse(localStorage.getItem(key))
-      return (envelope?.state?.pj_tx2 || []).map(tx => tx.id)
-    })
-    expect(restoredBaselineIds).toEqual(expect.arrayContaining(baselineIds))
-    expect(restoredBaselineIds).toContain(marker)
-    expect(promptCount).toBe(3)
+      const envelope = JSON.parse(localStorage.getItem(key) || 'null')
+      return envelope?.dirty === false && !Object.keys(localStorage).some(k => k.startsWith('pj_app_state_sync_queue_v2_'))
+    }, marker), { timeout: 25_000 }).toBe(true)
 
-    // Invalid payload is rejected without changing the restored financial snapshot.
+    // Payload criptograficamente inválido deve ser rejeitado sem mutar dados.
     const beforeInvalid = await page.evaluate(() => {
       const key = Object.keys(localStorage).find(k => k.startsWith('pj_app_state_cache_v3_'))
       return localStorage.getItem(key)
     })
-    const invalid = Buffer.from(JSON.stringify({
-      format: 'contabilidade-pj-encrypted-backup', version: 2,
-      algorithm: 'AES-256-GCM', kdf: 'PBKDF2-SHA-256', iterations: 250000,
-      salt: envelope.salt, iv: envelope.iv, data: envelope.data,
-      integrity: { algorithm: 'SHA-256', value: '0'.repeat(64) },
-      backupVersion: 4, encryptedAt: new Date().toISOString(),
-    }))
+    const corrupted = JSON.parse(JSON.stringify(encryptedEnvelope))
+    corrupted.integrity.value = '0'.repeat(64)
+    const corruptBuffer = Buffer.from(JSON.stringify(corrupted))
     await page.locator('input[type="file"][accept=".json,application/json"]').setInputFiles({
-      name: 'invalid-integrity.json', mimeType: 'application/json', buffer: invalid,
+      name: 'invalid-integrity.json', mimeType: 'application/json', buffer: corruptBuffer,
     })
+    await expect.poll(() => promptCount, { timeout: 10_000 }).toBe(4)
     await expect(page.getByText(/Backup corrompido|integridade/i)).toBeVisible({ timeout: 15_000 })
     const afterInvalid = await page.evaluate(() => {
       const key = Object.keys(localStorage).find(k => k.startsWith('pj_app_state_cache_v3_'))
       return localStorage.getItem(key)
     })
     expect(afterInvalid).toBe(beforeInvalid)
+
+    // Limpa apenas o lançamento sintético criado por este teste.
+    await openTransactions(page)
+    const finalCard = page.locator('[data-testid="transaction-card"]').filter({ hasText: marker })
+    await openCardActions(finalCard)
+    await finalCard.getByRole('button', { name: /Excluir/i }).click()
+    await expect(page.getByText(marker, { exact: true })).toHaveCount(0)
   })
 
   test('cria lançamento offline, sincroniza ao reconectar e confirma persistência na nuvem', async ({ page, context }) => {
