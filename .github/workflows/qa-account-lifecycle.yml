@@ -34,12 +34,10 @@ jobs:
       - name: Validar credenciais e destino exclusivamente QA
         env:
           QA_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.QA_SUPABASE_SERVICE_ROLE_KEY }}
-          QA_SUPABASE_PUBLISHABLE_KEY: ${{ vars.QA_SUPABASE_PUBLISHABLE_KEY }}
         shell: bash
         run: |
           set -euo pipefail
           test -n "$QA_SUPABASE_SERVICE_ROLE_KEY" || { echo "::error::Configure QA_SUPABASE_SERVICE_ROLE_KEY no Environment qa."; exit 1; }
-          test -n "$QA_SUPABASE_PUBLISHABLE_KEY" || { echo "::error::Configure QA_SUPABASE_PUBLISHABLE_KEY como Variable no Environment qa."; exit 1; }
           case "$GITHUB_REF" in
             refs/heads/lote-03-distributed-rate-limit|refs/heads/main) ;;
             *) echo "::error::Branch não autorizada para teste QA."; exit 1 ;;
@@ -53,5 +51,4 @@ jobs:
       - name: Executar teste de lifecycle descartável
         env:
           QA_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.QA_SUPABASE_SERVICE_ROLE_KEY }}
-          QA_SUPABASE_PUBLISHABLE_KEY: ${{ vars.QA_SUPABASE_PUBLISHABLE_KEY }}
         run: node scripts/qa-account-lifecycle.mjs
