@@ -186,6 +186,6 @@ A cada execução, o script gera e confirma uma conta aleatória, autentica-a, i
 Em **Settings → Environments → qa**, configure:
 
 - Secret `QA_SUPABASE_SERVICE_ROLE_KEY`: chave service role do projeto Supabase QA. Não usar a chave de produção.
-- Variable `QA_SUPABASE_PUBLISHABLE_KEY`: chave publishable do mesmo projeto QA.
+A chave publishable pública do QA fica fixa no script, pois não é uma credencial secreta e não exige configuração adicional.
 
 A chave service role existe somente no ambiente do GitHub Actions; nunca é enviada ao navegador ou registrada nos logs. Antes do merge, a execução é disparada por push somente na branch de revisão. Depois do merge, a execução manual na `main` exige a confirmação `SIM — SOMENTE QA`. O projeto QA permanece fixado no script; produção e Preview não são destinos possíveis.
