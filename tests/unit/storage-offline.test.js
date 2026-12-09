@@ -132,6 +132,22 @@ describe('persistência offline', () => {
         tipo: 'despesa',
         valor: 300,
         data: '2026-08-21',
+        recebido: false,
+        notaGerada: true,
+        numeroNota: 'NF-QA-OFFLINE-02',
+        dataEmissao: '2026-08-21',
+        taxaISS: '2,00',
+        informadoContab: true,
+        municipioPrestacao: 'Aracaju/SE',
+        cnae: '8630-5/04',
+        codigoServico: '04.12.01',
+        nbs: '1.2301.23.00',
+        indOp: '030102',
+        descontoAtivo: true,
+        descontoTipo: 'percentual',
+        descontoValor: '10,00',
+        issMunicipal: true,
+        descricaoServico: 'Registro fiscal sintético criado no teste offline',
       },
     ]
 
@@ -147,8 +163,13 @@ describe('persistência offline', () => {
 
     expect(synced).toBe(true)
     expect(mockSupabase.rpc).toHaveBeenCalledTimes(1)
+    expect(mockSupabase.rpc).toHaveBeenCalledWith('save_app_state', expect.objectContaining({
+      p_state: expect.objectContaining({ pj_tx2: txs }),
+      p_force: false,
+    }))
     expect(localStorage.getItem(`pj_app_state_sync_queue_v2_${USER_ID}`)).toBeNull()
     expect(storage.getStorageStatus().state).toBe('synced')
+    expect(JSON.parse(localStorage.getItem(`pj_app_state_cache_v3_${USER_ID}`)).state.pj_tx2).toEqual(txs)
   })
 })
 
