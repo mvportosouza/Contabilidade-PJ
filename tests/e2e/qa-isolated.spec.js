@@ -62,15 +62,34 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     assertQaTarget()
     if (!email || !password) throw new Error('Configure E2E_QA_EMAIL e E2E_QA_PASSWORD.')
     if (!backupPassword || backupPassword.length < 8) throw new Error('Configure E2E_QA_BACKUP_PASSWORD com pelo menos 8 caracteres.')
+
+    const expectedSupabaseHost = `${process.env.E2E_QA_BACKEND_ID}.supabase.co`
+    const observedSupabaseHosts = new Set()
+    page.on('request', request => {
+      try {
+        const hostname = new URL(request.url()).hostname.toLowerCase()
+        if (hostname.endsWith('.supabase.co')) observedSupabaseHosts.add(hostname)
+      } catch {
+        // Ignore non-URL requests; only Supabase hosts are relevant here.
+      }
+    })
+
     await page.goto('/')
     const signOut = page.getByRole('button', { name: /^Sair$/i })
-    if (await signOut.isVisible().catch(() => false)) return
-    const form = page.locator('form').filter({ has: page.locator('input[type="email"]') })
-    await expect(form.locator('input[type="email"]')).toBeVisible()
-    await form.locator('input[type="email"]').fill(email)
-    await form.locator('input[type="password"]').fill(password)
-    await form.locator('button[type="submit"]').click()
-    await expect(signOut).toBeVisible({ timeout: 25_000 })
+    if (!(await signOut.isVisible().catch(() => false))) {
+      const form = page.locator('form').filter({ has: page.locator('input[type="email"]') })
+      await expect(form.locator('input[type="email"]')).toBeVisible()
+      await form.locator('input[type="email"]').fill(email)
+      await form.locator('input[type="password"]').fill(password)
+      await form.locator('button[type="submit"]').click()
+      await expect(signOut).toBeVisible({ timeout: 25_000 })
+    }
+
+    await expect.poll(
+      () => observedSupabaseHosts.has(expectedSupabaseHost),
+      { timeout: 10_000, message: `O navegador deve se conectar ao Supabase QA ${expectedSupabaseHost}.` }
+    ).toBe(true)
+    expect([...observedSupabaseHosts].filter(host => host !== expectedSupabaseHost)).toEqual([])
   })
 
   test('cria, edita e exclui somente um lançamento sintético', async ({ page }) => {
