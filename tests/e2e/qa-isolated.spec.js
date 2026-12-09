@@ -10,17 +10,17 @@ const productionHosts = new Set([
   'contabilidade-pj-git-main-mvportosouza.vercel.app',
 ])
 const approvedQaBackendId = 'iuthzochhxqhqawvymvu'
+const approvedQaHost = 'contabilidade-pj-git-qa-mvportosouza.vercel.app'
 
 function assertQaTarget() {
   if (process.env.E2E_TARGET !== 'qa') {
     throw new Error('BLOQUEADO: a suíte de escrita só pode rodar com E2E_TARGET=qa.')
   }
   const configuredUrl = process.env.E2E_BASE_URL
-  const allowedHost = String(process.env.E2E_QA_ALLOWED_HOST || '').trim().toLowerCase()
-  if (!configuredUrl || !allowedHost) throw new Error('Configure E2E_BASE_URL e E2E_QA_ALLOWED_HOST.')
+  if (!configuredUrl) throw new Error('Configure E2E_BASE_URL.')
   const url = new URL(configuredUrl)
-  if (url.protocol !== 'https:' || url.hostname.toLowerCase() !== allowedHost) {
-    throw new Error('BLOQUEADO: URL de execução não corresponde ao host QA permitido.')
+  if (url.protocol !== 'https:' || url.hostname.toLowerCase() !== approvedQaHost) {
+    throw new Error('BLOQUEADO: URL de execução não corresponde ao host QA aprovado.')
   }
   if (productionHosts.has(url.hostname.toLowerCase())) throw new Error('BLOQUEADO: a suíte não pode operar em produção.')
   if (
