@@ -1,3 +1,22 @@
+const configuredSupabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
+
+if (!configuredSupabaseUrl) {
+  throw new Error('NEXT_PUBLIC_SUPABASE_URL é obrigatória para configurar a Content Security Policy.')
+}
+
+const supabaseUrl = new URL(configuredSupabaseUrl)
+if (supabaseUrl.protocol !== 'https:' && !(
+  supabaseUrl.protocol === 'http:' &&
+  ['localhost', '127.0.0.1'].includes(supabaseUrl.hostname)
+)) {
+  throw new Error('NEXT_PUBLIC_SUPABASE_URL deve usar HTTPS (HTTP é permitido somente em localhost).')
+}
+
+const supabaseOrigin = supabaseUrl.origin
+const supabaseRealtimeOrigin = supabaseUrl.protocol === 'https:'
+  ? `wss://${supabaseUrl.host}`
+  : `ws://${supabaseUrl.host}`
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: false,
@@ -28,7 +47,7 @@ const nextConfig = {
               "style-src 'self' 'unsafe-inline'",
               "img-src 'self' data: blob:",
               "font-src 'self' data:",
-              "connect-src 'self' https://qthvrxnldlttvyspnesc.supabase.co wss://qthvrxnldlttvyspnesc.supabase.co",
+              `connect-src 'self' ${supabaseOrigin} ${supabaseRealtimeOrigin}`,
               "worker-src 'self' blob:",
               "manifest-src 'self'",
               "frame-src 'none'",
