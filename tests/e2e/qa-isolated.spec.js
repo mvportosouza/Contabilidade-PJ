@@ -9,6 +9,7 @@ const productionHosts = new Set([
   'contabilidade-pj-mvportosouza.vercel.app',
   'contabilidade-pj-git-main-mvportosouza.vercel.app',
 ])
+const approvedQaBackendId = 'iuthzochhxqhqawvymvu'
 
 function assertQaTarget() {
   if (process.env.E2E_TARGET !== 'qa') {
@@ -22,8 +23,11 @@ function assertQaTarget() {
     throw new Error('BLOQUEADO: URL de execução não corresponde ao host QA permitido.')
   }
   if (productionHosts.has(url.hostname.toLowerCase())) throw new Error('BLOQUEADO: a suíte não pode operar em produção.')
-  if (!process.env.E2E_QA_BACKEND_ID || process.env.E2E_QA_BACKEND_ID !== process.env.E2E_QA_EXPECTED_BACKEND_ID) {
-    throw new Error('BLOQUEADO: backend QA não validado.')
+  if (
+    process.env.E2E_QA_BACKEND_ID !== approvedQaBackendId ||
+    process.env.E2E_QA_EXPECTED_BACKEND_ID !== approvedQaBackendId
+  ) {
+    throw new Error('BLOQUEADO: projeto Supabase não corresponde ao backend QA aprovado.')
   }
 }
 
@@ -63,7 +67,7 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     if (!email || !password) throw new Error('Configure E2E_QA_EMAIL e E2E_QA_PASSWORD.')
     if (!backupPassword || backupPassword.length < 8) throw new Error('Configure E2E_QA_BACKUP_PASSWORD com pelo menos 8 caracteres.')
 
-    const expectedSupabaseHost = `${process.env.E2E_QA_BACKEND_ID}.supabase.co`
+    const expectedSupabaseHost = `${approvedQaBackendId}.supabase.co`
     const observedSupabaseHosts = new Set()
     page.on('request', request => {
       try {

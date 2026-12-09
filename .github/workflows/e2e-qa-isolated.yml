@@ -20,13 +20,22 @@ concurrency:
 jobs:
   e2e-qa:
     name: E2E QA (escrita controlada em ambiente isolado)
-    if: inputs.confirm_isolated_account == 'SIM — CONTA EXCLUSIVA'
+    if: github.ref == 'refs/heads/qa' && inputs.confirm_isolated_account == 'SIM — CONTA EXCLUSIVA'
     environment: qa
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+
+      - name: Validar branch QA
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" != "refs/heads/qa" ]]; then
+            echo "::error::Este workflow só pode ser executado na branch qa."
+            exit 1
+          fi
 
       - name: Validar Secrets, host e backend QA
         env:
@@ -60,7 +69,8 @@ jobs:
           if (url.pathname !== '/' || url.search || url.hash) throw new Error('E2E_QA_BASE_URL deve conter somente a origem HTTPS.')
           if (url.hostname.toLowerCase() !== allowedHost) throw new Error('Host da URL não corresponde a E2E_QA_ALLOWED_HOST.')
           if (productionHosts.has(url.hostname.toLowerCase())) throw new Error('BLOQUEADO: alias de produção proibido para QA.')
-          if (process.env.E2E_QA_BACKEND_ID !== process.env.E2E_QA_EXPECTED_BACKEND_ID) throw new Error('BLOQUEADO: backend QA não corresponde ao identificador permitido.')
+          const approvedBackendId = 'iuthzochhxqhqawvymvu'
+          if (process.env.E2E_QA_BACKEND_ID !== approvedBackendId || process.env.E2E_QA_EXPECTED_BACKEND_ID !== approvedBackendId) throw new Error('BLOQUEADO: identificador não corresponde ao projeto Supabase QA aprovado.')
           NODE
 
       - name: Setup Node.js

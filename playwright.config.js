@@ -7,6 +7,7 @@ const productionHosts = new Set([
   'contabilidade-pj-mvportosouza.vercel.app',
   'contabilidade-pj-git-main-mvportosouza.vercel.app',
 ])
+const approvedQaBackendId = 'iuthzochhxqhqawvymvu'
 const parsedBaseURL = new URL(baseURL)
 const isProductionHost = productionHosts.has(parsedBaseURL.hostname.toLowerCase())
 
@@ -43,8 +44,11 @@ if (process.env.CI && e2eTarget === 'qa') {
   if (!process.env.E2E_QA_BACKEND_ID || !process.env.E2E_QA_EXPECTED_BACKEND_ID) {
     throw new Error('Os identificadores do backend QA são obrigatórios.')
   }
-  if (process.env.E2E_QA_BACKEND_ID !== process.env.E2E_QA_EXPECTED_BACKEND_ID) {
-    throw new Error('BLOQUEADO: identificador do backend QA não corresponde ao backend aprovado.')
+  if (
+    process.env.E2E_QA_BACKEND_ID !== approvedQaBackendId ||
+    process.env.E2E_QA_EXPECTED_BACKEND_ID !== approvedQaBackendId
+  ) {
+    throw new Error('BLOQUEADO: identificador não corresponde ao projeto Supabase QA aprovado.')
   }
   if (!process.env.VERCEL_AUTOMATION_BYPASS_SECRET) {
     throw new Error('Configure VERCEL_AUTOMATION_BYPASS_SECRET no GitHub Actions para acessar QA protegido.')
