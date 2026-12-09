@@ -8,6 +8,7 @@ const productionHosts = new Set([
   'contabilidade-pj-git-main-mvportosouza.vercel.app',
 ])
 const approvedQaBackendId = 'iuthzochhxqhqawvymvu'
+const approvedQaHost = 'contabilidade-pj-git-qa-mvportosouza.vercel.app'
 const parsedBaseURL = new URL(baseURL)
 const isProductionHost = productionHosts.has(parsedBaseURL.hostname.toLowerCase())
 
@@ -34,11 +35,9 @@ if (process.env.CI && e2eTarget === 'preview') {
 }
 
 if (process.env.CI && e2eTarget === 'qa') {
-  const allowedHost = String(process.env.E2E_QA_ALLOWED_HOST || '').trim().toLowerCase()
   const suppliedHost = parsedBaseURL.hostname.toLowerCase()
-  if (!allowedHost) throw new Error('E2E_QA_ALLOWED_HOST é obrigatório.')
-  if (parsedBaseURL.protocol !== 'https:' || suppliedHost !== allowedHost) {
-    throw new Error('E2E QA exige HTTPS e correspondência exata com E2E_QA_ALLOWED_HOST.')
+  if (parsedBaseURL.protocol !== 'https:' || suppliedHost !== approvedQaHost) {
+    throw new Error('E2E QA exige HTTPS e o hostname QA previamente aprovado.')
   }
   if (isProductionHost) throw new Error('BLOQUEADO: nenhum alias conhecido de produção pode ser usado pelo E2E QA.')
   if (!process.env.E2E_QA_BACKEND_ID || !process.env.E2E_QA_EXPECTED_BACKEND_ID) {
