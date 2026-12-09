@@ -292,7 +292,7 @@ The GitHub workflow was reviewed and hardened in the Lote 02 branch. Its product
 4. Blocks modifications, deletion, renaming, or copying of existing migration files and requires new migration files to use the YYYYMMDDHHMMSS_description.sql convention.
 5. Uploads the CLI output and a separate read-only governance report as workflow artifacts.
 
-The manual/scheduled parity step is restricted to main and must use the GitHub secret SUPABASE_DB_URL pointing to the production database. QA is not queried by this production parity step.
+The parity step runs only on main for manual dispatch, scheduled checks, and pushes resulting from relevant merges. It must use the GitHub secret SUPABASE_DB_URL pointing to the production database. QA is not queried by this production parity step.
 
 The Supabase CLI migration-list operation is read-only. No db push, migration up, migration repair, DDL, DML, or migration-ledger mutation was run during this audit.
 
