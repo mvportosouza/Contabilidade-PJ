@@ -21,8 +21,16 @@ function parseJson(text) {
 async function api(path, { method = 'GET', body, admin = false, accessToken, prefer } = {}) {
   const apiKey = admin ? serviceRoleKey : publishableKey
   const headers = { apikey: apiKey, Accept: 'application/json' }
-  if (admin) headers.Authorization = `Bearer ${serviceRoleKey}`
-  else if (accessToken) headers.Authorization = `Bearer ${accessToken}`
+  if (admin) {
+    // Legacy service_role keys are JWTs and may be sent as Bearer tokens.
+    // Modern sb_secret keys must be sent only as apikey; using them as a
+    // Bearer JWT makes Supabase reject the request with HTTP 401.
+    if (serviceRoleKey.startsWith('eyJ')) {
+      headers.Authorization = `Bearer ${serviceRoleKey}`
+    }
+  } else if (accessToken) {
+    headers.Authorization = `Bearer ${accessToken}`
+  }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   if (prefer) headers.Prefer = prefer
   const response = await fetch(`${QA_SUPABASE_URL}${path}`, {
