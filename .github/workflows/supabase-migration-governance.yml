@@ -123,7 +123,7 @@ jobs:
           echo "Governance documentation verified."
 
       - name: Verify production history against the production ledger (read-only)
-        if: (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main'
+        if: (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event_name == 'push') && github.ref == 'refs/heads/main'
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
         shell: bash
@@ -235,7 +235,7 @@ jobs:
           NODE
 
       - name: Upload migration governance report
-        if: always() && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main'
+        if: always() && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event_name == 'push') && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v6
         with:
           name: supabase-migration-governance
