@@ -199,3 +199,56 @@ GitHub is the versioned source of migration intent. Supabase production is the r
 - Deployed source SHA-256: `36f55f0684f9223d4b4af2a8788de31e1c8e02f8ecabdefc7c7f6dd7a4d3dfb5`.
 - The repository source was synchronized to the deployed version-10 source; no redeployment or database migration was performed.
 
+
+
+---
+
+## Appendix A — QA baseline (2026-12-09)
+
+**Supabase project:** `contabilidade-pj-qa`  
+**Project ref:** `iuthzochhxqhqawvymvu`  
+**Region:** `us-east-2`  
+**Database:** PostgreSQL 17.12.0.002  
+**Status at verification:** `ACTIVE_HEALTHY`
+
+This is a separate QA project. No production application records were copied into it.
+
+### QA schema created
+
+| Table | RLS | Primary key | Foreign key |
+|---|---|---|---|
+| `public.profiles` | enabled | `id` | `id → auth.users(id) ON DELETE CASCADE` |
+| `public.app_state` | enabled | `user_id` | `user_id → auth.users(id) ON DELETE CASCADE` |
+
+Both tables were verified with **0 rows** on 2026-12-09.
+
+The QA bootstrap includes owner-scoped SELECT/INSERT/UPDATE policies for `public.profiles` and owner-scoped SELECT/INSERT/UPDATE/DELETE policies for `public.app_state`. The `save_app_state(jsonb, timestamptz, boolean)` RPC is SECURITY INVOKER and validates the authenticated user and JSON object payload. Updated-at triggers and the `app_state_updated_at_idx` index are present.
+
+### QA migration ledger
+
+The QA project's remote migration ledger currently contains these two entries, applied directly to the QA project:
+
+| QA version | Migration name |
+|---|---|
+| `20261209152409` | `qa_bootstrap_schema_and_security` |
+| `20261209152436` | `qa_bootstrap_privilege_hardening` |
+
+### QA security and health verification
+
+- Security Advisor: the only finding is `auth_leaked_password_protection` (WARN). Leaked Password Protection remains disabled because it is unavailable under the current Free-plan restriction; this documented limitation is explicitly accepted and is not a Lote 01 blocker.
+- Health Advisor: no findings.
+- Performance Advisor: one informational `unused_index` finding for `public.app_state.app_state_updated_at_idx`, expected on a newly created database. The index was retained.
+- The platform-managed default privileges owned by `supabase_admin` were not broadly changed. The connector could not alter those platform-managed defaults; application-object grants and RLS policies were explicitly configured and verified.
+
+### Important migration safety boundary
+
+The QA project's remote ledger currently contains the two bootstrap entries above. The repository's `supabase/migrations/` directory still contains ten historical SQL files for the production migration lineage, and those ten versions are **not** recorded as applied in the QA project's remote ledger.
+
+Therefore:
+
+1. Do **not** run `supabase db push`, `supabase migration up`, or another apply operation against QA until a separate reconciliation plan has been reviewed.
+2. Use read-only migration history inspection only for QA in the meantime.
+3. Do not mark historical migrations as applied merely to silence drift; first compare their effects with the observed QA schema.
+4. `supabase/config.toml` on branch `qa` points to the QA project ref. Keep that branch-specific configuration out of `main`; the production branch must retain its production project ref.
+
+This appendix documents the QA baseline and the current divergence. It does not claim that the QA bootstrap SQL has been reconstructed as repository migration files or that the two database histories are interchangeable.

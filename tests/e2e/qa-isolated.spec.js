@@ -9,21 +9,25 @@ const productionHosts = new Set([
   'contabilidade-pj-mvportosouza.vercel.app',
   'contabilidade-pj-git-main-mvportosouza.vercel.app',
 ])
+const approvedQaBackendId = 'iuthzochhxqhqawvymvu'
+const approvedQaHost = 'contabilidade-pj-git-qa-mvportosouza.vercel.app'
 
 function assertQaTarget() {
   if (process.env.E2E_TARGET !== 'qa') {
     throw new Error('BLOQUEADO: a suíte de escrita só pode rodar com E2E_TARGET=qa.')
   }
   const configuredUrl = process.env.E2E_BASE_URL
-  const allowedHost = String(process.env.E2E_QA_ALLOWED_HOST || '').trim().toLowerCase()
-  if (!configuredUrl || !allowedHost) throw new Error('Configure E2E_BASE_URL e E2E_QA_ALLOWED_HOST.')
+  if (!configuredUrl) throw new Error('Configure E2E_BASE_URL.')
   const url = new URL(configuredUrl)
-  if (url.protocol !== 'https:' || url.hostname.toLowerCase() !== allowedHost) {
-    throw new Error('BLOQUEADO: URL de execução não corresponde ao host QA permitido.')
+  if (url.protocol !== 'https:' || url.hostname.toLowerCase() !== approvedQaHost) {
+    throw new Error('BLOQUEADO: URL de execução não corresponde ao host QA aprovado.')
   }
   if (productionHosts.has(url.hostname.toLowerCase())) throw new Error('BLOQUEADO: a suíte não pode operar em produção.')
-  if (!process.env.E2E_QA_BACKEND_ID || process.env.E2E_QA_BACKEND_ID !== process.env.E2E_QA_EXPECTED_BACKEND_ID) {
-    throw new Error('BLOQUEADO: backend QA não validado.')
+  if (
+    process.env.E2E_QA_BACKEND_ID !== approvedQaBackendId ||
+    process.env.E2E_QA_EXPECTED_BACKEND_ID !== approvedQaBackendId
+  ) {
+    throw new Error('BLOQUEADO: projeto Supabase não corresponde ao backend QA aprovado.')
   }
 }
 
@@ -62,15 +66,34 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     assertQaTarget()
     if (!email || !password) throw new Error('Configure E2E_QA_EMAIL e E2E_QA_PASSWORD.')
     if (!backupPassword || backupPassword.length < 8) throw new Error('Configure E2E_QA_BACKUP_PASSWORD com pelo menos 8 caracteres.')
+
+    const expectedSupabaseHost = `${approvedQaBackendId}.supabase.co`
+    const observedSupabaseHosts = new Set()
+    page.on('request', request => {
+      try {
+        const hostname = new URL(request.url()).hostname.toLowerCase()
+        if (hostname.endsWith('.supabase.co')) observedSupabaseHosts.add(hostname)
+      } catch {
+        // Ignore non-URL requests; only Supabase hosts are relevant here.
+      }
+    })
+
     await page.goto('/')
     const signOut = page.getByRole('button', { name: /^Sair$/i })
-    if (await signOut.isVisible().catch(() => false)) return
-    const form = page.locator('form').filter({ has: page.locator('input[type="email"]') })
-    await expect(form.locator('input[type="email"]')).toBeVisible()
-    await form.locator('input[type="email"]').fill(email)
-    await form.locator('input[type="password"]').fill(password)
-    await form.locator('button[type="submit"]').click()
-    await expect(signOut).toBeVisible({ timeout: 25_000 })
+    if (!(await signOut.isVisible().catch(() => false))) {
+      const form = page.locator('form').filter({ has: page.locator('input[type="email"]') })
+      await expect(form.locator('input[type="email"]')).toBeVisible()
+      await form.locator('input[type="email"]').fill(email)
+      await form.locator('input[type="password"]').fill(password)
+      await form.locator('button[type="submit"]').click()
+      await expect(signOut).toBeVisible({ timeout: 25_000 })
+    }
+
+    await expect.poll(
+      () => observedSupabaseHosts.has(expectedSupabaseHost),
+      { timeout: 10_000, message: `O navegador deve se conectar ao Supabase QA ${expectedSupabaseHost}.` }
+    ).toBe(true)
+    expect([...observedSupabaseHosts].filter(host => host !== expectedSupabaseHost)).toEqual([])
   })
 
   test('cria, edita e exclui somente um lançamento sintético', async ({ page }) => {
