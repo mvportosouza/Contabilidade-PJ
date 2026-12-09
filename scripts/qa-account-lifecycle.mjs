@@ -79,30 +79,31 @@ async function testDistributedRateLimit() {
   assert(blocked.every(item => Number(item.retry_after_seconds) > 0), 'Bloqueios sem retry_after_seconds positivo.')
 }
 
-async function verifyDeletion(userId) {
-  const [authUser, profile, appState] = await Promise.all([
-    api(`/auth/v1/admin/users/${userId}`, { admin: true }),
-    api(`/rest/v1/profiles?id=eq.${userId}&select=id`, { admin: true }),
-    api(`/rest/v1/app_state?user_id=eq.${userId}&select=user_id`, { admin: true }),
-  ])
+async function verifyDeletion(userId, accessToken) {
+  const authUser = await api(`/auth/v1/admin/users/${userId}`, { admin: true })
   assert(authUser.response.status === 404,
     `Conta Auth ainda existe ou a verificação falhou (HTTP ${authUser.response.status}).`)
+
+  // The QA hardening intentionally revokes table grants from service_role.
+  // Use the deleted user's still-signed JWT for RLS-scoped reads: auth.uid()
+  // remains the subject in the signed token, while CASCADE must return zero rows.
+  const [profile, appState] = await Promise.all([
+    api(`/rest/v1/profiles?id=eq.${userId}&select=id`, { accessToken }),
+    api(`/rest/v1/app_state?user_id=eq.${userId}&select=user_id`, { accessToken }),
+  ])
   assertSuccess(profile, 'Verificação profiles', [200])
   assertSuccess(appState, 'Verificação app_state', [200])
-  assert(Array.isArray(profile.data) && profile.data.length === 0, 'A linha de profiles não foi removida.')
-  assert(Array.isArray(appState.data) && appState.data.length === 0, 'A linha de app_state não foi removida.')
+  assert(Array.isArray(profile.data) && profile.data.length === 0, 'A linha de profiles não foi removida por CASCADE.')
+  assert(Array.isArray(appState.data) && appState.data.length === 0, 'A linha de app_state não foi removida por CASCADE.')
 }
 
 async function cleanup(userId) {
   if (!userId) return
+  // Removing the disposable Auth user is the single cleanup operation.
+  // Its foreign keys use ON DELETE CASCADE; direct REST deletes would violate
+  // the intentionally minimal service_role table grants in the QA project.
   const authDelete = await api(`/auth/v1/admin/users/${userId}`, { method: 'DELETE', admin: true })
   assertSuccess(authDelete, 'Limpeza Auth', [200, 204, 404])
-  const [profileDelete, stateDelete] = await Promise.all([
-    api(`/rest/v1/profiles?id=eq.${userId}`, { method: 'DELETE', admin: true, prefer: 'return=minimal' }),
-    api(`/rest/v1/app_state?user_id=eq.${userId}`, { method: 'DELETE', admin: true, prefer: 'return=minimal' }),
-  ])
-  assertSuccess(profileDelete, 'Limpeza profile', [200, 204])
-  assertSuccess(stateDelete, 'Limpeza app_state', [200, 204])
 }
 
 async function main() {
@@ -136,14 +137,14 @@ async function main() {
 
     const now = new Date().toISOString()
     const profile = await api('/rest/v1/profiles', {
-      method: 'POST', admin: true,
+      method: 'POST', accessToken,
       body: { id: userId, display_name: `QA lifecycle ${runId}`, created_at: now, updated_at: now },
       prefer: 'return=minimal',
     })
     assertSuccess(profile, 'Criação do profile')
 
     const appState = await api('/rest/v1/app_state', {
-      method: 'POST', admin: true,
+      method: 'POST', accessToken,
       body: {
         user_id: userId,
         state: {
@@ -162,7 +163,7 @@ async function main() {
     })
     assertSuccess(deletion, 'Edge Function delete-account', [200])
     assert(deletion.data?.ok === true, 'A Edge Function não confirmou a exclusão.')
-    await verifyDeletion(userId)
+    await verifyDeletion(userId, accessToken)
     console.log('QA lifecycle aprovado: rate limit concorrente 5/10, exclusão via Edge Function e CASCADE verificados.')
   } finally {
     await cleanup(userId)
