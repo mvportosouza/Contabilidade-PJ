@@ -19,7 +19,7 @@ Esta mudança substitui o contador em memória da Edge Function `delete-account`
 
 A migration `20261209205522_lote_03_distributed_edge_rate_limit.sql` foi aplicada exclusivamente no projeto QA `iuthzochhxqhqawvymvu`. A produção `qthvrxnldlttvyspnesc` não recebeu migration nem deploy.
 
-A Edge Function atualizada está implantada somente no QA como versão 3 (`verify_jwt=true`). A execução integral pelo workflow `qa-account-lifecycle.yml` ocorre em pushes da branch de revisão e, depois do merge, pode ser iniciada manualmente na `main`; ambas dependem da configuração única das credenciais do ambiente GitHub `qa`. O deploy de produção permanece bloqueado até revisão e aprovação explícita.
+A Edge Function atualizada está implantada somente no QA como versão 3 (`verify_jwt=true`). A execução integral pelo workflow `qa-account-lifecycle.yml` ocorre em pushes da branch de revisão e, depois do merge, pode ser iniciada manualmente na `main`; depende apenas da configuração única do secret administrativo do ambiente GitHub `qa`. O deploy de produção permanece bloqueado até revisão e aprovação explícita.
 
 ## Testes obrigatórios
 
