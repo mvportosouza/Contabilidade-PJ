@@ -3,23 +3,42 @@ import { test, expect } from '@playwright/test'
 const email = process.env.E2E_EMAIL
 const password = process.env.E2E_PASSWORD
 
-// Bloqueia escritas no Supabase REST antes que alcancem o banco.
+// Bloqueia mutações no backend de dados e no próprio domínio da aplicação.
+// A autenticação de leitura exige apenas o POST /auth/v1/token; nenhum endpoint
+// de escrita de dados, Storage ou Edge Function é liberado.
 async function installReadOnlyGuard(context, attemptedDatabaseWrites) {
-  await context.route('**/rest/v1/**', async route => {
+  const appOrigin = new URL(process.env.E2E_BASE_URL).origin
+  const allowedAuthTokenPath = /^\/auth\/v1\/token$/
+
+  await context.route('**/*', async route => {
     const request = route.request()
     const method = request.method().toUpperCase()
-
     if (['GET', 'HEAD', 'OPTIONS'].includes(method)) {
       await route.continue()
       return
     }
-
     const url = new URL(request.url())
-    attemptedDatabaseWrites.push(`${method} ${url.origin}${url.pathname}`)
-    await route.abort('blockedbyclient')
+    const isApplicationRequest = url.origin === appOrigin
+    const isSupabaseRequest = url.hostname.endsWith('.supabase.co')
+    const isSupabaseDataMutation = isSupabaseRequest && (
+      url.pathname.startsWith('/rest/v1/')
+      || url.pathname.startsWith('/storage/v1/')
+      || url.pathname.startsWith('/functions/v1/')
+      || url.pathname.startsWith('/auth/v1/')
+    )
+    const isAllowedAuthToken = isSupabaseRequest && allowedAuthTokenPath.test(url.pathname) && method === 'POST'
+    if (isAllowedAuthToken) {
+      await route.continue()
+      return
+    }
+    if (isApplicationRequest || isSupabaseDataMutation) {
+      attemptedDatabaseWrites.push(`${method} ${url.origin}${url.pathname}`)
+      await route.abort('blockedbyclient')
+      return
+    }
+    await route.continue()
   })
 }
-
 
 // Captura falhas de rede, CSP e hidratação quando o HTML chega, mas o React não monta a UI.
 function attachBrowserDiagnostics(page) {
@@ -31,7 +50,6 @@ function attachBrowserDiagnostics(page) {
     securityPolicyViolations: [],
   }
 
-  // Executa antes dos scripts da aplicação para registrar violações CSP do documento.
   page.addInitScript(() => {
     window.__e2eSecurityPolicyViolations = []
     document.addEventListener('securitypolicyviolation', event => {
@@ -45,9 +63,7 @@ function attachBrowserDiagnostics(page) {
     })
   })
 
-  page.on('pageerror', error => {
-    diagnostics.pageErrors.push(error?.stack || error?.message || String(error))
-  })
+  page.on('pageerror', error => diagnostics.pageErrors.push(error?.stack || error?.message || String(error)))
   page.on('console', message => {
     if (message.type() === 'error') diagnostics.consoleErrors.push(message.text())
   })
@@ -63,9 +79,7 @@ function attachBrowserDiagnostics(page) {
   page.on('response', response => {
     const request = response.request()
     const url = new URL(response.url())
-    const isNextAsset = url.pathname.startsWith('/_next/')
-    const isScript = request.resourceType() === 'script'
-    if (isNextAsset || isScript) {
+    if (url.pathname.startsWith('/_next/') || request.resourceType() === 'script') {
       diagnostics.scriptResponses.push({
         url: `${url.origin}${url.pathname}`,
         status: response.status(),
@@ -74,7 +88,6 @@ function attachBrowserDiagnostics(page) {
       })
     }
   })
-
   return diagnostics
 }
 
@@ -98,14 +111,7 @@ async function getBrowserState(page) {
       securityPolicyViolations: window.__e2eSecurityPolicyViolations || [],
       performanceResources: performance.getEntriesByType('resource')
         .filter(entry => /\/_next\//.test(entry.name))
-        .map(entry => ({
-          name: (() => {
-            const url = new URL(entry.name)
-            return `${url.origin}${url.pathname}`
-          })(),
-          duration: Math.round(entry.duration),
-          transferSize: entry.transferSize || 0,
-        }))
+        .map(entry => ({ name: (() => { const url = new URL(entry.name); return `${url.origin}${url.pathname}` })(), duration: Math.round(entry.duration), transferSize: entry.transferSize || 0 }))
         .slice(-40),
     }
   }).catch(error => ({ stateReadError: error?.message || String(error) }))
@@ -116,14 +122,10 @@ async function expectVisibleWithDiagnostics(locator, page, diagnostics, descript
     await expect(locator).toBeVisible({ timeout: 15_000 })
   } catch (error) {
     const browserState = await getBrowserState(page)
-    throw new Error(
-      `${description}. Diagnóstico do navegador: ${JSON.stringify({ ...diagnostics, browserState })}. Erro original: ${error?.message || error}`,
-    )
+    throw new Error(`${description}. Diagnóstico do navegador: ${JSON.stringify({ ...diagnostics, browserState })}. Erro original: ${error?.message || error}`)
   }
 }
 
-// Production E2E is intentionally read-only. Missing credentials fail the
-// workflow instead of silently skipping the suite.
 test.describe('E2E produção — somente leitura', () => {
   let attemptedDatabaseWrites = []
 
@@ -131,39 +133,22 @@ test.describe('E2E produção — somente leitura', () => {
     attemptedDatabaseWrites = []
     const diagnostics = attachBrowserDiagnostics(page)
     await installReadOnlyGuard(context, attemptedDatabaseWrites)
-
-    // O teste de visitante não deve autenticar a página principal.
     if (testInfo.title.startsWith('acesso sem autenticação')) return
-
-    if (!email || !password) {
-      throw new Error('Configure os secrets E2E_EMAIL e E2E_PASSWORD no GitHub Actions.')
-    }
-
+    if (!email || !password) throw new Error('Configure os secrets E2E_EMAIL e E2E_PASSWORD no GitHub Actions.')
     await page.goto('/')
     await expect(page).toHaveTitle(/Marcus Vinícius Porto Souza LTDA/i)
-
     const signedOutButton = page.getByRole('button', { name: /^Sair$/i })
     if (await signedOutButton.isVisible().catch(() => false)) return
-
     const authForm = page.locator('form').filter({ has: page.locator('input[type="email"]') })
-    await expectVisibleWithDiagnostics(
-      authForm.locator('input[type="email"]'),
-      page,
-      diagnostics,
-      'A interface de autenticação não foi montada no navegador',
-    )
+    await expectVisibleWithDiagnostics(authForm.locator('input[type="email"]'), page, diagnostics, 'A interface de autenticação não foi montada no navegador')
     await authForm.locator('input[type="email"]').fill(email)
     await authForm.locator('input[type="password"]').fill(password)
     await authForm.locator('button[type="submit"]').click()
-
     await expect(signedOutButton).toBeVisible({ timeout: 20_000 })
   })
 
   test.afterEach(async () => {
-    expect(
-      attemptedDatabaseWrites,
-      `O E2E de produção tentou realizar operações de escrita: ${attemptedDatabaseWrites.join('; ')}`,
-    ).toEqual([])
+    expect(attemptedDatabaseWrites, `O E2E read-only tentou realizar operações de escrita: ${attemptedDatabaseWrites.join('; ')}`).toEqual([])
   })
 
   test('autenticação — sessão permanece válida após atualizar a página', async ({ page }) => {
@@ -180,12 +165,7 @@ test.describe('E2E produção — somente leitura', () => {
       const guest = await guestContext.newPage()
       const diagnostics = attachBrowserDiagnostics(guest)
       await guest.goto('/')
-      await expectVisibleWithDiagnostics(
-        guest.locator('input[type="email"]'),
-        guest,
-        diagnostics,
-        'A tela de login do visitante não foi montada no navegador',
-      )
+      await expectVisibleWithDiagnostics(guest.locator('input[type="email"]'), guest, diagnostics, 'A tela de login do visitante não foi montada no navegador')
       await expect(guest.getByRole('button', { name: 'Criar conta', exact: true })).toBeVisible()
     } finally {
       await guestContext.close()
@@ -195,7 +175,6 @@ test.describe('E2E produção — somente leitura', () => {
   test('navegação — abas principais carregam sem erro', async ({ page }) => {
     const nav = page.locator('.app-bottom-nav')
     await expect(nav).toBeVisible()
-
     for (const label of ['Início', 'Lançamentos', 'Dados Mensais', 'Dados Anuais', 'Planejamento PF']) {
       const tab = nav.getByText(label, { exact: true }).locator('..')
       await expect(tab).toBeVisible()
@@ -219,15 +198,7 @@ test.describe('E2E produção — somente leitura', () => {
     await expect(taxationButton).toBeVisible({ timeout: 15_000 })
     await taxationButton.click()
     await expect(page.getByText('Tributação', { exact: true })).toBeVisible()
-
-    for (const label of [
-      /DAS\s*[—-]\s*Simples Nacional/i,
-      /Pró-labore/i,
-      /INSS do Sócio/i,
-      /Contabilidade/i,
-      /IRRF/i,
-      /Total de Obrigações/i,
-    ]) {
+    for (const label of [/DAS\s*[—-]\s*Simples Nacional/i, /Pró-labore/i, /INSS do Sócio/i, /Contabilidade/i, /IRRF/i, /Total de Obrigações/i]) {
       await expect(page.getByText(label).first()).toBeVisible({ timeout: 10_000 })
     }
   })
@@ -236,19 +207,15 @@ test.describe('E2E produção — somente leitura', () => {
     await page.locator('.app-bottom-nav').getByText('Dados Mensais', { exact: true }).locator('..').click()
     const report = page.getByRole('button', { name: /Gerar Relatório \(PDF\)/i })
     await expect(report).toBeVisible()
-
-    // The report is generated locally from the currently displayed data.
     const downloadPromise = page.waitForEvent('download', { timeout: 15_000 })
     await report.click()
-    const download = await downloadPromise
-    expect(download.suggestedFilename()).toMatch(/\.pdf$/i)
+    expect((await downloadPromise).suggestedFilename()).toMatch(/\.pdf$/i)
   })
 
   test('PWA — manifest, Service Worker e assets estão disponíveis', async ({ page }) => {
     const manifestResponse = await page.request.get('/manifest.json', { headers: { 'cache-control': 'no-cache' } })
     expect(manifestResponse.ok()).toBeTruthy()
     const manifest = await manifestResponse.json()
-
     expect(manifest.display).toBe('standalone')
     expect(manifest.start_url).toBe('/')
     expect(manifest.scope).toBe('/')
@@ -256,7 +223,6 @@ test.describe('E2E produção — somente leitura', () => {
       expect.objectContaining({ src: '/icon-192.png', sizes: '192x192' }),
       expect.objectContaining({ src: '/icon-512.png', sizes: '512x512' }),
     ]))
-
     await page.reload()
     const serviceWorker = await page.evaluate(async () => {
       if (!('serviceWorker' in navigator)) return null
@@ -264,17 +230,14 @@ test.describe('E2E produção — somente leitura', () => {
       return registration.active?.scriptURL || null
     })
     expect(serviceWorker).toMatch(/\/sw\.js$/)
-
     for (const asset of ['/icon-192.png', '/icon-512.png', '/assets/logo-horizontal.jpeg', '/assets/logo-square.png']) {
-      const response = await page.request.get(asset)
-      expect(response.ok(), `Asset indisponível: ${asset}`).toBeTruthy()
+      expect((await page.request.get(asset)).ok(), `Asset indisponível: ${asset}`).toBeTruthy()
     }
   })
 
   test('PWA — shell autenticado continua acessível após perda de rede', async ({ page, context }) => {
     await page.reload()
     await expect(page.getByRole('button', { name: /^Sair$/i })).toBeVisible({ timeout: 15_000 })
-
     await context.setOffline(true)
     try {
       await page.reload()
@@ -289,19 +252,11 @@ test.describe('E2E produção — somente leitura', () => {
     const errors = []
     page.on('console', message => {
       if (message.type() !== 'error') return
-
       const errorText = message.text()
-      const isVercelPreviewFeedbackCsp =
-        process.env.E2E_TARGET === 'preview'
-        && errorText.includes(
-          "Loading the script 'https://vercel.live/_next-live/feedback/feedback.js' violates the following Content Security Policy directive",
-        )
-
-      // A Vercel injeta esse script de feedback nos Previews. A CSP da aplicação
-      // o bloqueia corretamente; isso não é erro de execução da aplicação.
+      const isVercelPreviewFeedbackCsp = process.env.E2E_TARGET === 'preview'
+        && errorText.includes("Loading the script 'https://vercel.live/_next-live/feedback/feedback.js' violates the following Content Security Policy directive")
       if (!isVercelPreviewFeedbackCsp) errors.push(errorText)
     })
-
     await page.reload()
     await expect(page.getByRole('button', { name: /^Sair$/i })).toBeVisible({ timeout: 15_000 })
     expect(errors).toEqual([])
