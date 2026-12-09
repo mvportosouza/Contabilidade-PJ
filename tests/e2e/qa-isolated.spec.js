@@ -3,22 +3,68 @@ import { readFile } from 'node:fs/promises'
 
 const email = process.env.E2E_QA_EMAIL
 const password = process.env.E2E_QA_PASSWORD
-const backupPassword = 'E2E-QA-Backup-2026!'
+const backupPassword = process.env.E2E_QA_BACKUP_PASSWORD
+const productionHosts = new Set([
+  'contabilidade-pj.vercel.app',
+  'contabilidade-pj-mvportosouza.vercel.app',
+  'contabilidade-pj-git-main-mvportosouza.vercel.app',
+])
+
+function assertQaTarget() {
+  if (process.env.E2E_TARGET !== 'qa') {
+    throw new Error('BLOQUEADO: a suíte de escrita só pode rodar com E2E_TARGET=qa.')
+  }
+  const configuredUrl = process.env.E2E_BASE_URL
+  const allowedHost = String(process.env.E2E_QA_ALLOWED_HOST || '').trim().toLowerCase()
+  if (!configuredUrl || !allowedHost) throw new Error('Configure E2E_BASE_URL e E2E_QA_ALLOWED_HOST.')
+  const url = new URL(configuredUrl)
+  if (url.protocol !== 'https:' || url.hostname.toLowerCase() !== allowedHost) {
+    throw new Error('BLOQUEADO: URL de execução não corresponde ao host QA permitido.')
+  }
+  if (productionHosts.has(url.hostname.toLowerCase())) throw new Error('BLOQUEADO: a suíte não pode operar em produção.')
+  if (!process.env.E2E_QA_BACKEND_ID || process.env.E2E_QA_BACKEND_ID !== process.env.E2E_QA_EXPECTED_BACKEND_ID) {
+    throw new Error('BLOQUEADO: backend QA não validado.')
+  }
+}
+
+async function openTransactions(page) {
+  const nav = page.locator('.app-bottom-nav')
+  await expect(nav).toBeVisible()
+  await nav.getByRole('button', { name: 'Lançamentos' }).click()
+}
+
+async function openNewRevenue(page) {
+  const button = page.getByRole('button', { name: /\+ Receita/ }).first()
+  await expect(button).toBeVisible()
+  await button.click()
+  const dialog = page.getByRole('dialog').last()
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByText('Nome da Clínica *', { exact: true })).toBeVisible()
+  return dialog
+}
+
+async function fillRevenueForm(dialog, name, amount) {
+  await dialog.getByPlaceholder('Ex: Clínica OralMax').fill(name)
+  await dialog.locator('input[type="date"]').first().fill(new Date().toISOString().slice(0, 10))
+  await dialog.locator('input[placeholder="0,00"]').first().fill(amount)
+  await dialog.getByRole('button', { name: 'Registrar Receita', exact: true }).click()
+}
+
+async function openCardActions(card) {
+  const edit = card.getByRole('button', { name: /Editar/i })
+  if (!(await edit.isVisible().catch(() => false))) {
+    await card.getByRole('button', { name: '▾', exact: true }).click()
+  }
+}
 
 test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
   test.beforeEach(async ({ page }) => {
-    // Barreira de segurança: esta suíte nunca pode operar com credenciais comuns.
-    if (process.env.E2E_TARGET !== 'qa') {
-      throw new Error('BLOQUEADO: a suíte de escrita só pode rodar com E2E_TARGET=qa.')
-    }
-    if (!email || !password) {
-      throw new Error('Configure E2E_QA_EMAIL e E2E_QA_PASSWORD.')
-    }
-
+    assertQaTarget()
+    if (!email || !password) throw new Error('Configure E2E_QA_EMAIL e E2E_QA_PASSWORD.')
+    if (!backupPassword || backupPassword.length < 8) throw new Error('Configure E2E_QA_BACKUP_PASSWORD com pelo menos 8 caracteres.')
     await page.goto('/')
     const signOut = page.getByRole('button', { name: /^Sair$/i })
     if (await signOut.isVisible().catch(() => false)) return
-
     const form = page.locator('form').filter({ has: page.locator('input[type="email"]') })
     await expect(form.locator('input[type="email"]')).toBeVisible()
     await form.locator('input[type="email"]').fill(email)
@@ -29,163 +75,116 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
 
   test('cria, edita e exclui somente um lançamento sintético', async ({ page }) => {
     const marker = `E2E QA ${Date.now()}`
-    await page.locator('.app-bottom-nav').getByText('Lançamentos', { exact: true }).locator('..').click()
-    await page.getByRole('button', { name: /\+\s*Receita/ }).first().click()
-
-    const dialog = page.locator('[role="dialog"]').last()
-    await expect(dialog).toBeVisible()
-    await dialog.locator('input').first().fill(`${marker} Clínica`)
-    await dialog.locator('input[type="date"]').first().fill(new Date().toISOString().slice(0, 10))
-    await dialog.getByText('Valor *', { exact: true }).locator('..').locator('input').fill('12345')
-    await dialog.getByRole('button', { name: 'Registrar Receita' }).click()
-
-    const card = page.locator('[data-testid="transaction-card"]').filter({ hasText: `${marker} Clínica` })
+    const transactionName = `${marker} Clínica`
+    await openTransactions(page)
+    const dialog = await openNewRevenue(page)
+    await fillRevenueForm(dialog, transactionName, '12345')
+    const card = page.locator('[data-testid="transaction-card"]').filter({ hasText: transactionName })
     await expect(card).toHaveCount(1, { timeout: 15_000 })
-
     try {
+      await openCardActions(card)
       const editButton = card.getByRole('button', { name: /Editar/i })
-      // No componente TransactionCard, ▾ expande o cartão e ▲ o recolhe.
-      if (!(await editButton.isVisible().catch(() => false))) {
-        await card.getByRole('button', { name: '▾', exact: true }).click()
-      }
       await expect(editButton).toBeVisible()
       await editButton.click()
-
-      const editDialog = page.locator('[role="dialog"]').last()
+      const editDialog = page.getByRole('dialog').last()
       await expect(editDialog).toBeVisible()
-      await editDialog.locator('input').first().fill(`${marker} Clínica Editada`)
+      await editDialog.getByPlaceholder('Ex: Clínica OralMax').fill(`${transactionName} Editada`)
       await editDialog.getByRole('button', { name: 'Salvar Alterações', exact: true }).click()
-
-      const editedCard = page.locator('[data-testid="transaction-card"]').filter({ hasText: `${marker} Clínica Editada` })
+      const editedName = `${transactionName} Editada`
+      const editedCard = page.locator('[data-testid="transaction-card"]').filter({ hasText: editedName })
       await expect(editedCard).toHaveCount(1, { timeout: 15_000 })
-
+      await openCardActions(editedCard)
       const deleteButton = editedCard.getByRole('button', { name: /Excluir/i })
-      if (!(await deleteButton.isVisible().catch(() => false))) {
-        await editedCard.getByRole('button', { name: '▾', exact: true }).click()
-      }
       await expect(deleteButton).toBeVisible()
       await deleteButton.click()
-      await expect(page.getByText(`${marker} Clínica Editada`, { exact: true })).toHaveCount(0)
+      await expect(page.getByText(editedName, { exact: true })).toHaveCount(0)
     } finally {
-      // Limpeza defensiva; não tenta usar locators se o Playwright já encerrou a página.
       if (!page.isClosed()) {
-        const remainingCard = page.locator('[data-testid="transaction-card"]').filter({ hasText: marker }).first()
-        const remainingCount = await remainingCard.count().catch(() => 0)
-        if (remainingCount > 0) {
-          const remainingDelete = remainingCard.getByRole('button', { name: /Excluir/i })
-          if (!(await remainingDelete.isVisible().catch(() => false))) {
-            await remainingCard.getByRole('button', { name: '▾', exact: true }).click().catch(() => {})
-          }
-          await remainingDelete.click().catch(() => {})
+        const remaining = page.locator('[data-testid="transaction-card"]').filter({ hasText: marker }).first()
+        if (await remaining.count().catch(() => 0)) {
+          await openCardActions(remaining).catch(() => {})
+          await remaining.getByRole('button', { name: /Excluir/i }).click().catch(() => {})
         }
       }
     }
   })
 
   test('exporta e restaura backup criptografado na mesma conta QA', async ({ page }) => {
-    // Exportação e importação pedem a mesma senha de backup nos prompts do aplicativo.
+    await page.addInitScript(() => {
+      try {
+        Object.defineProperty(Navigator.prototype, 'share', { configurable: true, value: undefined })
+        Object.defineProperty(Navigator.prototype, 'canShare', { configurable: true, value: () => false })
+      } catch {
+        // Navegadores sem essas APIs já usam o download padrão.
+      }
+    })
+    await page.reload()
+    let promptCount = 0
     page.on('dialog', async dialog => {
       if (dialog.type() === 'prompt') {
+        promptCount += 1
         await dialog.accept(backupPassword)
       } else {
         await dialog.dismiss()
       }
     })
-
     await page.getByRole('button', { name: 'Configurações' }).click()
-
-    const downloadPromise = page.waitForEvent('download')
-    await page.getByText('📤 Exportar dados', { exact: true }).click()
+    const exportButton = page.getByRole('button').filter({ hasText: '📤 Exportar dados' })
+    await expect(exportButton).toBeVisible()
+    const downloadPromise = page.waitForEvent('download', { timeout: 15_000 })
+    await exportButton.click()
     const download = await downloadPromise
-
     const filename = download.suggestedFilename()
-    expect(filename).toMatch(/^contabilidade-pj-backup-.*\.json$/i)
-
+    expect(filename).toMatch(/^contabilidade-pj-backup-\d{4}-\d{2}-\d{2}\.json$/i)
+    expect(promptCount).toBe(2)
     const downloadPath = await download.path()
     expect(downloadPath).toBeTruthy()
-
-    // download.path() pode apontar para um arquivo temporário sem extensão.
-    // Enviar o buffer com o nome original preserva a validação .json do aplicativo.
     const fileBuffer = await readFile(downloadPath)
-    await page.getByText('📥 Importar dados', { exact: true }).click()
-    await page.locator('input[type="file"][accept*="application/json"]').setInputFiles({
+    const importButton = page.getByRole('button').filter({ hasText: '📥 Importar dados' })
+    await expect(importButton).toBeVisible()
+    await importButton.click()
+    await page.locator('input[type="file"][accept=".json,application/json"]').setInputFiles({
       name: filename,
       mimeType: 'application/json',
       buffer: fileBuffer,
     })
-
-    await expect(
-      page.getByText(/Backup importado e validado com sucesso/i)
-    ).toBeVisible({ timeout: 15_000 })
+    await expect.poll(() => promptCount, { timeout: 10_000 }).toBe(3)
+    await expect(page.getByText(/Backup importado e validado com sucesso/i)).toBeVisible({ timeout: 20_000 })
   })
 
   test('cria lançamento offline, sincroniza ao reconectar e confirma persistência na nuvem', async ({ page, context }) => {
     const marker = `E2E QA OFFLINE ${Date.now()}`
     const transactionName = `${marker} Clínica`
     const queuePrefix = 'pj_app_state_sync_queue_v2_'
-
     await expect(page.getByRole('button', { name: /^Sair$/i })).toBeVisible()
-    await page.locator('.app-bottom-nav').getByText('Lançamentos', { exact: true }).locator('..').click()
-
-    // A operação é criada sem rede; a fila local deve conter exatamente o lançamento sintético.
+    await openTransactions(page)
     await context.setOffline(true)
     try {
-      await page.getByRole('button', { name: /\+\s*Receita/ }).first().click()
-      const dialog = page.locator('[role="dialog"]').last()
-      await expect(dialog).toBeVisible()
-      await dialog.locator('input').first().fill(transactionName)
-      await dialog.locator('input[type="date"]').first().fill(new Date().toISOString().slice(0, 10))
-      await dialog.getByText('Valor *', { exact: true }).locator('..').locator('input').fill('9876')
-      await dialog.getByRole('button', { name: 'Registrar Receita' }).click()
-
+      const dialog = await openNewRevenue(page)
+      await fillRevenueForm(dialog, transactionName, '9876')
       const card = page.locator('[data-testid="transaction-card"]').filter({ hasText: transactionName })
       await expect(card).toHaveCount(1, { timeout: 15_000 })
-
       await expect.poll(async () => page.evaluate(({ prefix, marker }) => {
-        return Object.keys(localStorage)
-          .filter(key => key.startsWith(prefix))
-          .some(key => {
-            try {
-              const queue = JSON.parse(localStorage.getItem(key) || 'null')
-              return queue?.state?.pj_tx2?.some(tx => String(tx.nome || '').includes(marker))
-            } catch {
-              return false
-            }
-          })
+        return Object.keys(localStorage).filter(key => key.startsWith(prefix)).some(key => {
+          try { const queue = JSON.parse(localStorage.getItem(key) || 'null'); return queue?.state?.pj_tx2?.some(tx => String(tx.nome || '').includes(marker)) } catch { return false }
+        })
       }, { prefix: queuePrefix, marker }), { timeout: 10_000 }).toBe(true)
     } finally {
-      // Sempre restabelece a rede, inclusive se uma asserção offline falhar.
       await context.setOffline(false)
-      await page.evaluate(() => window.dispatchEvent(new Event('online')))
+      if (!page.isClosed()) await page.evaluate(() => window.dispatchEvent(new Event('online'))).catch(() => {})
     }
-
-    // A fila só pode desaparecer depois de a sincronização terminar com sucesso.
     await expect.poll(async () => page.evaluate(({ prefix, marker }) => {
-      return Object.keys(localStorage)
-        .filter(key => key.startsWith(prefix))
-        .some(key => {
-          try {
-            const queue = JSON.parse(localStorage.getItem(key) || 'null')
-            return queue?.state?.pj_tx2?.some(tx => String(tx.nome || '').includes(marker))
-          } catch {
-            return false
-          }
-        })
+      return Object.keys(localStorage).filter(key => key.startsWith(prefix)).some(key => {
+        try { const queue = JSON.parse(localStorage.getItem(key) || 'null'); return queue?.state?.pj_tx2?.some(tx => String(tx.nome || '').includes(marker)) } catch { return false }
+      })
     }, { prefix: queuePrefix, marker }), { timeout: 25_000 }).toBe(false)
-
-    // Recarregar força uma nova leitura do estado remoto; o registro deve sobreviver ao reload.
     await page.reload()
     await expect(page.getByRole('button', { name: /^Sair$/i })).toBeVisible({ timeout: 25_000 })
-    await page.locator('.app-bottom-nav').getByText('Lançamentos', { exact: true }).locator('..').click()
-
+    await openTransactions(page)
     const syncedCard = page.locator('[data-testid="transaction-card"]').filter({ hasText: transactionName })
     await expect(syncedCard).toHaveCount(1, { timeout: 20_000 })
-
-    // Limpa exclusivamente o lançamento criado por este teste, já com a rede ativa.
+    await openCardActions(syncedCard)
     const deleteButton = syncedCard.getByRole('button', { name: /Excluir/i })
-    if (!(await deleteButton.isVisible().catch(() => false))) {
-      await syncedCard.getByRole('button', { name: '▾', exact: true }).click()
-    }
     await expect(deleteButton).toBeVisible()
     await deleteButton.click()
     await expect(page.getByText(transactionName, { exact: true })).toHaveCount(0)
@@ -193,10 +192,10 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
 
   test('mantém a sessão e o shell disponíveis offline e reconecta', async ({ page, context }) => {
     await expect(page.getByRole('button', { name: /^Sair$/i })).toBeVisible()
+    await openTransactions(page)
     await context.setOffline(true)
     try {
-      await page.locator('.app-bottom-nav').getByText('Lançamentos', { exact: true }).locator('..').click()
-      await expect(page.getByRole('button', { name: /\+\s*Receita/ }).first()).toBeVisible()
+      await expect(page.getByRole('button', { name: /\+ Receita/ }).first()).toBeVisible()
     } finally {
       await context.setOffline(false)
     }

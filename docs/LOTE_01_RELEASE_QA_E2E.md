@@ -1,83 +1,64 @@
-# LOTE 01 — RELEASE QA / E2E CERTIFICATION
+# LOTE 01 — E2E e isolamento
 
 ## Objetivo
 
-Certificar os fluxos críticos em ambiente real sem alterar o layout da aplicação.
+Separar os três perfis de execução: produção (somente leitura), Preview (somente leitura) e QA (escrita sintética em ambiente isolado). Nenhum workflow de produção ou Preview pode executar `qa-isolated.spec.js`.
 
-## Automação incluída
+## Três workflows
 
-`tests/e2e/qa-real.spec.js` cobre:
+| Workflow | Suíte | Permissão funcional |
+|---|---|---|
+| `e2e-real.yml` | `tests/e2e/qa-real.spec.js` | Produção, somente leitura |
+| `e2e-preview.yml` | `tests/e2e/qa-real.spec.js` | Preview, somente leitura |
+| `e2e-qa-isolated.yml` | `tests/e2e/qa-isolated.spec.js` | QA, operações sintéticas |
 
-- autenticação com sessão real;
-- refresh e logout;
-- sessão compartilhada em duas abas;
-- acesso ao fluxo de recuperação de senha;
-- criação, edição e exclusão de receita;
-- criação e exclusão de despesa;
-- criação e exclusão de distribuição de lucros;
-- favoritos e configurações;
-- dados tributários;
-- persistência após logout/login;
-- modo offline e sincronização posterior;
-- conflito de alterações concorrentes entre abas;
-- geração e download real de PDF;
-- manifest e Service Worker;
-- reabertura do shell offline;
-- smoke test de console.
+As suítes de produção e Preview são chamadas explicitamente por `qa-real.spec.js`. O workflow QA chama exclusivamente `qa-isolated.spec.js`.
 
-`playwright.config.js` foi adicionado para que `E2E_BASE_URL` seja realmente usado pelo Playwright. Antes, o workflow definia a variável, mas não existia configuração de `baseURL`; portanto `npx playwright test` não estava apontando explicitamente para a produção.
+## Barreiras
 
-## Correção funcional feita no Lote 01
+- `playwright.config.js` identifica três aliases conhecidos da produção e os rejeita para Preview e QA.
+- QA exige HTTPS, host autorizado em correspondência exata (`E2E_QA_ALLOWED_HOST`) e identificadores do backend coincidentes.
+- O job QA usa GitHub Environment `qa`.
+- A suíte QA valida target, URL, backend e credenciais antes de escrever.
+- A senha do backup é recebida por `E2E_QA_BACKUP_PASSWORD`, sem senha fixa no código.
+- Produção/Preview executam somente testes read-only; são bloqueadas mutações Supabase REST/RPC, Storage, Edge Functions e no domínio da aplicação. O único POST permitido ao Supabase Auth é `/auth/v1/token`, necessário para autenticação de leitura.
 
-Foi corrigida uma condição de corrida em `lib/storage.js`.
+## Seletores e diálogos
 
-Em múltiplas abas, `localStorage` é compartilhado. A implementação anterior podia ler do `localStorage` o timestamp recém-escrito por outra aba e utilizá-lo como `baseUpdatedAt`. Isso poderia transformar uma alteração concorrente em overwrite silencioso.
+A suíte usa a navegação `.app-bottom-nav`, o botão acessível `Lançamentos`, o botão `+ Receita`, `[role="dialog"]`, placeholder da clínica `Ex: Clínica OralMax`, placeholder do valor `0,00`, `input[type="date"]` e `[data-testid="transaction-card"]`. Os prompts nativos são tratados e contados. A API `navigator.share` é desabilitada só no browser Playwright para testar o caminho de download, sem modificar a aplicação. O restore confirma o toast de sucesso.
 
-Agora o optimistic concurrency check usa primeiro o `remoteUpdatedAt` mantido em memória pela própria aba. Assim:
+## Configuração QA obrigatória
 
-1. Aba A carrega versão 1.
-2. Aba B carrega versão 1.
-3. A salva e passa para versão 2.
-4. B tenta salvar usando versão 1.
-5. Supabase detecta conflito.
-6. A interface oferece as duas opções já existentes:
-   - Usar versão da nuvem;
-   - Manter dados deste dispositivo.
+Criar um GitHub Environment `qa` e configurar:
 
-Nenhuma alteração de layout ou estilo foi feita.
+**Secrets:**
+- `E2E_QA_BASE_URL`: origem HTTPS do deployment QA dedicado.
+- `E2E_QA_EMAIL`: conta exclusiva com dados sintéticos.
+- `E2E_QA_PASSWORD`: senha da conta exclusiva.
+- `E2E_QA_BACKUP_PASSWORD`: senha de backup de pelo menos 8 caracteres.
+- `VERCEL_AUTOMATION_BYPASS_SECRET`: segredo de bypass, se o deployment for protegido.
 
-## O que não pode ser certificado automaticamente
+**Variables:**
+- `E2E_QA_ALLOWED_HOST`: hostname exato da URL, sem protocolo/barra.
+- `E2E_QA_BACKEND_ID`: identificador do projeto/branch Supabase usado pelo deployment QA.
+- `E2E_QA_EXPECTED_BACKEND_ID`: identificador QA aprovado; deve ser igual ao anterior.
 
-Alguns fluxos exigem operação manual ou infraestrutura externa:
+O projeto/deployment QA da Vercel deve usar `NEXT_PUBLIC_SUPABASE_URL` e `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` do backend QA, nunca de produção. Não utilizar Preview genérico ligado ao banco de produção.
 
-- confirmação real do e-mail de uma conta recém-criada;
-- alteração de senha de uma conta de produção, por ser uma operação destrutiva sobre credencial;
-- teste de sessão expirada artificialmente;
-- instalação pelo ícone no iOS/Android e splash nativo;
-- impressão física do PDF;
-- exclusão permanente da conta;
-- fechamento mensal: não foi localizado no código um fluxo explícito de "fechamento mensal". Portanto este item não deve ser marcado como PASS até existir e ser validado o comportamento esperado.
+## Infraestrutura verificada em 08/12/2026
 
-## Execução no GitHub Actions
+Foi identificado um projeto Vercel `contabilidade-pj` e um projeto Supabase `qthvrxnldlttvyspnesc`. A lista de branches Supabase estava vazia. As variáveis públicas `NEXT_PUBLIC_SUPABASE_URL` e `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` estavam aplicadas a `production` e `preview`. Não foi identificado projeto/branch Supabase QA nem projeto Vercel QA.
 
-Secrets:
+As correções de código endurecem as barreiras, mas QA deve permanecer bloqueado até criar deployment QA e backend Supabase separado. Não marque o lote como aprovado antes disso.
 
-- `E2E_EMAIL`
-- `E2E_PASSWORD`
+## Critérios de aprovação
 
-A URL padrão é:
+1. CI: lint, Vitest, build e auditoria aprovados.
+2. Produção: suíte de leitura aprovada e zero mutações de dados.
+3. Preview: suíte de leitura aprovada e aliases de produção rejeitados.
+4. QA: somente depois do provisionamento, os testes sintéticos de criação/edição/exclusão, backup/restore e offline devem passar.
+5. Os três workflows devem estar verdes, com relatórios Playwright anexados.
 
-`https://contabilidade-pj.vercel.app`
+## Escopo
 
-Pode ser sobrescrita por `E2E_BASE_URL`.
-
-O workflow continua manual para impedir alterações destrutivas acidentais em produção.
-
-## Critério de fechamento
-
-O Lote 01 somente deve ser considerado concluído quando:
-
-- os testes automatizados estiverem PASS;
-- os fluxos manuais acima estiverem registrados como PASS;
-- não houver regressão visual;
-- produção estiver na mesma versão validada pelo pipeline.
+Nenhuma alteração de layout, componente visual, dados de usuário, migration, banco Supabase ou variável de produção Vercel. A criação do backend/deployment QA e os secrets/variables ficam pendentes até o ambiente isolado existir.
