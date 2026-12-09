@@ -226,7 +226,7 @@ The QA bootstrap includes owner-scoped SELECT/INSERT/UPDATE policies for `public
 
 ### QA migration ledger
 
-The QA project's remote migration ledger currently contains these two entries, applied directly to the QA project:
+After the Lote 03 addition, the QA project's remote migration ledger contains three entries. The first two are the original bootstrap entries:
 
 | QA version | Migration name |
 |---|---|
@@ -264,7 +264,7 @@ This appendix documents the QA baseline and the current divergence. It does not 
 | Environment | Project ref | Database | Status | Remote migration entries |
 |---|---|---|---|---:|
 | Production | qthvrxnldlttvyspnesc | PostgreSQL 17.6 | ACTIVE_HEALTHY | 18 |
-| QA | iuthzochhxqhqawvymvu | PostgreSQL 17.12.0.002 | ACTIVE_HEALTHY | 2 |
+| QA | iuthzochhxqhqawvymvu | PostgreSQL 17.12.0.002 | ACTIVE_HEALTHY | 3 |
 
 Both project migration histories were read directly from Supabase. Production contains the 18 entries listed in Section 6. QA contains the two bootstrap entries and the QA-only Lote 03 rate-limit migration listed in Appendix A. The two histories are intentionally separate and must not be combined.
 
