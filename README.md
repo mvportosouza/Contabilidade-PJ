@@ -69,7 +69,6 @@ Crie `.env.local` em desenvolvimento ou configure as mesmas variáveis na Vercel
 ```env
 NEXT_PUBLIC_SUPABASE_URL=https://SEU-PROJETO.supabase.co
 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=SUA_CHAVE_PUBLICAVEL
-NEXT_PUBLIC_SITE_URL=https://SEU-DOMINIO
 ```
 
 Nunca envie `.env.local` ao GitHub.
@@ -104,15 +103,17 @@ O CI utiliza Node.js 24 e valida:
 
 O workflow de reparo de dependências também executa testes, build e auditoria antes de sincronizar o `package-lock.json`.
 
-## Vercel
+## Vercel e separação de ambientes
 
-Configure em Production/Preview/Development conforme necessário:
+Mantenha os destinos do Supabase separados por ambiente:
 
-- `NEXT_PUBLIC_SUPABASE_URL`
-- `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
-- `NEXT_PUBLIC_SITE_URL`
+- **Production:** `NEXT_PUBLIC_SUPABASE_URL` e `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` do projeto Supabase de produção (`qthvrxnldlttvyspnesc`).
+- **Preview:** as mesmas variáveis do projeto Supabase QA (`iuthzochhxqhqawvymvu`). Previews de branches de trabalho nunca devem apontar para o banco de produção.
+- **Branch `qa`:** utiliza o mesmo backend QA, com credenciais de teste sintéticas.
 
-Depois do deploy, confirme o domínio de produção e as URLs de autenticação no Supabase.
+As duas variáveis `NEXT_PUBLIC_*` são públicas e podem ser incorporadas ao bundle. Nunca configure `SUPABASE_SERVICE_ROLE_KEY` na Vercel, no `.env.local` ou em qualquer variável `NEXT_PUBLIC_*`. Essa chave permanece exclusivamente nos secrets do projeto Supabase, usados pela Edge Function `delete-account`.
+
+Depois de alterar variáveis da Vercel, gere um novo deployment para que a build incorpore os valores atualizados. O E2E de Preview utiliza a conta sintética do ambiente GitHub `qa` e mantém a guarda read-only.
 
 ## Documentação dos lotes
 
@@ -122,6 +123,8 @@ Depois do deploy, confirme o domínio de produção e as URLs de autenticação 
 - **Lote N — Supabase Security Final:** `docs/LOTE_N_SUPABASE_SECURITY.md`
 - **Lote O — PWA + CI/QA Final:** `docs/LOTE_O_PWA_CI_QA.md`
 - **Lote P — Documentation Cleanup:** `docs/LOTE_P_DOCUMENTATION.md`
+- **Lote 05 — Vercel e infraestrutura:** `docs/LOTE_05_VERCEL_INFRA.md`
+- **Lote 06 — Observabilidade e estabilidade:** `docs/LOTE_06_OBSERVABILIDADE.md`
 - **Lote Q — Final Hardening & Release QA:** `docs/LOTE_Q_FINAL_HARDENING.md`
 - **Supabase Migration Ledger:** `docs/SUPABASE_MIGRATION_LEDGER.md`
 - **Fase 5 — Refatoração, performance, CSP e documentação:** `docs/FASE_5_REFACTOR_PERFORMANCE_CSP.md`
