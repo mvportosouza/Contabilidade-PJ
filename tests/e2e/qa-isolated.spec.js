@@ -302,6 +302,41 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     await openCardActions(finalCard)
     await finalCard.getByRole('button', { name: /Excluir/i }).click()
     await expect(page.getByText(marker, { exact: true })).toHaveCount(0)
+
+    // Wait until the deletion is acknowledged by the sync layer before this
+    // test finishes; a missing card alone only proves the local UI changed.
+    await expect.poll(async () => page.evaluate(marker => {
+      const cacheKey = Object.keys(localStorage).find(key => key.startsWith('pj_app_state_cache_v3_'))
+      const envelope = cacheKey ? JSON.parse(localStorage.getItem(cacheKey) || 'null') : null
+      const queuedSync = Object.keys(localStorage).some(key => key.startsWith('pj_app_state_sync_queue_v2_'))
+      return envelope?.dirty === false
+        && !envelope?.state?.pj_tx2?.some(tx => tx.id === marker)
+        && !queuedSync
+    }, marker), { timeout: 30_000 }).toBe(true)
+
+    // Remove only the application cache/queue and reload. The marker must stay
+    // absent after the state is fetched again from Supabase, not just local UI.
+    const clearedAppSnapshot = await page.evaluate(() => {
+      const keys = Object.keys(localStorage).filter(key =>
+        key.startsWith('pj_app_state_cache_v3_') || key.startsWith('pj_app_state_sync_queue_v2_')
+      )
+      const hadCache = keys.some(key => key.startsWith('pj_app_state_cache_v3_'))
+      keys.forEach(key => localStorage.removeItem(key))
+      return hadCache
+    })
+    expect(clearedAppSnapshot).toBe(true)
+    await page.reload()
+    await expect(page.getByRole('button', { name: /^Sair$/i })).toBeVisible({ timeout: 25_000 })
+    await openTransactions(page)
+    const afterCloudReload = page.locator('[data-testid="transaction-card"]').filter({ hasText: marker })
+    await expect(afterCloudReload).toHaveCount(0, { timeout: 20_000 })
+    await expect.poll(async () => page.evaluate(marker => {
+      const cacheKey = Object.keys(localStorage).find(key => key.startsWith('pj_app_state_cache_v3_'))
+      const envelope = cacheKey ? JSON.parse(localStorage.getItem(cacheKey) || 'null') : null
+      return envelope?.dirty === false
+        && Array.isArray(envelope?.state?.pj_tx2)
+        && !envelope.state.pj_tx2.some(tx => tx.id === marker)
+    }, marker), { timeout: 20_000 }).toBe(true)
   })
 
   test('cria lançamento offline, sincroniza ao reconectar e confirma persistência na nuvem', async ({ page, context }) => {

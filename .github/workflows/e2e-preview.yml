@@ -182,6 +182,8 @@ jobs:
             "$PREVIEW_BASE_URL"
 
           csp="$(awk 'BEGIN { IGNORECASE = 1 } /^content-security-policy:/ { sub(/^[^:]*:[[:space:]]*/, ""); print }' "$headers_file" | tail -n 1)"
+          connect_src="$(awk -F';' '{ for (i = 1; i <= NF; i++) if ($i ~ /^[[:space:]]*connect-src/) print $i }' <<< "$csp" | tail -n 1)"
+          echo "CSP connect-src observado: ${connect_src:-ausente}"
           qa_origin="https://$expected.supabase.co"
           production_origin="https://qthvrxnldlttvyspnesc.supabase.co"
 
