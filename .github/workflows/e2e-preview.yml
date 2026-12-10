@@ -5,20 +5,19 @@ on:
     types: [opened, synchronize, reopened]
   workflow_dispatch:
     inputs:
-      preview_url:
-        description: URL HTTPS do Preview da Vercel (deve usar o Supabase QA)
+      preview_sha:
+        description: SHA completo (40 caracteres) do commit que possui o Preview pronto na Vercel
         required: true
         type: string
 
 permissions:
-  actions: read
   checks: write
   contents: read
-  issues: read
   pull-requests: read
+  statuses: read
 
 concurrency:
-  group: e2e-preview-${{ github.event.pull_request.head.sha || inputs.preview_url || github.ref }}
+  group: e2e-preview-${{ github.event.pull_request.head.sha || inputs.preview_sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -39,43 +38,44 @@ jobs:
       - name: Checkout da revisão exata do PR
         uses: actions/checkout@v5
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ github.event.pull_request.head.sha || inputs.preview_sha || github.sha }}
           persist-credentials: false
 
       - name: Confirmar revisão que será testada
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
         env:
-          EXPECTED_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_HEAD_SHA: ${{ github.event.pull_request.head.sha || inputs.preview_sha }}
         shell: bash
         run: |
           set -euo pipefail
-          ACTUAL_SHA="$(git rev-parse HEAD)"
-          if [[ "$ACTUAL_SHA" != "$EXPECTED_HEAD_SHA" ]]; then
-            echo "::error::O checkout não corresponde ao HEAD do PR. Esperado $EXPECTED_HEAD_SHA; obtido $ACTUAL_SHA."
+          if [[ ! "$EXPECTED_HEAD_SHA" =~ ^[0-9a-fA-F]{40}$ ]]; then
+            echo "::error::Informe um SHA completo de 40 caracteres."
             exit 1
           fi
-          echo "Validada a revisão exata do PR: $ACTUAL_SHA"
+          ACTUAL_SHA="$(git rev-parse HEAD)"
+          if [[ "$ACTUAL_SHA" != "${EXPECTED_HEAD_SHA,,}" ]]; then
+            echo "::error::O checkout não corresponde ao SHA solicitado. Esperado $EXPECTED_HEAD_SHA; obtido $ACTUAL_SHA."
+            exit 1
+          fi
+          echo "Validada a revisão exata: $ACTUAL_SHA"
 
-      - name: Identificar PR e localizar Preview da Vercel
+      - name: Identificar PR e localizar Preview vinculado ao SHA exato
         id: preview
         uses: actions/github-script@v9
         env:
           EVENT_NAME: ${{ github.event_name }}
-          INPUT_PREVIEW_URL: ${{ inputs.preview_url }}
+          INPUT_PREVIEW_SHA: ${{ inputs.preview_sha }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         with:
           script: |
             const eventName = process.env.EVENT_NAME;
-            let candidate = '';
-            let pull = null;
+            let sha = eventName === 'workflow_dispatch'
+              ? (process.env.INPUT_PREVIEW_SHA || '')
+              : (process.env.HEAD_SHA || '');
 
-            if (eventName === 'workflow_dispatch') {
-              candidate = process.env.INPUT_PREVIEW_URL || '';
-            } else {
+            if (eventName === 'pull_request') {
               const prNumber = Number(process.env.PR_NUMBER);
-              const sha = process.env.HEAD_SHA;
-
               if (!Number.isInteger(prNumber) || prNumber < 1 || !sha) {
                 throw new Error('Não foi possível identificar o PR e o commit de origem.');
               }
@@ -85,59 +85,94 @@ jobs:
                 repo: context.repo.repo,
                 pull_number: prNumber,
               });
-              pull = response.data;
+              const pull = response.data;
 
               if (pull.state !== 'open' || pull.head.sha !== sha) {
-                core.notice(`O PR #${prNumber} não está aberto ou seu commit mudou. Execução cancelada para evitar testar uma revisão diferente.`);
+                core.notice('O PR não está aberto ou seu commit mudou. Execução cancelada para evitar testar uma revisão diferente.');
                 core.setOutput('skip', 'true');
                 core.setOutput('skip_reason', 'stale-pr');
                 return;
               }
-
               core.setOutput('pr_number', String(pull.number));
-              core.setOutput('head_sha', sha);
-
-              const check = await github.rest.checks.create({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                name: 'E2E Preview (read-only)',
-                head_sha: sha,
-                status: 'in_progress',
-                details_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
-                output: {
-                  title: 'E2E Preview em execução',
-                  summary: `Aguardando o Preview da Vercel. O teste usará o código da revisão exata ${sha}.`,
-                },
-              });
-              core.setOutput('check_run_id', String(check.data.id));
-
-              const deadline = Date.now() + 12 * 60 * 1000;
-              while (Date.now() < deadline && !candidate) {
-                const comments = await github.rest.issues.listComments({
-                  owner: context.repo.owner,
-                  repo: context.repo.repo,
-                  issue_number: pull.number,
-                  per_page: 100,
-                });
-
-                for (const comment of comments.data.reverse()) {
-                  if (comment.user?.login !== 'vercel[bot]') continue;
-                  const body = comment.body || '';
-                  const match = body.match(/\[Preview\]\((https:\/\/[^)]+\.vercel\.app)\)/i);
-                  if (match) {
-                    candidate = match[1];
-                    break;
-                  }
-                }
-
-                if (!candidate) await new Promise(resolve => setTimeout(resolve, 15000));
-              }
             }
 
-            if (!candidate) throw new Error('A URL Preview da Vercel não apareceu no prazo.');
+            if (!/^[0-9a-f]{40}$/i.test(sha)) {
+              throw new Error('O SHA do Preview precisa conter exatamente 40 caracteres hexadecimais.');
+            }
+            sha = sha.toLowerCase();
+            core.setOutput('head_sha', sha);
+
+            const check = await github.rest.checks.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              name: 'E2E Preview (read-only)',
+              head_sha: sha,
+              status: 'in_progress',
+              details_url: context.serverUrl + '/' + context.repo.owner + '/' + context.repo.repo + '/actions/runs/' + context.runId,
+              output: {
+                title: 'E2E Preview em execução',
+                summary: 'Aguardando o deployment concluído e o check da Vercel vinculados ao SHA exato ' + sha + '.',
+              },
+            });
+            core.setOutput('check_run_id', String(check.data.id));
+
+            const deadline = Date.now() + 12 * 60 * 1000;
+            let candidate = '';
+
+            while (Date.now() < deadline && !candidate) {
+              const [checksResponse, statusResponse] = await Promise.all([
+                github.rest.checks.listForRef({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  ref: sha,
+                  per_page: 100,
+                }),
+                github.rest.repos.getCombinedStatusForRef({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  ref: sha,
+                }),
+              ]);
+
+              const vercelStatus = statusResponse.data.statuses
+                .filter(item => String(item.context || '').toLowerCase() === 'vercel')
+                .sort((a, b) => new Date(a.updated_at || a.created_at).getTime() - new Date(b.updated_at || b.created_at).getTime())
+                .at(-1);
+
+              if (vercelStatus && ['failure', 'error'].includes(vercelStatus.state)) {
+                throw new Error('A Vercel informou falha no deployment associado ao SHA ' + sha + '. Estado: ' + vercelStatus.state + '.');
+              }
+
+              const vercelCheck = checksResponse.data.check_runs
+                .filter(item =>
+                  item.head_sha === sha
+                  && item.app?.slug === 'vercel'
+                  && item.name === 'Vercel Preview Comments'
+                  && item.status === 'completed'
+                  && item.conclusion === 'success'
+                )
+                .sort((a, b) => new Date(a.started_at || a.created_at).getTime() - new Date(b.started_at || b.created_at).getTime())
+                .at(-1);
+
+              if (vercelStatus?.state === 'success' && vercelStatus.target_url && vercelCheck) {
+                const summary = vercelCheck.output?.summary || '';
+                const match = summary.match(/https:\/\/vercel\.live\/open-feedback\/([a-z0-9.-]+\.vercel\.app)(?:[/?#\s)]|$)/i);
+                if (match) {
+                  candidate = 'https://' + match[1].toLowerCase();
+                  core.info('Deployment Vercel concluído para o SHA exato: ' + sha);
+                  core.info('Check Vercel associado ao mesmo SHA: ' + vercelCheck.id);
+                }
+              }
+
+              if (!candidate) await new Promise(resolve => setTimeout(resolve, 15000));
+            }
+
+            if (!candidate) {
+              throw new Error('Não foi possível localizar, em 12 minutos, o deployment concluído e o Preview da Vercel associados ao mesmo SHA. Nenhuma URL de comentário antigo será aceita.');
+            }
 
             let url;
-            try { url = new URL(candidate); } catch { throw new Error('URL Preview inválida.'); }
+            try { url = new URL(candidate); } catch { throw new Error('URL Preview derivada do check da Vercel inválida.'); }
 
             if (url.protocol !== 'https:') throw new Error('Preview deve usar HTTPS.');
             if (!url.hostname.endsWith('.vercel.app')) throw new Error('Preview deve estar hospedado em vercel.app.');
@@ -150,7 +185,7 @@ jobs:
               throw new Error('O domínio/alias de produção está proibido neste workflow.');
             }
 
-            core.info(`Preview validado: ${url.origin}`);
+            core.info('Preview validado para o SHA ' + sha + ': ' + url.origin);
             core.setOutput('base_url', url.origin);
 
       - name: Validar que o Preview usa exclusivamente o backend Supabase QA
@@ -204,10 +239,21 @@ jobs:
           fi
           echo "HTML da aplicação confirmado no Preview."
 
-          csp="$(awk 'BEGIN { IGNORECASE = 1 } /^content-security-policy:/ { sub(/^[^:]*:[[:space:]]*/, ""); print }' "$headers_file" | tail -n 1)"
+          response_headers="$(awk '
+            /^HTTP\// { content_type=""; csp="" }
+            tolower($0) ~ /^content-type:/ { sub(/^[^:]*:[[:space:]]*/, ""); content_type=$0 }
+            tolower($0) ~ /^content-security-policy:/ { sub(/^[^:]*:[[:space:]]*/, ""); csp = (csp == "" ? $0 : csp " " $0) }
+            END { print content_type "\n" csp }
+          ' "$headers_file")"
+          content_type="$(printf '%s\n' "$response_headers" | sed -n '1p' | tr '[:upper:]' '[:lower:]')"
+          csp="$(printf '%s\n' "$response_headers" | sed -n '2p')"
           qa_origin="https://$expected.supabase.co"
           production_origin="https://qthvrxnldlttvyspnesc.supabase.co"
 
+          if [[ "$content_type" != *"text/html"* ]]; then
+            echo "::error::Preview não retornou documento HTML. Content-Type recebido: $content_type"
+            exit 1
+          fi
           if [[ -z "$csp" ]]; then
             echo "::error::Preview da aplicação não retornou Content-Security-Policy verificável."
             exit 1
@@ -258,7 +304,7 @@ jobs:
         if: steps.preview.outputs.skip != 'true'
         run: npx playwright install --with-deps chromium
 
-      - name: Executar E2E Preview somente leitura — revisão do PR
+      - name: Executar E2E Preview somente leitura — SHA validado
         id: e2e
         if: steps.preview.outputs.skip != 'true'
         env:
