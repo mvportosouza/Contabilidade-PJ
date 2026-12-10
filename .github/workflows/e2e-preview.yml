@@ -171,22 +171,45 @@ jobs:
 
           headers_file="$(mktemp)"
           cookie_jar="$(mktemp)"
-          trap 'rm -f "$headers_file" "$cookie_jar"' EXIT
+          body_file="$(mktemp)"
+          response_meta="$(mktemp)"
+          trap 'rm -f "$headers_file" "$cookie_jar" "$body_file" "$response_meta"' EXIT
 
           # curl keeps the Vercel protection cookie across same-origin redirects.
-          curl --fail --silent --show-error --location --max-redirs 10 \
+          # Capture the final URL and body so an HTTP 200 protection page cannot
+          # be mistaken for the actual application Preview.
+          curl --fail --silent --show-error --location --max-redirs 10 --proto-redir '=https' \
             --cookie "$cookie_jar" --cookie-jar "$cookie_jar" \
-            --dump-header "$headers_file" --output /dev/null \
+            --dump-header "$headers_file" --output "$body_file" \
+            --write-out '%{http_code}\n%{url_effective}' > "$response_meta" \
             --header "x-vercel-protection-bypass: $VERCEL_AUTOMATION_BYPASS_SECRET" \
             --header "x-vercel-set-bypass-cookie: true" \
             "$PREVIEW_BASE_URL"
+
+          http_status="$(sed -n '1p' "$response_meta")"
+          final_url="$(sed -n '2p' "$response_meta")"
+          if [[ "$http_status" != "200" ]]; then
+            echo "::error::Preview retornou HTTP inesperado: $http_status."
+            exit 1
+          fi
+          if [[ "$final_url" != "$PREVIEW_BASE_URL" && "$final_url" != "$PREVIEW_BASE_URL/" ]]; then
+            echo "::error::Preview redirecionou para um destino diferente do deployment esperado."
+            echo "Destino final: $final_url"
+            exit 1
+          fi
+          if ! grep -Fq 'Marcus Vinícius Porto Souza LTDA' "$body_file"; then
+            echo "::error::A resposta HTTP 200 não corresponde ao HTML da aplicação. Verifique a proteção/SSO da Vercel e o VERCEL_AUTOMATION_BYPASS_SECRET."
+            echo "O teste foi interrompido antes de qualquer acesso ao Supabase ou execução do Playwright."
+            exit 1
+          fi
+          echo "HTML da aplicação confirmado no Preview."
 
           csp="$(awk 'BEGIN { IGNORECASE = 1 } /^content-security-policy:/ { sub(/^[^:]*:[[:space:]]*/, ""); print }' "$headers_file" | tail -n 1)"
           qa_origin="https://$expected.supabase.co"
           production_origin="https://qthvrxnldlttvyspnesc.supabase.co"
 
           if [[ -z "$csp" ]]; then
-            echo "::error::Preview não retornou Content-Security-Policy verificável."
+            echo "::error::Preview da aplicação não retornou Content-Security-Policy verificável."
             exit 1
           fi
           if ! grep -Fq "$qa_origin" <<< "$csp"; then
