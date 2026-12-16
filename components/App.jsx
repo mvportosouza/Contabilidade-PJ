@@ -39,9 +39,9 @@ function App() {
   const [txs,setTxs]=useState([]);
   const [favs,setFavs]=useState([]);
   const [plMap,setPlMap]=useState({});
-  const [cppMap,setCppMap]=useState({});
-  const [cppIn,setCppIn]=useState("");
-  const [cppPaymentDate,setCppPaymentDate]=useState("");
+  const [dasPaidMap,setDasPaidMap]=useState({});
+  const [dasPrincipalIn,setDasPrincipalIn]=useState("");
+  const [dasPaymentDate,setDasPaymentDate]=useState("");
   const [plManual,setPlManual]=useState({});
   const [ctbMap,setCtbMap]=useState({});
   const [irrfMap,setIrrfMap]=useState({});
@@ -77,7 +77,7 @@ function App() {
       const t=sortTransactions(withCalculatedDividendHistory(await sGet("pj_tx2")||[]));
       const fv=sortFavorites(await sGet("pj_favs2")||[]);
       const pl=await sGet("pj_pl")||{};
-      const cpp=await sGet("pj_cpp")||{};
+      const dasPaid=await sGet("pj_das_paid")||{};
       const pmStored=await sGet("pj_plm")||{};
       // Reconcilia em memória durante a hidratação, sem gravar no login.
       const pm=reconcileLegacyAccountingPL(pmStored);
@@ -99,7 +99,7 @@ function App() {
         : pm;
       // Os valores de referência entram no cálculo em memória.
       // A persistência continua reservada às ações explícitas do usuário.
-      setFavs(fv); setCtbMap(ct); setIrrfMap(irrf); setPfOtherIncomeMap(pfOther); setSaldoDia01Map(saldoMap); setPlManual(seededPL); setCppMap(cpp);
+      setFavs(fv); setCtbMap(ct); setIrrfMap(irrf); setPfOtherIncomeMap(pfOther); setSaldoDia01Map(saldoMap); setPlManual(seededPL); setDasPaidMap(dasPaid);
       const updated=await cascadePL(t,seededPL,{persist:false});
       setTxs(t); setPlMap(updated);
        hydratedRef.current = true;
@@ -119,15 +119,15 @@ function App() {
   }, [plKey, plMap, plManual]);
 
   useEffect(() => {
-    const value=cppMap?.[plKey];
+    const value=dasPaidMap?.[plKey];
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setCppIn(value?.paid===true ? storedMoneyInput(value.paidAmount ?? value.amount) : "");
-  }, [plKey,cppMap]);
+    setDasPrincipalIn(value?.paid===true ? storedMoneyInput(value.principalPaidAmount) : "");
+  }, [plKey,dasPaidMap]);
   useEffect(() => {
-    const value=cppMap?.[plKey];
+    const value=dasPaidMap?.[plKey];
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setCppPaymentDate(value?.paymentDate || "");
-  }, [plKey,cppMap]);
+    setDasPaymentDate(value?.paymentDate || "");
+  }, [plKey,dasPaidMap]);
 
   useEffect(() => {
     // Sincroniza o saldo bancário informado para o dia 01 do mês selecionado.
@@ -166,7 +166,7 @@ function App() {
   // informados, enquanto um override manual do usuário continua tendo prioridade.
   const effectivePlMap = { ...plMap, ...plManual };
 
-  const tributacao = calcTributacao(txs, effectivePlMap, year, month, receitas, { cppMap });
+  const tributacao = calcTributacao(txs, effectivePlMap, year, month, receitas, { dasPaidMap });
   const {
     rbt12,
     mesesAtividade,
@@ -179,7 +179,7 @@ function App() {
   const DAS = tributacao.das;
   const aliq = tributacao.aliquota;
 
-  const PLauto = calcRecommendedPL(txs, effectivePlMap, year, month, { cppMap });
+  const PLauto = calcRecommendedPL(txs, effectivePlMap, year, month, { dasPaidMap });
   const hasManualPL = Object.prototype.hasOwnProperty.call(plManual, plKey);
   const PLef = hasManualPL
     ? Math.max(0, Number(plManual[plKey]) || 0)
@@ -233,29 +233,48 @@ function App() {
   const saveIrrf=async d=>{setIrrfMap(d);await sSet("pj_irrf",d);};
   const savePfOtherIncome=async d=>{setPfOtherIncomeMap(d);await sSet("pj_pf_outros",d);};
   const saveSaldoDia01=async d=>{setSaldoDia01Map(d);await sSet("pj_saldos",d);};
-  const saveCpp=async next=>{ setCppMap(next); await sSet("pj_cpp",next); };
-  const commitCpp=async()=>{
-    const raw=cppIn.trim();
-    const next={...cppMap};
-    const amount=parseBRL(raw);
-    if(!raw || amount<=0){
+  const saveDASPaid=async next=>{ setDasPaidMap(next); await sSet("pj_das_paid",next); };
+  const commitDASPaid=async()=>{
+    const raw=dasPrincipalIn.trim();
+    const next={...dasPaidMap};
+    const principalPaidAmount=parseBRL(raw);
+    if(!raw || principalPaidAmount<=0){
       delete next[plKey];
-      await saveCpp(next);
-      notify("CPP do mês removida.");
+      await saveDASPaid(next);
+      notify("Registro de pagamento do DAS removido.");
       return;
     }
-    const paymentDate=cppPaymentDate.trim();
-    if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(paymentDate) || Number.isNaN(Date.parse(paymentDate+"T12:00:00"))){
-      notify("Informe a data efetiva do pagamento no formato AAAA-MM-DD.","warn");
+    const paymentDate=normalizeDateOnly(dasPaymentDate);
+    if(!paymentDate){
+      notify("Informe uma data válida de pagamento do DAS.","warn");
       return;
     }
-    const confirmation=window.confirm("Confirma que R$ "+fmtBRL(amount)+" corresponde somente à CPP efetivamente paga (não ao DAS total)?");
+    const cppPartilha=Math.max(0,Math.min(1,Number(tributacao.cppPartilha)||0));
+    const cppCalculada=Math.round((principalPaidAmount*cppPartilha+Number.EPSILON)*100)/100;
+    const confirmation=window.confirm(
+      "Confirma o pagamento do DAS desta competência por R$ "+fmtBRL(principalPaidAmount)+
+      " (valor principal, sem multa/juros)?\\n\\nA CPP calculada automaticamente será R$ "+
+      fmtBRL(cppCalculada)+" ("+(cppPartilha*100).toFixed(2)+"% da repartição desta guia)."
+    );
     if(!confirmation) return;
-    next[plKey]={amount,paidAmount:amount,paid:true,status:"paid",paymentDate,source:"manual"};
-    await saveCpp(next);
-    notify("CPP efetivamente paga registrada.");
+    next[plKey]={
+      principalPaidAmount,
+      paid:true,
+      status:"paid",
+      paymentDate,
+      cppPartilha,
+      anexo:tributacao.anexo,
+      faixa:tributacao.faixa,
+      aliquotaEfetiva:tributacao.aliquota,
+      source:"manual-confirmation",
+    };
+    await saveDASPaid(next);
+    notify("Pagamento do DAS registrado; CPP calculada automaticamente.");
   };
-  const currentCpp=cppMap?.[plKey]?.paid===true ? cppMap[plKey].paidAmount ?? cppMap[plKey].amount : 0;
+  const currentPayment=dasPaidMap?.[plKey];
+  const currentCpp=currentPayment?.paid===true
+    ? Math.round(((Number(currentPayment.principalPaidAmount)||0)*(Number(currentPayment.cppPartilha)||0)+Number.EPSILON)*100)/100
+    : 0;
   const commitSaldoDia01=async()=>{
     const next={...saldoDia01Map};
     const v=parseBRL(saldoDia01In);
@@ -544,7 +563,7 @@ const handleSubmit=async()=>{
     irrfMap,
     pfOtherIncomeMap,
     saldoMap:saldoDia01Map,
-    cppMap,
+    dasPaidMap,
     exportedAt:new Date().toISOString(),
   });
 
@@ -611,7 +630,7 @@ const handleSubmit=async()=>{
       // Strict validation happens before any write, including type checks,
       // version/schema checks, unknown-field checks and collection limits.
       const d=normalizeBackup(backupData);
-      const {txs:txData,favs:favData,plMap:plData,plManual:manualData,ctbMap:ctbData,irrfMap:irrfData,pfOtherIncomeMap:pfOtherData,saldoMap:saldoData,cppMap:cppData}=d;
+      const {txs:txData,favs:favData,plMap:plData,plManual:manualData,ctbMap:ctbData,irrfMap:irrfData,pfOtherIncomeMap:pfOtherData,saldoMap:saldoData,dasPaidMap:dasPaidData}=d;
       const up=await cascadePL(txData,manualData,{persist:false});
 
       // One storage transaction replaces the complete application state.
@@ -625,7 +644,7 @@ const handleSubmit=async()=>{
         pj_irrf:irrfData,
         pj_pf_outros:pfOtherData,
         pj_saldos:saldoData,
-        pj_cpp:cppData,
+        pj_cpp:dasPaidData,
       });
 
       setFavs(favData);
@@ -633,7 +652,7 @@ const handleSubmit=async()=>{
       setIrrfMap(irrfData);
       setPfOtherIncomeMap(pfOtherData);
       setSaldoDia01Map(saldoData);
-      setCppMap(cppData);
+      setDasPaidMap(dasPaidData);
       setPlManual(manualData);
       setTxs(txData);
       setPlMap(up);
@@ -1075,13 +1094,15 @@ const handleSubmit=async()=>{
             <Div/>
             <div style={{paddingBottom:14}}>
               <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:6}}>
-                <div><p style={{margin:0,fontSize:13,fontWeight:"600",color:C.text}}>CPP do DAS efetivamente paga</p><p style={{margin:"2px 0 0",fontSize:11,color:C.muted}}>Registre apenas a parcela patronal da CPP, não o DAS total.</p></div>
-                <p style={{margin:0,fontSize:13,fontWeight:"bold",color:C.navyMid}}>{fmtMoney(currentCpp)}</p>
+                <div><p style={{margin:0,fontSize:13,fontWeight:"600",color:C.text}}>DAS efetivamente pago</p><p style={{margin:"2px 0 0",fontSize:11,color:C.muted}}>Informe o principal pago, sem multa e juros. A CPP é calculada pelo aplicativo.</p></div>
+                <p style={{margin:0,fontSize:13,fontWeight:"bold",color:C.navyMid}}>CPP: {fmtMoney(currentCpp)}</p>
               </div>
-              <MoneyIn value={cppIn} onChange={setCppIn} placeholder="Valor da CPP paga"/>
-              <Field label="Data efetiva do pagamento (AAAA-MM-DD)" value={cppPaymentDate} onChange={setCppPaymentDate} placeholder="2026-11-20"/>
-              <button type="button" onClick={commitCpp} style={{marginTop:8,padding:"8px 12px",borderRadius:8,border:0,background:C.navyMid,color:"#fff",fontWeight:600}}>Salvar CPP paga</button>
-              <p style={{margin:"4px 0 0",fontSize:10,color:C.muted}}>Informe somente CPP já paga. A data é usada para posicionar o recolhimento na janela do Fator R.</p>
+              <MoneyIn value={dasPrincipalIn} onChange={setDasPrincipalIn} placeholder={"Principal do DAS pago (calculado: "+fmtMoney(DAS)+")"}/>
+              <Field label="Data efetiva do pagamento">
+                <input type="date" value={dasPaymentDate} onChange={event=>setDasPaymentDate(event.target.value)} style={{width:"100%",boxSizing:"border-box",padding:"10px 12px",borderRadius:9,border:"1px solid #D9D2C8",background:"#fff",color:C.text,fontSize:14}}/>
+              </Field>
+              <button type="button" onClick={commitDASPaid} style={{marginTop:8,padding:"8px 12px",borderRadius:8,border:0,background:C.navyMid,color:"#fff",fontWeight:600}}>Registrar DAS pago</button>
+              <p style={{margin:"4px 0 0",fontSize:10,color:C.muted}}>A CPP será calculada usando a partilha do Anexo/faixa desta competência e contabilizada no mês do pagamento.</p>
             </div>
             <Div/>
             <div style={{paddingBottom:14}}>
