@@ -114,7 +114,7 @@ describe('Lote 13 — regras temporais do Fator R', () => {
     }
     const withoutCpp = calcFatorR(txs, pl, 2026, 11)
     const withCpp = calcFatorR(txs, pl, 2026, 11, {
-      cppMap: { '2026-11': { amount: 873.29, paid: true, paymentDate: '2026-11-20' } },
+      dasPaidMap: { '2026-10': { principalPaidAmount: 2012.19, paid: true, status: 'paid', paymentDate: '2026-11-20', cppPartilha: 0.434 } },
     })
     expect(withCpp.cpp12 - withoutCpp.cpp12).toBeCloseTo(873.29, 2)
     expect(withCpp.politicaFatorR).toBe('2026-11-cpp-actual')
@@ -134,10 +134,10 @@ describe('Lote 13 — regras temporais do Fator R', () => {
     ]
     const pl = {}
     const a = calcFatorR(txs, pl, 2026, 10, {
-      cppMap: { '2026-11': { amount: 873.29, paid: false } },
+      dasPaidMap: { '2026-11': { principalPaidAmount: 2012.19, paid: false, status: 'pending', paymentDate: '', cppPartilha: 0.434 } },
     })
     const b = calcFatorR(txs, pl, 2026, 10, {
-      cppMap: { '2026-11': { amount: 873.29, status: 'pending' } },
+      dasPaidMap: { '2026-11': { principalPaidAmount: 2012.19, paid: false, status: 'pending', paymentDate: '', cppPartilha: 0.434 } },
     })
     expect(a.cpp12).toBe(b.cpp12)
   })
@@ -164,7 +164,7 @@ describe('Lote 13 — regras temporais do Fator R', () => {
       receita('2026-12-15', 13000),
     ]
     const result = calcTributacao(txs, {}, 2027, 0, 0, {
-      cppMap: {},
+      dasPaidMap: {},
     })
     expect(result.rbt12).toBe(78000)
     expect(result.periodo).toBe('normal-deslocado-2027')
@@ -189,12 +189,19 @@ it('o CPP pago em novembro entra na janela do PA de dezembro, não retroage a ou
     receita('2026-11-15', 22387.35),
   ]
   const pl = {}
-  const withoutPayment = calcFatorR(txs, pl, 2026, 11)
-  const withPayment = calcFatorR(txs, pl, 2026, 11, {
-    cppMap: { '2026-11': { amount: 873.29, paid: true, paymentDate: '2026-11-20' } },
-  })
-  expect(withPayment.cpp12 - withoutPayment.cpp12).toBeCloseTo(873.29, 2)
-  expect(withoutPayment.cpp12).toBe(0)
+  const paidGuide = {
+    '2026-10': {
+      principalPaidAmount: 2012.19,
+      paid: true,
+      status: 'paid',
+      paymentDate: '2026-11-20',
+      cppPartilha: 0.434,
+    },
+  }
+  const novemberPA = calcFatorR(txs, pl, 2026, 10, { dasPaidMap: paidGuide })
+  const decemberPA = calcFatorR(txs, pl, 2026, 11, { dasPaidMap: paidGuide })
+  expect(novemberPA.cpp12).toBe(0)
+  expect(decemberPA.cpp12).toBe(873.29)
 })
 
 it('usa FSPA/RPAr no mês de abertura a partir de janeiro/2027', () => {
