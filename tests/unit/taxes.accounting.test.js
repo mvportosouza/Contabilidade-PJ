@@ -121,7 +121,7 @@ describe('Lote 13 — regras temporais do Fator R', () => {
     expect(withCpp.politicaFatorR).toBe('2026-11-cpp-actual')
   })
 
-  it('não inclui CPP pendente, mas inclui a mesma guia quando paga no período', async () => {
+  it('mantém o histórico anterior e só inclui CPP nova quando paga a partir de novembro', async () => {
     const { calcFatorR } = await import('../../lib/taxes')
     const txs = [
       receita('2026-04-15', 3500),
@@ -134,9 +134,21 @@ describe('Lote 13 — regras temporais do Fator R', () => {
       receita('2026-11-15', 22387.35),
     ]
     const pl = {}
-    const pending = calcFatorR(txs, pl, 2026, 10, {
+    const base = calcFatorR(txs, pl, 2026, 11)
+    const withOctoberCash = calcFatorR(txs, pl, 2026, 11, {
       dasPaidMap: {
         '2026-09': {
+          principalPaidAmount: 1500.02,
+          paid: true,
+          status: 'paid',
+          paymentDate: '2026-10-20',
+          cppPartilha: 0.434,
+        },
+      },
+    })
+    const pendingNovemberCash = calcFatorR(txs, pl, 2026, 11, {
+      dasPaidMap: {
+        '2026-10': {
           principalPaidAmount: 2012.19,
           paid: false,
           status: 'pending',
@@ -145,19 +157,23 @@ describe('Lote 13 — regras temporais do Fator R', () => {
         },
       },
     })
-    const paid = calcFatorR(txs, pl, 2026, 10, {
+    const paidNovemberCash = calcFatorR(txs, pl, 2026, 11, {
       dasPaidMap: {
-        '2026-09': {
+        '2026-10': {
           principalPaidAmount: 2012.19,
           paid: true,
           status: 'paid',
-          paymentDate: '2026-10-20',
+          paymentDate: '2026-11-20',
           cppPartilha: 0.434,
         },
       },
     })
-    expect(pending.cpp12).toBe(0)
-    expect(paid.cpp12).toBe(873.29)
+
+    // October cash remains in the reconciled legacy history. The October
+    // competence is replaced by the actual CPP paid in November for PA Dec.
+    expect(withOctoberCash.cpp12).toBe(base.cpp12)
+    expect(pendingNovemberCash.cpp12).toBeLessThan(paidNovemberCash.cpp12)
+    expect(paidNovemberCash.cpp12 - pendingNovemberCash.cpp12).toBeCloseTo(873.29, 2)
   })
 
   it('aplica a janela deslocada de 2027: janeiro usa dezembro/2025 a novembro/2026', async () => {
@@ -191,7 +207,7 @@ describe('Lote 13 — regras temporais do Fator R', () => {
   })
 })
 
-it('o CPP pago em novembro entra na janela do PA de dezembro, não retroage a outubro', () => {
+it('CPP pago em novembro entra no PA de dezembro, sem recontar o pagamento feito em outubro', () => {
   const txs = [
     receita('2025-12-15', 1000),
     receita('2026-01-15', 1000),
@@ -207,7 +223,14 @@ it('o CPP pago em novembro entra na janela do PA de dezembro, não retroage a ou
     receita('2026-11-15', 22387.35),
   ]
   const pl = {}
-  const paidGuide = {
+  const oldCashAndNewCash = {
+    '2026-09': {
+      principalPaidAmount: 1500.02,
+      paid: true,
+      status: 'paid',
+      paymentDate: '2026-10-20',
+      cppPartilha: 0.434,
+    },
     '2026-10': {
       principalPaidAmount: 2012.19,
       paid: true,
@@ -216,10 +239,41 @@ it('o CPP pago em novembro entra na janela do PA de dezembro, não retroage a ou
       cppPartilha: 0.434,
     },
   }
-  const novemberPA = calcFatorR(txs, pl, 2026, 10, { dasPaidMap: paidGuide })
-  const decemberPA = calcFatorR(txs, pl, 2026, 11, { dasPaidMap: paidGuide })
-  expect(novemberPA.cpp12).toBe(0)
-  expect(decemberPA.cpp12).toBe(873.29)
+  const noPayments = calcFatorR(txs, pl, 2026, 10)
+  const novemberPA = calcFatorR(txs, pl, 2026, 10, { dasPaidMap: oldCashAndNewCash })
+  const decemberPA = calcFatorR(txs, pl, 2026, 11, { dasPaidMap: oldCashAndNewCash })
+  const decemberWithoutNewPayment = calcFatorR(txs, pl, 2026, 11, {
+    dasPaidMap: {
+      '2026-09': oldCashAndNewCash['2026-09'],
+    },
+  })
+
+  // PA Nov keeps the previous historic window; PA Dec replaces October's
+  // estimated CPP with the actual amount settled in November.
+  expect(novemberPA.cpp12).toBe(noPayments.cpp12)
+  expect(decemberPA.cpp12 - decemberWithoutNewPayment.cpp12).toBeCloseTo(873.29, 2)
+})
+
+
+it('recomendação de PL considera apenas CPP paga em caixa a partir de novembro/2026', () => {
+  const txs = [receita('2026-11-15', 22387.35)]
+  const paidGuides = {
+    '2026-09': {
+      principalPaidAmount: 1500.02,
+      paid: true,
+      status: 'paid',
+      paymentDate: '2026-10-20',
+      cppPartilha: 0.434,
+    },
+    '2026-10': {
+      principalPaidAmount: 2012.19,
+      paid: true,
+      status: 'paid',
+      paymentDate: '2026-11-20',
+      cppPartilha: 0.434,
+    },
+  }
+  expect(calcRecommendedPL(txs, {}, 2026, 10, { dasPaidMap: paidGuides })).toBe(5395.17)
 })
 
 describe('Fator R no início de atividade a partir de 2027', () => {
