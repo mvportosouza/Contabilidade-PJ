@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   calcFatorR,
   calcRecommendedPL,
+  calcTributacao,
   FATOR_R_MINIMO,
   SALARIO_MINIMO_2026,
 } from '../../lib/taxes'
@@ -239,6 +240,29 @@ describe('Fator R no início de atividade a partir de 2027', () => {
     expect(secondMonth.fatorR).toBe(0.28)
     expect(firstMonth.atingiu).toBe(true)
     expect(secondMonth.atingiu).toBe(true)
+  })
+
+  it('usa a primeira faixa do Anexo III sem RBT12 proporcional nos dois primeiros meses', () => {
+    const txs = [
+      receita('2027-01-15', 40000),
+      receita('2027-02-15', 50000),
+    ]
+
+    const firstMonth = calcTributacao(txs, {}, 2027, 0, 40000)
+    const secondMonth = calcTributacao(txs, {}, 2027, 1, 50000)
+
+    expect(firstMonth.fatorR).toBe(0.28)
+    expect(secondMonth.fatorR).toBe(0.28)
+    expect(firstMonth.anexo).toBe('III')
+    expect(secondMonth.anexo).toBe('III')
+    expect(firstMonth.rbt12).toBe(0)
+    expect(secondMonth.rbt12).toBe(0)
+    expect(firstMonth.faixa).toBe(1)
+    expect(secondMonth.faixa).toBe(1)
+    expect(firstMonth.aliquotaNominal).toBe(0.06)
+    expect(secondMonth.aliquotaNominal).toBe(0.06)
+    expect(firstMonth.das).toBe(2400)
+    expect(secondMonth.das).toBe(3000)
   })
 
   it('passa a usar FS12/RBT12 anualizados a partir do terceiro mês', () => {
