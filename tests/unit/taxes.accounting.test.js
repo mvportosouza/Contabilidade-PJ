@@ -196,3 +196,11 @@ it('o CPP pago em novembro entra na janela do PA de dezembro, não retroage a ou
   expect(withPayment.cpp12 - withoutPayment.cpp12).toBeCloseTo(873.29, 2)
   expect(withoutPayment.cpp12).toBe(0)
 })
+
+it('usa FSPA/RPAr no mês de abertura a partir de janeiro/2027', () => {
+  const txs = [receita('2027-01-15', 10000)]
+  const pl = { '2027-01': 3000 }
+  const result = calcFatorR(txs, pl, 2027, 0)
+  expect(result.fatorR).toBeCloseTo(0.30, 10)
+  expect(result.atingiu).toBe(true)
+})
