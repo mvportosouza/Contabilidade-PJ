@@ -1,6 +1,6 @@
 'use client';
 import Image from "next/image";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import { deleteAllAppData, sGet, sSet, replaceState } from "../lib/storage";
 import { updatePassword, deleteAccount } from "../lib/auth";
 import { ACCOUNTING_PL_BY_MONTH, COMPANY_ACTIVITY_START_DATE, reconcileLegacyAccountingPL, reconcileNoopManualPLOverrides } from "../lib/accounting";
@@ -13,6 +13,7 @@ import {
   calcRecommendedPL,
   calcTributacao,
 } from "../lib/taxes";
+import { deriveDASPaidMapFromTransactions } from "../lib/dasPayments";
 import {
   LOGO, MONTHS, TIPOS_DESP, TIPOS_REC, ESPS, SAL_MIN, C, iSt,
   fmtBRL, parseBRL, fmtIn, fmtDoc, createBlankForm, formatPhone, formatCep,
@@ -50,9 +51,6 @@ function App() {
   const [favs,setFavs]=useState([]);
   const [plMap,setPlMap]=useState({});
   const [dasPaidMap,setDasPaidMap]=useState({});
-  const [dasPrincipalIn,setDasPrincipalIn]=useState("");
-  const [dasPaymentMonth,setDasPaymentMonth]=useState("");
-  const [dasGuideKey,setDasGuideKey]=useState(()=>previousMonthKeyForPA(now.getFullYear(),now.getMonth()));
   const [plInputDirty,setPlInputDirty]=useState(false);
   const [plManual,setPlManual]=useState({});
   const [ctbMap,setCtbMap]=useState({});
@@ -115,9 +113,12 @@ function App() {
         : pm;
       // Referências históricas alimentam a FS12, mas não travam o campo como manual.
       setFavs(fv); setCtbMap(ct); setIrrfMap(irrf); setPfOtherIncomeMap(pfOther); setSaldoDia01Map(saldoMap); setPlManual(pm); setDasPaidMap(dasPaid);
+      const dasFromTransactions=deriveDASPaidMapFromTransactions(t,dasPaid,payrollInputs,{
+        activityStartDate:COMPANY_ACTIVITY_START_DATE,
+      });
       const updated=await cascadePL(t,payrollInputs,{
         persist:false,
-        dasPaidMap:dasPaid,
+        dasPaidMap:dasFromTransactions,
         activityStartDate:COMPANY_ACTIVITY_START_DATE,
       });
       setTxs(t); setPlMap(updated);
@@ -127,20 +128,6 @@ function App() {
 
   const plKey=`${year}-${String(month+1).padStart(2,"0")}`;
 
-  useEffect(() => {
-    // Para o PA selecionado, a guia padrão é a competência imediatamente anterior.
-    // O usuário pode alterar a competência sem mudar o PA que está planejando.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setDasGuideKey(previousMonthKeyForPA(year,month));
-  }, [plKey]);
-  useEffect(() => {
-    const value=dasPaidMap?.[dasGuideKey];
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setDasPrincipalIn(value?.paid===true ? storedMoneyInput(value.principalPaidAmount) : "");
-    setDasPaymentMonth(value?.paid===true
-      ? (value.paymentMonth || String(value.paymentDate || "").slice(0,7))
-      : "");
-  }, [dasGuideKey,dasPaidMap]);
 
   useEffect(() => {
     // Sincroniza o saldo bancário informado para o dia 01 do mês selecionado.
@@ -177,9 +164,17 @@ function App() {
 
   // Mapa efetivo do pró-labore: valores da contabilidade corrigem os meses
   // informados, enquanto um override manual do usuário continua tendo prioridade.
-  const effectivePlMap = { ...plMap, ...ACCOUNTING_PL_BY_MONTH, ...plManual };
-
-  const taxOptions = { dasPaidMap, activityStartDate:COMPANY_ACTIVITY_START_DATE };
+  const effectivePlMap = useMemo(
+    () => ({ ...plMap, ...ACCOUNTING_PL_BY_MONTH, ...plManual }),
+    [plMap,plManual],
+  );
+  const effectiveDasPaidMap = useMemo(
+    () => deriveDASPaidMapFromTransactions(txs,dasPaidMap,effectivePlMap,{
+      activityStartDate:COMPANY_ACTIVITY_START_DATE,
+    }),
+    [txs,dasPaidMap,effectivePlMap],
+  );
+  const taxOptions = { dasPaidMap:effectiveDasPaidMap, activityStartDate:COMPANY_ACTIVITY_START_DATE };
   const tributacao = calcTributacao(txs, effectivePlMap, year, month, receitas, taxOptions);
   const {
     rbt12,
@@ -211,6 +206,7 @@ function App() {
     setPlInputDirty(false);
   }, [plKey, PLef]);
 
+  const dasGuideKey = previousMonthKeyForPA(year,month);
   const [guideYearText,guideMonthText] = dasGuideKey.split("-");
   const guideYear = Number(guideYearText);
   const guideMonth = Number(guideMonthText) - 1;
@@ -220,15 +216,17 @@ function App() {
   const guideTaxation = calcTributacao(
     txs,effectivePlMap,guideYear,guideMonth,guideRevenue,taxOptions,
   );
-  const currentPayment = dasPaidMap?.[dasGuideKey];
-  const dasPrincipalPreview = dasPrincipalIn.trim()
-    ? Math.max(0,parseBRL(dasPrincipalIn))
-    : Math.max(0,Number(currentPayment?.principalPaidAmount)||0);
-  const currentCpp = currentPayment?.paid===true || dasPrincipalPreview>0
-    ? Math.round((dasPrincipalPreview*(Number(guideTaxation.cppPartilha)||0)+Number.EPSILON)*100)/100
+  const currentPayment = effectiveDasPaidMap?.[dasGuideKey];
+  const currentCpp = currentPayment?.paid===true
+    ? Math.round((Math.max(0,Number(currentPayment.principalPaidAmount)||0)*Math.max(0,Math.min(1,Number(currentPayment.cppPartilha)||0))+Number.EPSILON)*100)/100
     : 0;
+  const currentPaymentCashMonth = paymentCashMonth(currentPayment);
+  const [currentPaymentYear,currentPaymentMonthNumber] = currentPaymentCashMonth.split("-").map(Number);
+  const currentPaymentLabel = currentPaymentCashMonth
+    ? `${MONTHS[currentPaymentMonthNumber-1]} ${currentPaymentYear}`
+    : "";
   const cppPaidInSelectedCashMonth = Math.round(
-    Object.values(dasPaidMap||{})
+    Object.values(effectiveDasPaidMap||{})
       .filter(payment => payment?.paid===true && payment?.status==="paid" && paymentCashMonth(payment)===plKey)
       .reduce((total,payment) => total + Math.round((
         Math.max(0,Number(payment.principalPaidAmount)||0)*
@@ -277,7 +275,14 @@ function App() {
     const sorted=sortTransactions(withCalculatedDividendHistory(d));
     setTxs(sorted); await sSet("pj_tx2",sorted);
     const freshM=await sGet("pj_plm")||{};
-    const up=await cascadePL(sorted,{...ACCOUNTING_PL_BY_MONTH,...freshM},{dasPaidMap,activityStartDate:COMPANY_ACTIVITY_START_DATE});
+    const payrollInputs={...ACCOUNTING_PL_BY_MONTH,...freshM};
+    const dasFromTransactions=deriveDASPaidMapFromTransactions(sorted,dasPaidMap,payrollInputs,{
+      activityStartDate:COMPANY_ACTIVITY_START_DATE,
+    });
+    const up=await cascadePL(sorted,payrollInputs,{
+      dasPaidMap:dasFromTransactions,
+      activityStartDate:COMPANY_ACTIVITY_START_DATE,
+    });
     setPlMap(up);
   };
   const saveFavs=async d=>{const sorted=sortFavorites(d);setFavs(sorted);await sSet("pj_favs2",sorted);};
@@ -285,56 +290,6 @@ function App() {
   const saveIrrf=async d=>{setIrrfMap(d);await sSet("pj_irrf",d);};
   const savePfOtherIncome=async d=>{setPfOtherIncomeMap(d);await sSet("pj_pf_outros",d);};
   const saveSaldoDia01=async d=>{setSaldoDia01Map(d);await sSet("pj_saldos",d);};
-  const saveDASPaid=async next=>{
-    setDasPaidMap(next);
-    await sSet("pj_das_paid",next);
-    // Recalcula a cascata assim que uma CPP efetivamente paga é registrada
-    // ou removida, para que o pró-labore automático e o Fator R usem o mesmo
-    // mapa de caixa sem exigir recarregamento da página.
-    const inputs={...ACCOUNTING_PL_BY_MONTH,...plManual};
-    const updated=await cascadePL(txs,inputs,{
-      dasPaidMap:next,
-      activityStartDate:COMPANY_ACTIVITY_START_DATE,
-    });
-    setPlMap(updated);
-  };
-  const commitDASPaid=async()=>{
-    const raw=dasPrincipalIn.trim();
-    const next={...dasPaidMap};
-    const principalPaidAmount=parseBRL(raw);
-    if(!raw || principalPaidAmount<=0){
-      delete next[dasGuideKey];
-      await saveDASPaid(next);
-      notify("Registro de pagamento do DAS removido.");
-      return;
-    }
-    const paymentMonth=normalizeMonthKey(dasPaymentMonth);
-    if(!paymentMonth){
-      notify("Informe o mês efetivo de pagamento do DAS.","warn");
-      return;
-    }
-    const cppPartilha=Math.max(0,Math.min(1,Number(guideTaxation.cppPartilha)||0));
-    const cppCalculada=Math.round((principalPaidAmount*cppPartilha+Number.EPSILON)*100)/100;
-    const confirmation=window.confirm(
-      "Confirma o DAS da competência "+dasGuideKey+" com principal de R$ "+fmtBRL(principalPaidAmount)+
-      " e pagamento no mês "+paymentMonth+"?\n\nA CPP calculada automaticamente será R$ "+
-      fmtBRL(cppCalculada)+" ("+(cppPartilha*100).toFixed(2)+"% da repartição da guia)."
-    );
-    if(!confirmation) return;
-    next[dasGuideKey]={
-      principalPaidAmount,
-      paid:true,
-      status:"paid",
-      paymentMonth,
-      cppPartilha,
-      anexo:guideTaxation.anexo,
-      faixa:guideTaxation.faixa,
-      aliquotaEfetiva:guideTaxation.aliquota,
-      source:"user-confirmed-guide",
-    };
-    await saveDASPaid(next);
-    notify("DAS registrado; CPP calculada automaticamente no mês de caixa.");
-  };
   const commitSaldoDia01=async()=>{
     const next={...saldoDia01Map};
     const v=parseBRL(saldoDia01In);
@@ -364,7 +319,7 @@ function App() {
     setPlInputDirty(false);
     await sSet("pj_plm",next);
     const updated=await cascadePL(txs,{...ACCOUNTING_PL_BY_MONTH,...next},{
-      dasPaidMap,
+      dasPaidMap:effectiveDasPaidMap,
       activityStartDate:COMPANY_ACTIVITY_START_DATE,
     });
     setPlMap(updated);
@@ -379,7 +334,7 @@ function App() {
       const newManual={...plManual}; delete newManual[plKey];
       setPlManual(newManual); await sSet("pj_plm",newManual);
       setPlInputDirty(false);
-      const up=await cascadePL(txs,{...ACCOUNTING_PL_BY_MONTH,...newManual},{dasPaidMap,activityStartDate:COMPANY_ACTIVITY_START_DATE});
+      const up=await cascadePL(txs,{...ACCOUNTING_PL_BY_MONTH,...newManual},{dasPaidMap:effectiveDasPaidMap,activityStartDate:COMPANY_ACTIVITY_START_DATE});
       setPlMap(up); notify("Voltou ao valor automático/referência contábil.");
       return;
     }
@@ -390,7 +345,7 @@ function App() {
     setPlManual(newManual); await sSet("pj_plm",newManual);
     setPlInputDirty(false);
     const up=await cascadePL(txs,{...ACCOUNTING_PL_BY_MONTH,...newManual},{
-      dasPaidMap,
+      dasPaidMap:effectiveDasPaidMap,
       activityStartDate:COMPANY_ACTIVITY_START_DATE,
     });
     setPlMap(up);
@@ -710,7 +665,11 @@ const handleSubmit=async()=>{
       // version/schema checks, unknown-field checks and collection limits.
       const d=normalizeBackup(backupData);
       const {txs:txData,favs:favData,plMap:plData,plManual:manualData,ctbMap:ctbData,irrfMap:irrfData,pfOtherIncomeMap:pfOtherData,saldoMap:saldoData,dasPaidMap:dasPaidData}=d;
-      const up=await cascadePL(txData,{...ACCOUNTING_PL_BY_MONTH,...manualData},{persist:false,dasPaidMap:dasPaidData,activityStartDate:COMPANY_ACTIVITY_START_DATE});
+      const payrollInputs={...ACCOUNTING_PL_BY_MONTH,...manualData};
+      const dasFromTransactions=deriveDASPaidMapFromTransactions(txData,dasPaidData,payrollInputs,{
+        activityStartDate:COMPANY_ACTIVITY_START_DATE,
+      });
+      const up=await cascadePL(txData,payrollInputs,{persist:false,dasPaidMap:dasFromTransactions,activityStartDate:COMPANY_ACTIVITY_START_DATE});
 
       // One storage transaction replaces the complete application state.
       // No individual backup field is persisted before this point.
@@ -817,7 +776,7 @@ const handleSubmit=async()=>{
             setNotaModal={setNotaModal} dividendSummary={dividendSummary}
             contasPagar={getPreviousMonthPayables({
               txs, effectivePlMap, ctbMap, irrfMap, year, month, calcTributacao, calcIRRF,
-              dasPaidMap, activityStartDate:COMPANY_ACTIVITY_START_DATE
+              dasPaidMap:effectiveDasPaidMap, activityStartDate:COMPANY_ACTIVITY_START_DATE
             })}
           />
         )}
@@ -929,6 +888,7 @@ const handleSubmit=async()=>{
                 {TIPOS_DESP.map(t=><option key={t} value={t}>{t}</option>)}
               </select>
             </Field>
+            {form.categoria==="DAS" && <p style={{margin:"-3px 0 9px",fontSize:11,color:C.navyMid,lineHeight:1.5,background:C.navyLight,borderRadius:9,padding:"8px 10px"}}>O pagamento será conciliado automaticamente com a competência do mês anterior à data informada abaixo. Não será necessário registrá-lo novamente em Tributação.</p>}
             <Field label="Observação"><input value={form.descricao} onChange={e=>setForm(f=>({...f,descricao:e.target.value}))} placeholder="Detalhes opcionais" style={iSt}/></Field>
           </>}
 
@@ -1175,19 +1135,32 @@ const handleSubmit=async()=>{
             </div>
             <Div/>
             <div style={{paddingBottom:14}}>
-              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:6}}>
-                <div><p style={{margin:0,fontSize:13,fontWeight:"600",color:C.text}}>DAS efetivamente pago</p><p style={{margin:"2px 0 0",fontSize:11,color:C.muted}}>A guia é identificada pela competência; o caixa é informado por mês, sem exigir o dia.</p></div>
-                <p style={{margin:0,fontSize:13,fontWeight:"bold",color:C.navyMid}}>CPP da guia: {fmtMoney(currentCpp)}</p>
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:10,marginBottom:8}}>
+                <div>
+                  <p style={{margin:0,fontSize:13,fontWeight:"600",color:C.text}}>DAS da competência anterior</p>
+                  <p style={{margin:"2px 0 0",fontSize:11,color:C.muted}}>{MONTHS[guideMonth]} {guideYear} · valor calculado automaticamente</p>
+                </div>
+                <p style={{margin:0,fontSize:14,fontWeight:"bold",color:C.navyMid,whiteSpace:"nowrap"}}>{fmtMoney(guideTaxation.das)}</p>
               </div>
-              <Field label="Competência da guia DAS">
-                <input type="month" value={dasGuideKey} onChange={event=>setDasGuideKey(event.target.value)} style={{width:"100%",boxSizing:"border-box",padding:"10px 12px",borderRadius:9,border:"1px solid #D9D2C8",background:"#fff",color:C.text,fontSize:14}}/>
-              </Field>
-              <MoneyIn value={dasPrincipalIn} onChange={setDasPrincipalIn} placeholder="Principal pago, sem multa/juros"/>
-              <Field label="Mês efetivo do pagamento">
-                <input type="month" value={dasPaymentMonth} onChange={event=>setDasPaymentMonth(event.target.value)} style={{width:"100%",boxSizing:"border-box",padding:"10px 12px",borderRadius:9,border:"1px solid #D9D2C8",background:"#fff",color:C.text,fontSize:14}}/>
-              </Field>
-              <button type="button" onClick={commitDASPaid} style={{marginTop:8,padding:"8px 12px",borderRadius:8,border:0,background:C.navyMid,color:"#fff",fontWeight:600}}>Registrar DAS pago</button>
-              <p style={{margin:"4px 0 0",fontSize:10,color:C.muted}}>A CPP é calculada pela partilha do Anexo/faixa da própria competência da guia e lançada no mês de caixa informado. A guia de outubro/2026 paga em novembro/2026, por exemplo, reduz a recomendação de pró-labore que projeta o PA dezembro/2026.</p>
+              <div style={{background:"#F5F7FA",borderRadius:10,padding:"9px 12px",border:"1px solid #E3E8EF"}}>
+                {currentPayment?.paid===true ? (
+                  <>
+                    <p style={{margin:0,fontSize:11,color:C.navyMid,lineHeight:1.5}}>
+                      ✅ {currentPayment.source==="transaction" ? "Pagamento identificado automaticamente pelo lançamento de despesa DAS" : "Pagamento histórico já registrado"}: <b>{fmtMoney(currentPayment.principalPaidAmount)}</b>
+                    </p>
+                    <p style={{margin:"4px 0 0",fontSize:11,color:C.navyMid}}>
+                      Mês do pagamento: <b>{currentPaymentLabel}</b> · CPP reconhecida: <b>{fmtMoney(currentCpp)}</b>
+                    </p>
+                  </>
+                ) : (
+                  <p style={{margin:0,fontSize:11,color:C.muted,lineHeight:1.5}}>
+                    ⏳ Pagamento ainda não identificado. Ao registrar em Lançamentos → Despesa → <b>DAS</b>, o aplicativo vincula automaticamente o pagamento à competência do mês anterior, usando a data e o valor do lançamento.
+                  </p>
+                )}
+              </div>
+              <p style={{margin:"5px 0 0",fontSize:10,color:C.muted}}>
+                A CPP entra no cálculo do Fator R pelo mês efetivo do pagamento. Não é necessário preencher nada nesta aba.
+              </p>
             </div>
             <Div/>
             <div style={{paddingBottom:14}}>
