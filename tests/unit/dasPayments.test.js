@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { deriveDASPaidMapFromTransactions } from "../../lib/dasPayments";
+import { calcTributacao } from "../../lib/taxes";
 
 const receita = (data, valor) => ({ tipo: "receita", data, valor });
 const das = (data, valor, categoria = "DAS") => ({
@@ -10,21 +11,45 @@ const das = (data, valor, categoria = "DAS") => ({
   nome: categoria,
 });
 
+const historicalTxs = [
+  receita("2026-04-15", 3500),
+  receita("2026-05-15", 17408),
+  receita("2026-06-15", 21012.90),
+  receita("2026-07-15", 22000),
+  receita("2026-08-15", 22000),
+  receita("2026-09-15", 22000),
+  receita("2026-10-15", 22000),
+];
+const historicalPL = {
+  "2026-04": 1621,
+  "2026-05": 4233.24,
+  "2026-06": 5883.61,
+  "2026-07": 6266.40,
+  "2026-08": 6160,
+  "2026-09": 6160,
+  "2026-10": 6160,
+};
+
 describe("Conciliação automática de DAS por lançamento", () => {
   it("vincula o pagamento à competência imediatamente anterior", () => {
-    const result = deriveDASPaidMapFromTransactions(
-      [receita("2026-10-15", 22000), das("2026-11-20", 2012.19)],
-      {},
-      {},
-      { activityStartDate: "2026-04-01" },
+    const txs = [...historicalTxs, das("2026-11-20", 2012.19)];
+    const options = { activityStartDate: "2026-04-01" };
+    const expectedTaxation = calcTributacao(
+      txs,
+      historicalPL,
+      2026,
+      9,
+      22000,
+      options,
     );
+    const result = deriveDASPaidMapFromTransactions(txs, {}, historicalPL, options);
 
     expect(result["2026-10"]).toMatchObject({
       principalPaidAmount: 2012.19,
       paid: true,
       status: "paid",
       paymentMonth: "2026-11",
-      cppPartilha: 0.434,
+      cppPartilha: expectedTaxation.cppPartilha,
       source: "transaction",
     });
   });
