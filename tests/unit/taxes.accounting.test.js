@@ -221,12 +221,37 @@ it('o CPP pago em novembro entra na janela do PA de dezembro, não retroage a ou
   expect(decemberPA.cpp12).toBe(873.29)
 })
 
-it('usa FSPA/RPAr no mês de abertura a partir de janeiro/2027', () => {
-  const txs = [receita('2027-01-15', 10000)]
-  const pl = { '2027-01': 3000 }
-  const result = calcFatorR(txs, pl, 2027, 0)
-  expect(result.fatorR).toBeCloseTo(0.30, 10)
-  expect(result.atingiu).toBe(true)
+describe('Fator R no início de atividade a partir de 2027', () => {
+  it('fixa o Fator R em 28% nos dois primeiros meses, independentemente de FSPA/RPAr', () => {
+    const txs = [
+      receita('2027-01-15', 10000),
+      receita('2027-02-15', 12000),
+    ]
+    const pl = {
+      '2027-01': 3000,
+      '2027-02': 5000,
+    }
+
+    const firstMonth = calcFatorR(txs, pl, 2027, 0)
+    const secondMonth = calcFatorR(txs, pl, 2027, 1)
+
+    expect(firstMonth.fatorR).toBe(0.28)
+    expect(secondMonth.fatorR).toBe(0.28)
+    expect(firstMonth.atingiu).toBe(true)
+    expect(secondMonth.atingiu).toBe(true)
+  })
+
+  it('passa a usar FS12/RBT12 anualizados a partir do terceiro mês', () => {
+    const txs = [receita('2026-11-15', 10000)]
+    const pl = { '2026-11': 3000 }
+
+    const result = calcFatorR(txs, pl, 2027, 0)
+
+    expect(result.fatorR).toBeCloseTo(0.30, 10)
+    expect(result.atingiu).toBe(true)
+    expect(result.janelaFatorR.inicio).toBe('2025-12')
+    expect(result.janelaFatorR.fim).toBe('2026-11')
+  })
 })
 
 it('reduz o pró-labore recomendado apenas pela CPP derivada de DAS pago dentro da janela', () => {
