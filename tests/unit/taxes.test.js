@@ -33,3 +33,11 @@ describe('pró-labore, INSS e IRRF',()=>{
  })
  it('nunca retorna base ou imposto negativos',()=>{ const r=calcIRRF(2000); expect(r.base).toBeGreaterThanOrEqual(0); expect(r.valor).toBeGreaterThanOrEqual(0) })
 })
+
+
+describe('Fator R — compatibilidade temporal', () => {
+ it('não altera o valor automático legado de maio/2026', () => {
+   const txs = [tx('2026-04-15',3500), tx('2026-05-15',17408)]
+   expect(calcRecommendedPL(txs, {'2026-04':1621}, 2026, 4)).toBe(4233.24)
+ })
+})
