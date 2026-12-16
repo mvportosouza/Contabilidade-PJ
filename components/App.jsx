@@ -1101,7 +1101,7 @@ const handleSubmit=async()=>{
                 <input type="date" value={dasPaymentDate} onChange={event=>setDasPaymentDate(event.target.value)} style={{width:"100%",boxSizing:"border-box",padding:"10px 12px",borderRadius:9,border:"1px solid #D9D2C8",background:"#fff",color:C.text,fontSize:14}}/>
               </Field>
               <button type="button" onClick={commitDASPaid} style={{marginTop:8,padding:"8px 12px",borderRadius:8,border:0,background:C.navyMid,color:"#fff",fontWeight:600}}>Registrar DAS pago</button>
-              <p style={{margin:"4px 0 0",fontSize:10,color:C.muted}}>A CPP será calculada usando a partilha do Anexo/faixa desta competência e contabilizada no mês do pagamento.</p>
+              <p style={{margin:"4px 0 0",fontSize:10,color:C.muted}}>A CPP será calculada pela partilha do Anexo/faixa desta competência. O tratamento por pagamento efetivo começa no caixa de novembro/2026; pagamentos anteriores permanecem no histórico legado.</p>
             </div>
             <Div/>
             <div style={{paddingBottom:14}}>
