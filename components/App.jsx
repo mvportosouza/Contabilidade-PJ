@@ -41,6 +41,7 @@ function App() {
   const [plMap,setPlMap]=useState({});
   const [cppMap,setCppMap]=useState({});
   const [cppIn,setCppIn]=useState("");
+  const [cppPaymentDate,setCppPaymentDate]=useState("");
   const [plManual,setPlManual]=useState({});
   const [ctbMap,setCtbMap]=useState({});
   const [irrfMap,setIrrfMap]=useState({});
@@ -121,6 +122,11 @@ function App() {
     const value=cppMap?.[plKey];
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setCppIn(value?.paid===true ? storedMoneyInput(value.paidAmount ?? value.amount) : "");
+  }, [plKey,cppMap]);
+  useEffect(() => {
+    const value=cppMap?.[plKey];
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setCppPaymentDate(value?.paymentDate || "");
   }, [plKey,cppMap]);
 
   useEffect(() => {
@@ -238,10 +244,9 @@ function App() {
       notify("CPP do mês removida.");
       return;
     }
-    const paymentDate=window.prompt("Informe a data em que a CPP foi efetivamente paga (AAAA-MM-DD):");
-    if(paymentDate===null) return;
+    const paymentDate=cppPaymentDate.trim();
     if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(paymentDate) || Number.isNaN(Date.parse(paymentDate+"T12:00:00"))){
-      notify("Data de pagamento inválida.","warn");
+      notify("Informe a data efetiva do pagamento no formato AAAA-MM-DD.","warn");
       return;
     }
     const confirmation=window.confirm("Confirma que R$ "+fmtBRL(amount)+" corresponde somente à CPP efetivamente paga (não ao DAS total)?");
