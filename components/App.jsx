@@ -335,8 +335,7 @@ const handleSubmit=async()=>{
     // Wait for the initial asynchronous storage hydration. Without this
     // guard, a very fast first submission can race with the hydration effect
     // and have its newly saved favorite overwritten in React state.
-    const hydrationDeadline = Date.now() + 15_000;
-    while (!hydratedRef.current && Date.now() < hydrationDeadline) {
+    for (let attempt = 0; attempt < 300 && !hydratedRef.current; attempt += 1) {
       await new Promise(resolve => setTimeout(resolve, 50));
     }
     if (!hydratedRef.current) {
