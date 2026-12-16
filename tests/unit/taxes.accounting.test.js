@@ -112,9 +112,9 @@ describe('Lote 13 — regras temporais do Fator R', () => {
       '2026-06': 5883.61,
       '2026-07': 6266.40,
     }
-    const withoutCpp = calcFatorR(txs, pl, 2026, 10)
-    const withCpp = calcFatorR(txs, pl, 2026, 10, {
-      cppMap: { '2026-10': { amount: 873.29, paid: true } },
+    const withoutCpp = calcFatorR(txs, pl, 2026, 11)
+    const withCpp = calcFatorR(txs, pl, 2026, 11, {
+      cppMap: { '2026-11': { amount: 873.29, paid: true, paymentDate: '2026-11-20' } },
     })
     expect(withCpp.cpp12 - withoutCpp.cpp12).toBeCloseTo(873.29, 2)
     expect(withCpp.politicaFatorR).toBe('2026-11-cpp-actual')
@@ -134,10 +134,10 @@ describe('Lote 13 — regras temporais do Fator R', () => {
     ]
     const pl = {}
     const a = calcFatorR(txs, pl, 2026, 10, {
-      cppMap: { '2026-10': { amount: 873.29, paid: false } },
+      cppMap: { '2026-11': { amount: 873.29, paid: false } },
     })
     const b = calcFatorR(txs, pl, 2026, 10, {
-      cppMap: { '2026-10': { amount: 873.29, status: 'pending' } },
+      cppMap: { '2026-11': { amount: 873.29, status: 'pending' } },
     })
     expect(a.cpp12).toBe(b.cpp12)
   })
