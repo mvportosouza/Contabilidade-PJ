@@ -265,6 +265,52 @@ describe('Fator R no início de atividade a partir de 2027', () => {
     expect(secondMonth.das).toBe(3000)
   })
 
+  it('mantém anualização no 13º mês e passa à janela cheia no 14º mês', () => {
+    const txs = [
+      receita('2026-03-15', 1000),
+      receita('2026-04-15', 1000),
+      receita('2026-05-15', 1000),
+      receita('2026-06-15', 1000),
+      receita('2026-07-15', 1000),
+      receita('2026-08-15', 1000),
+      receita('2026-09-15', 1000),
+      receita('2026-10-15', 1000),
+      receita('2026-11-15', 1000),
+      receita('2026-12-15', 1000),
+      receita('2027-01-15', 1000),
+      receita('2027-02-15', 3000),
+    ]
+    const pl = {
+      '2026-03': 300,
+      '2026-04': 300,
+      '2026-05': 300,
+      '2026-06': 300,
+      '2026-07': 300,
+      '2026-08': 300,
+      '2026-09': 300,
+      '2026-10': 300,
+      '2026-11': 300,
+      '2026-12': 300,
+      '2027-01': 300,
+      '2027-02': 1000,
+    }
+
+    const month13 = calcTributacao(txs, pl, 2027, 2, 1000)
+    const month14 = calcTributacao(txs, pl, 2027, 3, 1000)
+
+    expect(month13.mesesAtividade).toBe(13)
+    expect(month13.rbt12).toBe(12000)
+    expect(month13.fatorR).toBeCloseTo(0.30, 10)
+    expect(month13.janelaFatorR.inicio).toBe('2026-03')
+    expect(month13.janelaFatorR.fim).toBe('2027-01')
+
+    expect(month14.mesesAtividade).toBe(14)
+    expect(month14.rbt12).toBe(14000)
+    expect(month14.fatorR).toBeCloseTo(4300 / 14000, 10)
+    expect(month14.janelaFatorR.inicio).toBe('2026-03')
+    expect(month14.janelaFatorR.fim).toBe('2027-02')
+  })
+
   it('passa a usar FS12/RBT12 anualizados a partir do terceiro mês', () => {
     const txs = [receita('2026-11-15', 10000)]
     const pl = { '2026-11': 3000 }
