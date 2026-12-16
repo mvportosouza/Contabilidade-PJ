@@ -185,7 +185,7 @@ describe('Lote 13 — regras temporais do Fator R', () => {
     })
     expect(result.rbt12).toBe(78000)
     expect(result.periodo).toBe('normal-deslocado-2027')
-    expect(result.janelaFatorR.inicio).toBe('2026-11')
+    expect(result.janelaFatorR.inicio).toBe('2025-12')
     expect(result.janelaFatorR.fim).toBe('2026-11')
   })
 })
