@@ -95,7 +95,8 @@ function App() {
       // overrides manuais: limpá-las devolve o campo à atualização automática.
       const reconciledPL=reconcileLegacyAccountingPL(pmStored);
       const pm=reconcileNoopManualPLOverrides(reconciledPL);
-      if(JSON.stringify(pm)!==JSON.stringify(pmStored)) await sSet("pj_plm",pm);
+      // Hidratação e reconciliação permanecem read-only. A limpeza só é
+      // persistida quando o usuário confirmar uma alteração explícita.
       const ct=await sGet("pj_ctb")||{};
       const storedIrrf=await sGet("pj_irrf")||{};
       const pfOther=await sGet("pj_pf_outros")||{};
