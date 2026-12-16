@@ -172,3 +172,27 @@ describe('Lote 13 — regras temporais do Fator R', () => {
     expect(result.janelaFatorR.fim).toBe('2026-11')
   })
 })
+
+it('o CPP pago em novembro entra na janela do PA de dezembro, não retroage a outubro', () => {
+  const txs = [
+    receita('2025-12-15', 1000),
+    receita('2026-01-15', 1000),
+    receita('2026-02-15', 1000),
+    receita('2026-03-15', 1000),
+    receita('2026-04-15', 3500),
+    receita('2026-05-15', 17408),
+    receita('2026-06-15', 21012.90),
+    receita('2026-07-15', 22000),
+    receita('2026-08-15', 22000),
+    receita('2026-09-15', 22000),
+    receita('2026-10-15', 22000),
+    receita('2026-11-15', 22387.35),
+  ]
+  const pl = {}
+  const withoutPayment = calcFatorR(txs, pl, 2026, 11)
+  const withPayment = calcFatorR(txs, pl, 2026, 11, {
+    cppMap: { '2026-11': { amount: 873.29, paid: true, paymentDate: '2026-11-20' } },
+  })
+  expect(withPayment.cpp12 - withoutPayment.cpp12).toBeCloseTo(873.29, 2)
+  expect(withoutPayment.cpp12).toBe(0)
+})
