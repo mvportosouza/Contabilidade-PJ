@@ -354,13 +354,15 @@ describe('Fator R no início de atividade a partir de 2027', () => {
 
     expect(month13.mesesAtividade).toBe(13)
     expect(month13.rbt12).toBe(12000)
-    expect(month13.fatorR).toBeCloseTo(0.30, 10)
+    // Historical CPP estimates through Oct/2026 remain in the window;
+    // the Nov/2026 cash cutover replaces Oct competence with actual paid CPP.
+    expect(month13.fatorR).toBeCloseTo(0.3165708333333333, 10)
     expect(month13.janelaFatorR.inicio).toBe('2026-03')
     expect(month13.janelaFatorR.fim).toBe('2027-01')
 
     expect(month14.mesesAtividade).toBe(14)
     expect(month14.rbt12).toBe(14000)
-    expect(month14.fatorR).toBeCloseTo(4300 / 14000, 10)
+    expect(month14.fatorR).toBeCloseTo(4482.28 / 14000, 10)
     expect(month14.janelaFatorR.inicio).toBe('2026-03')
     expect(month14.janelaFatorR.fim).toBe('2027-02')
   })
