@@ -120,7 +120,7 @@ describe('Lote 13 — regras temporais do Fator R', () => {
     expect(withCpp.politicaFatorR).toBe('2026-11-cpp-actual')
   })
 
-  it('não inclui CPP pendente ou explicitamente não paga', async () => {
+  it('não inclui CPP pendente, mas inclui a mesma guia quando paga no período', async () => {
     const { calcFatorR } = await import('../../lib/taxes')
     const txs = [
       receita('2026-04-15', 3500),
@@ -133,13 +133,30 @@ describe('Lote 13 — regras temporais do Fator R', () => {
       receita('2026-11-15', 22387.35),
     ]
     const pl = {}
-    const a = calcFatorR(txs, pl, 2026, 10, {
-      dasPaidMap: { '2026-11': { principalPaidAmount: 2012.19, paid: false, status: 'pending', paymentDate: '', cppPartilha: 0.434 } },
+    const pending = calcFatorR(txs, pl, 2026, 10, {
+      dasPaidMap: {
+        '2026-09': {
+          principalPaidAmount: 2012.19,
+          paid: false,
+          status: 'pending',
+          paymentDate: '',
+          cppPartilha: 0.434,
+        },
+      },
     })
-    const b = calcFatorR(txs, pl, 2026, 10, {
-      dasPaidMap: { '2026-11': { principalPaidAmount: 2012.19, paid: false, status: 'pending', paymentDate: '', cppPartilha: 0.434 } },
+    const paid = calcFatorR(txs, pl, 2026, 10, {
+      dasPaidMap: {
+        '2026-09': {
+          principalPaidAmount: 2012.19,
+          paid: true,
+          status: 'paid',
+          paymentDate: '2026-10-20',
+          cppPartilha: 0.434,
+        },
+      },
     })
-    expect(a.cpp12).toBe(b.cpp12)
+    expect(pending.cpp12).toBe(0)
+    expect(paid.cpp12).toBe(873.29)
   })
 
   it('aplica a janela deslocada de 2027: janeiro usa dezembro/2025 a novembro/2026', async () => {
@@ -210,4 +227,30 @@ it('usa FSPA/RPAr no mês de abertura a partir de janeiro/2027', () => {
   const result = calcFatorR(txs, pl, 2027, 0)
   expect(result.fatorR).toBeCloseTo(0.30, 10)
   expect(result.atingiu).toBe(true)
+})
+
+it('reduz o pró-labore recomendado apenas pela CPP derivada de DAS pago dentro da janela', () => {
+  const txs = [
+    receita('2026-04-15', 3500),
+    receita('2026-05-15', 17408),
+    receita('2026-06-15', 21012.90),
+    receita('2026-07-15', 22000),
+    receita('2026-08-15', 22000),
+    receita('2026-09-15', 22000),
+    receita('2026-10-15', 22000),
+    receita('2026-11-15', 22387.35),
+  ]
+  const base = calcRecommendedPL(txs, {}, 2026, 10)
+  const withPaidDAS = calcRecommendedPL(txs, {}, 2026, 10, {
+    dasPaidMap: {
+      '2026-10': {
+        principalPaidAmount: 2012.19,
+        paid: true,
+        status: 'paid',
+        paymentDate: '2026-11-20',
+        cppPartilha: 0.434,
+      },
+    },
+  })
+  expect(base - withPaidDAS).toBe(873.29)
 })
