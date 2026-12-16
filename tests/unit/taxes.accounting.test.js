@@ -252,5 +252,5 @@ it('reduz o pró-labore recomendado apenas pela CPP derivada de DAS pago dentro 
       },
     },
   })
-  expect(base - withPaidDAS).toBe(873.29)
+  expect(base - withPaidDAS).toBeCloseTo(873.29, 2)
 })
