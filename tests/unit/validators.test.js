@@ -75,7 +75,7 @@ describe('validação e backup',()=>{
  describe('backup de DAS pago e CPP automática',()=>{
  it('preserva dados de DAS pago e fração da CPP em backups atuais',()=>{
    const b=normalizeBackup({
-     version:5,
+     version:6,
      schema:'contabilidade-pj-backup',
      exportedAt:'2026-12-16T12:00:00.000Z',
      txs:[],
