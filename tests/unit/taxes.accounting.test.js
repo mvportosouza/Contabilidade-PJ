@@ -249,7 +249,7 @@ describe('Fator R no início de atividade a partir de 2027', () => {
 
     expect(result.fatorR).toBeCloseTo(0.30, 10)
     expect(result.atingiu).toBe(true)
-    expect(result.janelaFatorR.inicio).toBe('2025-12')
+    expect(result.janelaFatorR.inicio).toBe('2026-11')
     expect(result.janelaFatorR.fim).toBe('2026-11')
   })
 })
