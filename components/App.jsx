@@ -285,7 +285,19 @@ function App() {
   const saveIrrf=async d=>{setIrrfMap(d);await sSet("pj_irrf",d);};
   const savePfOtherIncome=async d=>{setPfOtherIncomeMap(d);await sSet("pj_pf_outros",d);};
   const saveSaldoDia01=async d=>{setSaldoDia01Map(d);await sSet("pj_saldos",d);};
-  const saveDASPaid=async next=>{ setDasPaidMap(next); await sSet("pj_das_paid",next); };
+  const saveDASPaid=async next=>{
+    setDasPaidMap(next);
+    await sSet("pj_das_paid",next);
+    // Recalcula a cascata assim que uma CPP efetivamente paga é registrada
+    // ou removida, para que o pró-labore automático e o Fator R usem o mesmo
+    // mapa de caixa sem exigir recarregamento da página.
+    const inputs={...ACCOUNTING_PL_BY_MONTH,...plManual};
+    const updated=await cascadePL(txs,inputs,{
+      dasPaidMap:next,
+      activityStartDate:COMPANY_ACTIVITY_START_DATE,
+    });
+    setPlMap(updated);
+  };
   const commitDASPaid=async()=>{
     const raw=dasPrincipalIn.trim();
     const next={...dasPaidMap};
