@@ -39,6 +39,8 @@ function App() {
   const [txs,setTxs]=useState([]);
   const [favs,setFavs]=useState([]);
   const [plMap,setPlMap]=useState({});
+  const [cppMap,setCppMap]=useState({});
+  const [cppIn,setCppIn]=useState("");
   const [plManual,setPlManual]=useState({});
   const [ctbMap,setCtbMap]=useState({});
   const [irrfMap,setIrrfMap]=useState({});
@@ -74,6 +76,7 @@ function App() {
       const t=sortTransactions(withCalculatedDividendHistory(await sGet("pj_tx2")||[]));
       const fv=sortFavorites(await sGet("pj_favs2")||[]);
       const pl=await sGet("pj_pl")||{};
+      const cpp=await sGet("pj_cpp")||{};
       const pmStored=await sGet("pj_plm")||{};
       // Reconcilia em memória durante a hidratação, sem gravar no login.
       const pm=reconcileLegacyAccountingPL(pmStored);
@@ -95,7 +98,7 @@ function App() {
         : pm;
       // Os valores de referência entram no cálculo em memória.
       // A persistência continua reservada às ações explícitas do usuário.
-      setFavs(fv); setCtbMap(ct); setIrrfMap(irrf); setPfOtherIncomeMap(pfOther); setSaldoDia01Map(saldoMap); setPlManual(seededPL);
+      setFavs(fv); setCtbMap(ct); setIrrfMap(irrf); setPfOtherIncomeMap(pfOther); setSaldoDia01Map(saldoMap); setPlManual(seededPL); setCppMap(cpp);
       const updated=await cascadePL(t,seededPL,{persist:false});
       setTxs(t); setPlMap(updated);
        hydratedRef.current = true;
@@ -151,7 +154,7 @@ function App() {
   // informados, enquanto um override manual do usuário continua tendo prioridade.
   const effectivePlMap = { ...plMap, ...plManual };
 
-  const tributacao = calcTributacao(txs, effectivePlMap, year, month, receitas);
+  const tributacao = calcTributacao(txs, effectivePlMap, year, month, receitas, { cppMap });
   const {
     rbt12,
     mesesAtividade,
@@ -164,7 +167,7 @@ function App() {
   const DAS = tributacao.das;
   const aliq = tributacao.aliquota;
 
-  const PLauto = calcRecommendedPL(txs, effectivePlMap, year, month);
+  const PLauto = calcRecommendedPL(txs, effectivePlMap, year, month, { cppMap });
   const hasManualPL = Object.prototype.hasOwnProperty.call(plManual, plKey);
   const PLef = hasManualPL
     ? Math.max(0, Number(plManual[plKey]) || 0)
@@ -506,6 +509,7 @@ const handleSubmit=async()=>{
     irrfMap,
     pfOtherIncomeMap,
     saldoMap:saldoDia01Map,
+    cppMap,
     exportedAt:new Date().toISOString(),
   });
 
@@ -572,7 +576,7 @@ const handleSubmit=async()=>{
       // Strict validation happens before any write, including type checks,
       // version/schema checks, unknown-field checks and collection limits.
       const d=normalizeBackup(backupData);
-      const {txs:txData,favs:favData,plMap:plData,plManual:manualData,ctbMap:ctbData,irrfMap:irrfData,pfOtherIncomeMap:pfOtherData,saldoMap:saldoData}=d;
+      const {txs:txData,favs:favData,plMap:plData,plManual:manualData,ctbMap:ctbData,irrfMap:irrfData,pfOtherIncomeMap:pfOtherData,saldoMap:saldoData,cppMap:cppData}=d;
       const up=await cascadePL(txData,manualData,{persist:false});
 
       // One storage transaction replaces the complete application state.
@@ -586,6 +590,7 @@ const handleSubmit=async()=>{
         pj_irrf:irrfData,
         pj_pf_outros:pfOtherData,
         pj_saldos:saldoData,
+        pj_cpp:cppData,
       });
 
       setFavs(favData);
@@ -593,6 +598,7 @@ const handleSubmit=async()=>{
       setIrrfMap(irrfData);
       setPfOtherIncomeMap(pfOtherData);
       setSaldoDia01Map(saldoData);
+      setCppMap(cppData);
       setPlManual(manualData);
       setTxs(txData);
       setPlMap(up);
