@@ -277,6 +277,71 @@ it('recomendação de PL considera apenas CPP paga em caixa a partir de novembro
 })
 
 describe('Fator R no início de atividade a partir de 2027', () => {
+  it('usa a data de inscrição no CNPJ para contar o NMIA, mesmo sem receita no mês de abertura', () => {
+    const txs = [
+      receita('2026-05-15', 1000),
+      receita('2026-06-15', 1000),
+      receita('2026-07-15', 1000),
+      receita('2026-08-15', 1000),
+      receita('2026-09-15', 1000),
+      receita('2026-10-15', 1000),
+      receita('2026-11-15', 1000),
+      receita('2027-01-15', 1000),
+    ];
+    const result = calcTributacao(txs, {}, 2027, 0, 1000, {
+      activityStartDate: '2026-04-17',
+      dasPaidMap: {},
+    });
+
+    // April is month 1 legally, so Jan/2027 is NMIA 10. The 2027
+    // reference window ends Nov/2026 and has 8 available activity months.
+    expect(result.mesesAtividade).toBe(10);
+    expect(result.mesesNoPeriodoReferencia).toBe(8);
+    expect(result.janelaFatorR.inicio).toBe('2026-04');
+    expect(result.janelaFatorR.fim).toBe('2026-11');
+    expect(result.rbt12).toBe(10500);
+  });
+
+  it('recognizes CPP paid in November through paymentMonth without inventing a day', () => {
+    const txs = [
+      receita('2026-04-15', 3500),
+      receita('2026-05-15', 17408),
+      receita('2026-06-15', 21100.90),
+      receita('2026-07-15', 22380),
+      receita('2026-08-15', 22658),
+      receita('2026-09-15', 22323),
+      receita('2026-10-15', 29074),
+      receita('2026-11-15', 22387.35),
+    ];
+    const pl = {
+      '2026-04': 1621,
+      '2026-05': 4233.24,
+      '2026-06': 5883.61,
+      '2026-07': 6266.40,
+      '2026-08': 6368.88,
+      '2026-09': 6250.44,
+      '2026-10': 8140.72,
+    };
+    const withoutPayment = calcRecommendedPL(txs, pl, 2026, 10, {
+      activityStartDate: '2026-04-01',
+      dasPaidMap: {},
+    });
+    const withPayment = calcRecommendedPL(txs, pl, 2026, 10, {
+      activityStartDate: '2026-04-01',
+      dasPaidMap: {
+        '2026-10': {
+          principalPaidAmount: 2012.19,
+          paid: true,
+          status: 'paid',
+          paymentMonth: '2026-11',
+          cppPartilha: 0.434,
+        },
+      },
+    });
+
+    expect(withoutPayment - withPayment).toBeCloseTo(873.29, 2);
+  });
+
   it('fixa o Fator R em 28% nos dois primeiros meses, independentemente de FSPA/RPAr', () => {
     const txs = [
       receita('2027-01-15', 10000),
