@@ -1070,6 +1070,15 @@ const handleSubmit=async()=>{
             <Div/>
             <div style={{paddingBottom:14}}>
               <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:6}}>
+                <div><p style={{margin:0,fontSize:13,fontWeight:"600",color:C.text}}>CPP do DAS efetivamente paga</p><p style={{margin:"2px 0 0",fontSize:11,color:C.muted}}>Registre apenas a parcela patronal da CPP, não o DAS total.</p></div>
+                <p style={{margin:0,fontSize:13,fontWeight:"bold",color:C.navyMid}}>{fmtMoney(currentCpp)}</p>
+              </div>
+              <MoneyIn value={cppIn} onChange={setCppIn} onBlur={commitCpp} placeholder="Valor da CPP paga"/>
+              <p style={{margin:"4px 0 0",fontSize:10,color:C.muted}}>Ao salvar, será solicitada a data efetiva do pagamento e confirmação do valor.</p>
+            </div>
+            <Div/>
+            <div style={{paddingBottom:14}}>
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:6}}>
                 <div><p style={{margin:0,fontSize:13,fontWeight:"600",color:C.text}}>INSS do Sócio 🔒</p><p style={{margin:"2px 0 0",fontSize:11,color:C.muted}}>11% sobre {fmtMoney(PLef)} · automático</p></div>
                 <p style={{margin:0,fontSize:16,fontWeight:"bold",color:"#8E44AD"}}>{fmtMoney(INSS)}</p>
               </div>
