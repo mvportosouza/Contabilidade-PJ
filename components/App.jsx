@@ -665,7 +665,11 @@ const handleSubmit=async()=>{
       // version/schema checks, unknown-field checks and collection limits.
       const d=normalizeBackup(backupData);
       const {txs:txData,favs:favData,plMap:plData,plManual:manualData,ctbMap:ctbData,irrfMap:irrfData,pfOtherIncomeMap:pfOtherData,saldoMap:saldoData,dasPaidMap:dasPaidData}=d;
-      const up=await cascadePL(txData,{...ACCOUNTING_PL_BY_MONTH,...manualData},{persist:false,dasPaidMap:dasPaidData,activityStartDate:COMPANY_ACTIVITY_START_DATE});
+      const payrollInputs={...ACCOUNTING_PL_BY_MONTH,...manualData};
+      const dasFromTransactions=deriveDASPaidMapFromTransactions(txData,dasPaidData,payrollInputs,{
+        activityStartDate:COMPANY_ACTIVITY_START_DATE,
+      });
+      const up=await cascadePL(txData,payrollInputs,{persist:false,dasPaidMap:dasFromTransactions,activityStartDate:COMPANY_ACTIVITY_START_DATE});
 
       // One storage transaction replaces the complete application state.
       // No individual backup field is persisted before this point.
@@ -772,7 +776,7 @@ const handleSubmit=async()=>{
             setNotaModal={setNotaModal} dividendSummary={dividendSummary}
             contasPagar={getPreviousMonthPayables({
               txs, effectivePlMap, ctbMap, irrfMap, year, month, calcTributacao, calcIRRF,
-              dasPaidMap, activityStartDate:COMPANY_ACTIVITY_START_DATE
+              dasPaidMap:effectiveDasPaidMap, activityStartDate:COMPANY_ACTIVITY_START_DATE
             })}
           />
         )}
