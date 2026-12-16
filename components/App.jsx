@@ -375,9 +375,13 @@ function App() {
     // Salva como override manual
     const newManual={...plManual,[plKey]:v};
     setPlManual(newManual); await sSet("pj_plm",newManual);
-    const up=await cascadePL(txs,newManual);
+    setPlInputDirty(false);
+    const up=await cascadePL(txs,{...ACCOUNTING_PL_BY_MONTH,...newManual},{
+      dasPaidMap,
+      activityStartDate:COMPANY_ACTIVITY_START_DATE,
+    });
     setPlMap(up);
-    notify("Pró-labore salvo!");
+    notify("Override manual de pró-labore salvo!");
   };
   const commitCtb=async()=>{ await saveCtb({...ctbMap,[plKey]:parseBRL(ctbIn)}); };
 
