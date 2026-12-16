@@ -118,6 +118,12 @@ function App() {
   }, [plKey, plMap, plManual]);
 
   useEffect(() => {
+    const value=cppMap?.[plKey];
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setCppIn(value?.paid===true ? storedMoneyInput(value.paidAmount ?? value.amount) : "");
+  }, [plKey,cppMap]);
+
+  useEffect(() => {
     // Sincroniza o saldo bancário informado para o dia 01 do mês selecionado.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setSaldoDia01In(storedMoneyInput(saldoDia01Map[plKey]));
@@ -221,6 +227,30 @@ function App() {
   const saveIrrf=async d=>{setIrrfMap(d);await sSet("pj_irrf",d);};
   const savePfOtherIncome=async d=>{setPfOtherIncomeMap(d);await sSet("pj_pf_outros",d);};
   const saveSaldoDia01=async d=>{setSaldoDia01Map(d);await sSet("pj_saldos",d);};
+  const saveCpp=async next=>{ setCppMap(next); await sSet("pj_cpp",next); };
+  const commitCpp=async()=>{
+    const raw=cppIn.trim();
+    const next={...cppMap};
+    const amount=parseBRL(raw);
+    if(!raw || amount<=0){
+      delete next[plKey];
+      await saveCpp(next);
+      notify("CPP do mês removida.");
+      return;
+    }
+    const paymentDate=window.prompt("Informe a data em que a CPP foi efetivamente paga (AAAA-MM-DD):");
+    if(paymentDate===null) return;
+    if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(paymentDate) || Number.isNaN(Date.parse(paymentDate+"T12:00:00"))){
+      notify("Data de pagamento inválida.","warn");
+      return;
+    }
+    const confirmation=window.confirm("Confirma que R$ "+fmtBRL(amount)+" corresponde somente à CPP efetivamente paga (não ao DAS total)?");
+    if(!confirmation) return;
+    next[plKey]={amount,paidAmount:amount,paid:true,status:"paid",paymentDate,source:"manual"};
+    await saveCpp(next);
+    notify("CPP efetivamente paga registrada.");
+  };
+  const currentCpp=cppMap?.[plKey]?.paid===true ? cppMap[plKey].paidAmount ?? cppMap[plKey].amount : 0;
   const commitSaldoDia01=async()=>{
     const next={...saldoDia01Map};
     const v=parseBRL(saldoDia01In);
