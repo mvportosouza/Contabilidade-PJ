@@ -91,11 +91,10 @@ function App() {
       const pl=await sGet("pj_pl")||{};
       const dasPaid=await sGet("pj_das_paid")||{};
       const pmStored=await sGet("pj_plm")||{};
-      const plStored=await sGet("pj_pl")||{};
       // Referências contábeis e cópias idênticas do mapa calculado não são
       // overrides manuais: limpá-las devolve o campo à atualização automática.
       const reconciledPL=reconcileLegacyAccountingPL(pmStored);
-      const pm=reconcileNoopManualPLOverrides(reconciledPL,plStored);
+      const pm=reconcileNoopManualPLOverrides(reconciledPL);
       if(JSON.stringify(pm)!==JSON.stringify(pmStored)) await sSet("pj_plm",pm);
       const ct=await sGet("pj_ctb")||{};
       const storedIrrf=await sGet("pj_irrf")||{};
@@ -348,6 +347,20 @@ function App() {
   };
 
   const notify=(msg,type="ok")=>{setToast({msg,type});setTimeout(()=>setToast(null),2800);};
+
+  const resetPLToAutomatic=async()=>{
+    const next={...plManual};
+    delete next[plKey];
+    setPlManual(next);
+    setPlInputDirty(false);
+    await sSet("pj_plm",next);
+    const updated=await cascadePL(txs,{...ACCOUNTING_PL_BY_MONTH,...next},{
+      dasPaidMap,
+      activityStartDate:COMPANY_ACTIVITY_START_DATE,
+    });
+    setPlMap(updated);
+    notify("Pró-labore automático reativado para esta competência.");
+  };
 
   const commitPL=async()=>{
     if(!plInputDirty) return;
@@ -1141,6 +1154,7 @@ const handleSubmit=async()=>{
                 <p style={{margin:0,fontSize:15,fontWeight:"bold",color:C.navyMid}}>{fmtMoney(PLef)}</p>
               </div>
               <MoneyIn value={plIn} onChange={value=>{setPlIn(value);setPlInputDirty(true);}} onBlur={commitPL} placeholder={fmtIn(String(Math.round(PLauto*100)))}/>
+              {hasManualPL&&<button type="button" onClick={resetPLToAutomatic} style={{marginTop:6,padding:"6px 9px",borderRadius:7,border:"1px solid "+C.border,background:"#fff",color:C.navyMid,fontSize:11,fontWeight:600}}>Usar valor automático ({fmtMoney(PLauto)})</button>}
               <div style={{background:C.navyLight,borderRadius:10,padding:"8px 12px",marginTop:8}}>
                 <p style={{margin:0,fontSize:11,color:C.navyMid,lineHeight:1.5}}>🔒 Sugestão automática para o próximo PA, com folha histórica e CPP efetivamente paga dentro da janela. Edite somente quando quiser registrar um override manual.</p>
                 <p style={{margin:"5px 0 0",fontSize:11,color:C.navyMid}}>CPP efetivamente paga em {MONTHS[month]} considerada na recomendação: <b>{fmtMoney(cppPaidInSelectedCashMonth)}</b></p>
