@@ -1081,7 +1081,7 @@ const handleSubmit=async()=>{
               <MoneyIn value={cppIn} onChange={setCppIn} placeholder="Valor da CPP paga"/>
               <Field label="Data efetiva do pagamento (AAAA-MM-DD)" value={cppPaymentDate} onChange={setCppPaymentDate} placeholder="2026-11-20"/>
               <button type="button" onClick={commitCpp} style={{marginTop:8,padding:"8px 12px",borderRadius:8,border:0,background:C.navyMid,color:"#fff",fontWeight:600}}>Salvar CPP paga</button>
-              <p style={{margin:"4px 0 0",fontSize:10,color:C.muted}}>Ao salvar, será solicitada a data efetiva do pagamento e confirmação do valor.</p>
+              <p style={{margin:"4px 0 0",fontSize:10,color:C.muted}}>Informe somente CPP já paga. A data é usada para posicionar o recolhimento na janela do Fator R.</p>
             </div>
             <Div/>
             <div style={{paddingBottom:14}}>
