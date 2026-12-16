@@ -85,7 +85,7 @@ const storedMoneyInput = value => value ? fmtIn(String(Math.round(Number(value) 
 /* ─── Storage / Supabase ─────────────────────────── */
 
 /* ─── Tax Calculations ───────────────────────────── */
-async function cascadePL(txs, manual = {}, { persist = true } = {}) {
+async function cascadePL(txs, manual = {}, { persist = true, ...taxOptions } = {}) {
   const keys = new Set();
 
   (txs || [])
@@ -113,7 +113,7 @@ async function cascadePL(txs, manual = {}, { persist = true } = {}) {
 
     if (!Number.isFinite(yNum) || !Number.isFinite(mNum)) continue;
 
-    map[key] = calcRecommendedPL(txs, map, yNum, mNum);
+    map[key] = calcRecommendedPL(txs, map, yNum, mNum, taxOptions);
   }
 
   // Durante hidratação e cálculos de apresentação, o mapa é derivado em memória.
@@ -137,7 +137,7 @@ const sortFavorites = list => [...(Array.isArray(list) ? list : [])].sort((a,b)=
 });
 
 /* ══════════════════════════════════════════════════ */
-function getPreviousMonthPayables({txs, effectivePlMap, ctbMap, irrfMap, year, month, calcTributacao, calcIRRF}) {
+function getPreviousMonthPayables({txs, effectivePlMap, ctbMap, irrfMap, year, month, calcTributacao, calcIRRF, dasPaidMap = {}, activityStartDate}) {
   const previous = new Date(Number(year), Number(month) - 1, 1);
   const py = previous.getFullYear();
   const pm = previous.getMonth();
@@ -151,7 +151,7 @@ function getPreviousMonthPayables({txs, effectivePlMap, ctbMap, irrfMap, year, m
     .reduce((s,t) => s + Math.max(0, Number(t.valor) || 0), 0);
 
   const taxation = typeof calcTributacao === "function"
-    ? calcTributacao(txs, effectivePlMap || {}, py, pm, revenue)
+    ? calcTributacao(txs, effectivePlMap || {}, py, pm, revenue, { dasPaidMap, activityStartDate })
     : { das: 0 };
 
   const pl = Math.max(0, Number(effectivePlMap?.[key]) || 0);

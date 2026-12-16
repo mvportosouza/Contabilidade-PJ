@@ -71,3 +71,73 @@ describe('validação e backup',()=>{
    expect(()=>normalizeBackup({...backup,txs:[{...base,cnae:86305}]})).toThrow(/cnae.*tipo inválido/i);
  });
 })
+
+ describe('backup de DAS pago e CPP automática',()=>{
+ it('aceita mês de caixa sem inventar o dia do pagamento e mantém compatibilidade com date antigo',()=>{
+   const b=normalizeBackup({
+     version:7,
+     schema:'contabilidade-pj-backup',
+     exportedAt:'2026-12-16T12:00:00.000Z',
+     txs:[],
+     favs:[],
+     dasPaidMap:{
+       '2026-09':{principalPaidAmount:1500.02,paid:true,status:'paid',paymentMonth:'2026-10',cppPartilha:0.434},
+       '2026-10':{principalPaidAmount:2012.19,paid:true,status:'paid',paymentDate:'2026-11-20',cppPartilha:0.434}
+     }
+   });
+   expect(b.dasPaidMap['2026-09'].paymentMonth).toBe('2026-10');
+   expect(b.dasPaidMap['2026-09'].paymentDate).toBe('');
+   expect(b.dasPaidMap['2026-10'].paymentMonth).toBe('2026-11');
+ });
+ it('rejeita mês de pagamento inválido',()=>{
+   expect(()=>normalizeBackup({
+     version:7,schema:'contabilidade-pj-backup',exportedAt:'2026-12-16T12:00:00.000Z',txs:[],favs:[],
+     dasPaidMap:{'2026-10':{principalPaidAmount:2012.19,paid:true,status:'paid',paymentMonth:'2026-13',cppPartilha:0.434}}
+   })).toThrow(/mês de pagamento inválido/i);
+ });
+
+ it('preserva dados de DAS pago e fração da CPP em backups atuais',()=>{
+   const b=normalizeBackup({
+     version:6,
+     schema:'contabilidade-pj-backup',
+     exportedAt:'2026-12-16T12:00:00.000Z',
+     txs:[],
+     favs:[],
+     dasPaidMap:{'2026-10':{
+       principalPaidAmount:2012.19,
+       paid:true,
+       status:'paid',
+       paymentDate:'2026-11-20',
+       cppPartilha:0.434,
+       anexo:'III',
+       faixa:2
+     }}
+   });
+   expect(b.dasPaidMap['2026-10']).toMatchObject({
+     principalPaidAmount:2012.19,
+     paid:true,
+     status:'paid',
+     paymentDate:'2026-11-20',
+     cppPartilha:0.434,
+     anexo:'III',
+     faixa:2
+   });
+ });
+ it('não considera DAS pendente como CPP paga no backup',()=>{
+   const b=normalizeBackup({
+     version:5,
+     schema:'contabilidade-pj-backup',
+     exportedAt:'2026-12-16T12:00:00.000Z',
+     txs:[],
+     favs:[],
+     dasPaidMap:{'2026-11':{
+       principalPaidAmount:2012.19,
+       paid:false,
+       status:'pending',
+       paymentDate:'',
+       cppPartilha:0.434
+     }}
+   });
+   expect(b.dasPaidMap['2026-11'].paid).toBe(false);
+ });
+});

@@ -3,8 +3,8 @@ import Image from "next/image";
 import { useState, useEffect, useRef } from "react";
 import { deleteAllAppData, sGet, sSet, replaceState } from "../lib/storage";
 import { updatePassword, deleteAccount } from "../lib/auth";
-import { ACCOUNTING_PL_BY_MONTH, reconcileLegacyAccountingPL } from "../lib/accounting";
-import { BACKUP_VERSION, MAX_BACKUP_BYTES, cryptoId, normalizeBackup, normalizeDateOnly } from "../lib/validators";
+import { ACCOUNTING_PL_BY_MONTH, COMPANY_ACTIVITY_START_DATE, reconcileLegacyAccountingPL, reconcileNoopManualPLOverrides } from "../lib/accounting";
+import { BACKUP_VERSION, MAX_BACKUP_BYTES, cryptoId, normalizeBackup, normalizeDateOnly, normalizeMonthKey } from "../lib/validators";
 import { calculateMonthlyDividends, withCalculatedDividendHistory } from "../lib/dividends";
 import { calculateMonthlyFinance } from "../lib/finance";
 import {
@@ -31,6 +31,16 @@ import { PlanejamentoPF } from "./Dashboard/PlanejamentoPF";
 import { TxCard } from "./Transactions/TransactionCard";
 import { supabase } from "../lib/supabaseClient";
 
+function previousMonthKeyForPA(year, monthIndex) {
+  const previous = new Date(Number(year), Number(monthIndex), 1);
+  previous.setMonth(previous.getMonth() - 1);
+  return `${previous.getFullYear()}-${String(previous.getMonth() + 1).padStart(2, "0")}`;
+}
+
+function paymentCashMonth(payment) {
+  return normalizeMonthKey(payment?.paymentMonth || String(payment?.paymentDate || "").slice(0, 7)) || "";
+}
+
 function App() {
   const now=new Date();
   const [tab,setTab]=useState("dashboard");
@@ -39,6 +49,11 @@ function App() {
   const [txs,setTxs]=useState([]);
   const [favs,setFavs]=useState([]);
   const [plMap,setPlMap]=useState({});
+  const [dasPaidMap,setDasPaidMap]=useState({});
+  const [dasPrincipalIn,setDasPrincipalIn]=useState("");
+  const [dasPaymentMonth,setDasPaymentMonth]=useState("");
+  const [dasGuideKey,setDasGuideKey]=useState(()=>previousMonthKeyForPA(now.getFullYear(),now.getMonth()));
+  const [plInputDirty,setPlInputDirty]=useState(false);
   const [plManual,setPlManual]=useState({});
   const [ctbMap,setCtbMap]=useState({});
   const [irrfMap,setIrrfMap]=useState({});
@@ -74,9 +89,14 @@ function App() {
       const t=sortTransactions(withCalculatedDividendHistory(await sGet("pj_tx2")||[]));
       const fv=sortFavorites(await sGet("pj_favs2")||[]);
       const pl=await sGet("pj_pl")||{};
+      const dasPaid=await sGet("pj_das_paid")||{};
       const pmStored=await sGet("pj_plm")||{};
-      // Reconcilia em memória durante a hidratação, sem gravar no login.
-      const pm=reconcileLegacyAccountingPL(pmStored);
+      // Referências contábeis e cópias idênticas do mapa calculado não são
+      // overrides manuais: limpá-las devolve o campo à atualização automática.
+      const reconciledPL=reconcileLegacyAccountingPL(pmStored);
+      const pm=reconcileNoopManualPLOverrides(reconciledPL);
+      // Hidratação e reconciliação permanecem read-only. A limpeza só é
+      // persistida quando o usuário confirmar uma alteração explícita.
       const ct=await sGet("pj_ctb")||{};
       const storedIrrf=await sGet("pj_irrf")||{};
       const pfOther=await sGet("pj_pf_outros")||{};
@@ -90,13 +110,16 @@ function App() {
       // Os valores de referência são semeados apenas em um estado
       // já existente do usuário. Assim, "Excluir Todos os Dados" realmente
       // deixa a conta sem dados e não recria valores automaticamente.
-      const seededPL = t.length > 0
+      const payrollInputs = t.length > 0
         ? { ...ACCOUNTING_PL_BY_MONTH, ...pm }
         : pm;
-      // Os valores de referência entram no cálculo em memória.
-      // A persistência continua reservada às ações explícitas do usuário.
-      setFavs(fv); setCtbMap(ct); setIrrfMap(irrf); setPfOtherIncomeMap(pfOther); setSaldoDia01Map(saldoMap); setPlManual(seededPL);
-      const updated=await cascadePL(t,seededPL,{persist:false});
+      // Referências históricas alimentam a FS12, mas não travam o campo como manual.
+      setFavs(fv); setCtbMap(ct); setIrrfMap(irrf); setPfOtherIncomeMap(pfOther); setSaldoDia01Map(saldoMap); setPlManual(pm); setDasPaidMap(dasPaid);
+      const updated=await cascadePL(t,payrollInputs,{
+        persist:false,
+        dasPaidMap:dasPaid,
+        activityStartDate:COMPANY_ACTIVITY_START_DATE,
+      });
       setTxs(t); setPlMap(updated);
        hydratedRef.current = true;
     })();
@@ -105,14 +128,19 @@ function App() {
   const plKey=`${year}-${String(month+1).padStart(2,"0")}`;
 
   useEffect(() => {
-    // O pró-labore informado pela contabilidade tem prioridade sobre o
-    // cálculo automático quando ainda não existe um override manual do usuário.
-    const value = Object.prototype.hasOwnProperty.call(plManual, plKey)
-      ? plManual[plKey]
-      : plMap[plKey];
+    // Para o PA selecionado, a guia padrão é a competência imediatamente anterior.
+    // O usuário pode alterar a competência sem mudar o PA que está planejando.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setPlIn(storedMoneyInput(value));
-  }, [plKey, plMap, plManual]);
+    setDasGuideKey(previousMonthKeyForPA(year,month));
+  }, [plKey]);
+  useEffect(() => {
+    const value=dasPaidMap?.[dasGuideKey];
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setDasPrincipalIn(value?.paid===true ? storedMoneyInput(value.principalPaidAmount) : "");
+    setDasPaymentMonth(value?.paid===true
+      ? (value.paymentMonth || String(value.paymentDate || "").slice(0,7))
+      : "");
+  }, [dasGuideKey,dasPaidMap]);
 
   useEffect(() => {
     // Sincroniza o saldo bancário informado para o dia 01 do mês selecionado.
@@ -149,9 +177,10 @@ function App() {
 
   // Mapa efetivo do pró-labore: valores da contabilidade corrigem os meses
   // informados, enquanto um override manual do usuário continua tendo prioridade.
-  const effectivePlMap = { ...plMap, ...plManual };
+  const effectivePlMap = { ...plMap, ...ACCOUNTING_PL_BY_MONTH, ...plManual };
 
-  const tributacao = calcTributacao(txs, effectivePlMap, year, month, receitas);
+  const taxOptions = { dasPaidMap, activityStartDate:COMPANY_ACTIVITY_START_DATE };
+  const tributacao = calcTributacao(txs, effectivePlMap, year, month, receitas, taxOptions);
   const {
     rbt12,
     mesesAtividade,
@@ -164,11 +193,49 @@ function App() {
   const DAS = tributacao.das;
   const aliq = tributacao.aliquota;
 
-  const PLauto = calcRecommendedPL(txs, effectivePlMap, year, month);
+  const PLauto = calcRecommendedPL(txs, effectivePlMap, year, month, taxOptions);
   const hasManualPL = Object.prototype.hasOwnProperty.call(plManual, plKey);
+  const PLautomatic = Object.prototype.hasOwnProperty.call(ACCOUNTING_PL_BY_MONTH, plKey)
+    ? ACCOUNTING_PL_BY_MONTH[plKey]
+    : PLauto;
   const PLef = hasManualPL
     ? Math.max(0, Number(plManual[plKey]) || 0)
-    : PLauto;
+    : PLautomatic;
+
+  useEffect(() => {
+    // O campo sempre acompanha a sugestão automática até o usuário alterá-lo.
+    // Só uma edição real cria override manual.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setPlIn(storedMoneyInput(PLef));
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setPlInputDirty(false);
+  }, [plKey, PLef]);
+
+  const [guideYearText,guideMonthText] = dasGuideKey.split("-");
+  const guideYear = Number(guideYearText);
+  const guideMonth = Number(guideMonthText) - 1;
+  const guideRevenue = txs
+    .filter(item => item?.tipo === "receita" && String(item?.data || "").slice(0,7) === dasGuideKey)
+    .reduce((total,item) => total + Math.max(0,Number(item.valor)||0),0);
+  const guideTaxation = calcTributacao(
+    txs,effectivePlMap,guideYear,guideMonth,guideRevenue,taxOptions,
+  );
+  const currentPayment = dasPaidMap?.[dasGuideKey];
+  const dasPrincipalPreview = dasPrincipalIn.trim()
+    ? Math.max(0,parseBRL(dasPrincipalIn))
+    : Math.max(0,Number(currentPayment?.principalPaidAmount)||0);
+  const currentCpp = currentPayment?.paid===true || dasPrincipalPreview>0
+    ? Math.round((dasPrincipalPreview*(Number(guideTaxation.cppPartilha)||0)+Number.EPSILON)*100)/100
+    : 0;
+  const cppPaidInSelectedCashMonth = Math.round(
+    Object.values(dasPaidMap||{})
+      .filter(payment => payment?.paid===true && payment?.status==="paid" && paymentCashMonth(payment)===plKey)
+      .reduce((total,payment) => total + Math.round((
+        Math.max(0,Number(payment.principalPaidAmount)||0)*
+        Math.max(0,Math.min(1,Number(payment.cppPartilha)||0))
+        +Number.EPSILON
+      )*100)/100,0)*100
+  )/100;
 
   const INSS = calcINSS(PLef);
 
@@ -210,7 +277,7 @@ function App() {
     const sorted=sortTransactions(withCalculatedDividendHistory(d));
     setTxs(sorted); await sSet("pj_tx2",sorted);
     const freshM=await sGet("pj_plm")||{};
-    const up=await cascadePL(sorted,freshM);
+    const up=await cascadePL(sorted,{...ACCOUNTING_PL_BY_MONTH,...freshM},{dasPaidMap,activityStartDate:COMPANY_ACTIVITY_START_DATE});
     setPlMap(up);
   };
   const saveFavs=async d=>{const sorted=sortFavorites(d);setFavs(sorted);await sSet("pj_favs2",sorted);};
@@ -218,6 +285,56 @@ function App() {
   const saveIrrf=async d=>{setIrrfMap(d);await sSet("pj_irrf",d);};
   const savePfOtherIncome=async d=>{setPfOtherIncomeMap(d);await sSet("pj_pf_outros",d);};
   const saveSaldoDia01=async d=>{setSaldoDia01Map(d);await sSet("pj_saldos",d);};
+  const saveDASPaid=async next=>{
+    setDasPaidMap(next);
+    await sSet("pj_das_paid",next);
+    // Recalcula a cascata assim que uma CPP efetivamente paga é registrada
+    // ou removida, para que o pró-labore automático e o Fator R usem o mesmo
+    // mapa de caixa sem exigir recarregamento da página.
+    const inputs={...ACCOUNTING_PL_BY_MONTH,...plManual};
+    const updated=await cascadePL(txs,inputs,{
+      dasPaidMap:next,
+      activityStartDate:COMPANY_ACTIVITY_START_DATE,
+    });
+    setPlMap(updated);
+  };
+  const commitDASPaid=async()=>{
+    const raw=dasPrincipalIn.trim();
+    const next={...dasPaidMap};
+    const principalPaidAmount=parseBRL(raw);
+    if(!raw || principalPaidAmount<=0){
+      delete next[dasGuideKey];
+      await saveDASPaid(next);
+      notify("Registro de pagamento do DAS removido.");
+      return;
+    }
+    const paymentMonth=normalizeMonthKey(dasPaymentMonth);
+    if(!paymentMonth){
+      notify("Informe o mês efetivo de pagamento do DAS.","warn");
+      return;
+    }
+    const cppPartilha=Math.max(0,Math.min(1,Number(guideTaxation.cppPartilha)||0));
+    const cppCalculada=Math.round((principalPaidAmount*cppPartilha+Number.EPSILON)*100)/100;
+    const confirmation=window.confirm(
+      "Confirma o DAS da competência "+dasGuideKey+" com principal de R$ "+fmtBRL(principalPaidAmount)+
+      " e pagamento no mês "+paymentMonth+"?\n\nA CPP calculada automaticamente será R$ "+
+      fmtBRL(cppCalculada)+" ("+(cppPartilha*100).toFixed(2)+"% da repartição da guia)."
+    );
+    if(!confirmation) return;
+    next[dasGuideKey]={
+      principalPaidAmount,
+      paid:true,
+      status:"paid",
+      paymentMonth,
+      cppPartilha,
+      anexo:guideTaxation.anexo,
+      faixa:guideTaxation.faixa,
+      aliquotaEfetiva:guideTaxation.aliquota,
+      source:"user-confirmed-guide",
+    };
+    await saveDASPaid(next);
+    notify("DAS registrado; CPP calculada automaticamente no mês de caixa.");
+  };
   const commitSaldoDia01=async()=>{
     const next={...saldoDia01Map};
     const v=parseBRL(saldoDia01In);
@@ -240,14 +357,30 @@ function App() {
 
   const notify=(msg,type="ok")=>{setToast({msg,type});setTimeout(()=>setToast(null),2800);};
 
+  const resetPLToAutomatic=async()=>{
+    const next={...plManual};
+    delete next[plKey];
+    setPlManual(next);
+    setPlInputDirty(false);
+    await sSet("pj_plm",next);
+    const updated=await cascadePL(txs,{...ACCOUNTING_PL_BY_MONTH,...next},{
+      dasPaidMap,
+      activityStartDate:COMPANY_ACTIVITY_START_DATE,
+    });
+    setPlMap(updated);
+    notify("Pró-labore automático reativado para esta competência.");
+  };
+
   const commitPL=async()=>{
+    if(!plInputDirty) return;
     const raw=plIn.trim();
     if(!raw){
       // Limpar override manual — volta ao automático
       const newManual={...plManual}; delete newManual[plKey];
       setPlManual(newManual); await sSet("pj_plm",newManual);
-      const up=await cascadePL(txs,newManual);
-      setPlMap(up); notify("Voltou ao valor da contabilidade/automático.");
+      setPlInputDirty(false);
+      const up=await cascadePL(txs,{...ACCOUNTING_PL_BY_MONTH,...newManual},{dasPaidMap,activityStartDate:COMPANY_ACTIVITY_START_DATE});
+      setPlMap(up); notify("Voltou ao valor automático/referência contábil.");
       return;
     }
     const v=parseBRL(raw);
@@ -255,9 +388,13 @@ function App() {
     // Salva como override manual
     const newManual={...plManual,[plKey]:v};
     setPlManual(newManual); await sSet("pj_plm",newManual);
-    const up=await cascadePL(txs,newManual);
+    setPlInputDirty(false);
+    const up=await cascadePL(txs,{...ACCOUNTING_PL_BY_MONTH,...newManual},{
+      dasPaidMap,
+      activityStartDate:COMPANY_ACTIVITY_START_DATE,
+    });
     setPlMap(up);
-    notify("Pró-labore salvo!");
+    notify("Override manual de pró-labore salvo!");
   };
   const commitCtb=async()=>{ await saveCtb({...ctbMap,[plKey]:parseBRL(ctbIn)}); };
 
@@ -278,8 +415,7 @@ const handleSubmit=async()=>{
     // Wait for the initial asynchronous storage hydration. Without this
     // guard, a very fast first submission can race with the hydration effect
     // and have its newly saved favorite overwritten in React state.
-    const hydrationDeadline = Date.now() + 15_000;
-    while (!hydratedRef.current && Date.now() < hydrationDeadline) {
+    for (let attempt = 0; attempt < 300 && !hydratedRef.current; attempt += 1) {
       await new Promise(resolve => setTimeout(resolve, 50));
     }
     if (!hydratedRef.current) {
@@ -506,6 +642,7 @@ const handleSubmit=async()=>{
     irrfMap,
     pfOtherIncomeMap,
     saldoMap:saldoDia01Map,
+    dasPaidMap,
     exportedAt:new Date().toISOString(),
   });
 
@@ -572,8 +709,8 @@ const handleSubmit=async()=>{
       // Strict validation happens before any write, including type checks,
       // version/schema checks, unknown-field checks and collection limits.
       const d=normalizeBackup(backupData);
-      const {txs:txData,favs:favData,plMap:plData,plManual:manualData,ctbMap:ctbData,irrfMap:irrfData,pfOtherIncomeMap:pfOtherData,saldoMap:saldoData}=d;
-      const up=await cascadePL(txData,manualData,{persist:false});
+      const {txs:txData,favs:favData,plMap:plData,plManual:manualData,ctbMap:ctbData,irrfMap:irrfData,pfOtherIncomeMap:pfOtherData,saldoMap:saldoData,dasPaidMap:dasPaidData}=d;
+      const up=await cascadePL(txData,{...ACCOUNTING_PL_BY_MONTH,...manualData},{persist:false,dasPaidMap:dasPaidData,activityStartDate:COMPANY_ACTIVITY_START_DATE});
 
       // One storage transaction replaces the complete application state.
       // No individual backup field is persisted before this point.
@@ -586,6 +723,7 @@ const handleSubmit=async()=>{
         pj_irrf:irrfData,
         pj_pf_outros:pfOtherData,
         pj_saldos:saldoData,
+        pj_das_paid:dasPaidData,
       });
 
       setFavs(favData);
@@ -593,6 +731,7 @@ const handleSubmit=async()=>{
       setIrrfMap(irrfData);
       setPfOtherIncomeMap(pfOtherData);
       setSaldoDia01Map(saldoData);
+      setDasPaidMap(dasPaidData);
       setPlManual(manualData);
       setTxs(txData);
       setPlMap(up);
@@ -677,7 +816,8 @@ const handleSubmit=async()=>{
             totalObrig={totalObrig} C={C} fmtBRL={fmtMoney} openTaxation={openTaxation}
             setNotaModal={setNotaModal} dividendSummary={dividendSummary}
             contasPagar={getPreviousMonthPayables({
-              txs, effectivePlMap, ctbMap, irrfMap, year, month, calcTributacao, calcIRRF
+              txs, effectivePlMap, ctbMap, irrfMap, year, month, calcTributacao, calcIRRF,
+              dasPaidMap, activityStartDate:COMPANY_ACTIVITY_START_DATE
             })}
           />
         )}
@@ -1026,10 +1166,28 @@ const handleSubmit=async()=>{
                 <div><p style={{margin:0,fontSize:13,fontWeight:"600",color:C.text}}>Pró-labore</p><p style={{margin:"2px 0 0",fontSize:11,color:C.muted}}>Fator R: {(fatorR*100).toFixed(2)}% · conforme contabilidade</p></div>
                 <p style={{margin:0,fontSize:15,fontWeight:"bold",color:C.navyMid}}>{fmtMoney(PLef)}</p>
               </div>
-              <MoneyIn value={plIn||fmtIn(String(Math.round(PLef*100)))} onChange={setPlIn} onBlur={commitPL} placeholder={fmtIn(String(Math.round(PLauto*100)))}/>
+              <MoneyIn value={plIn} onChange={value=>{setPlIn(value);setPlInputDirty(true);}} onBlur={commitPL} placeholder={fmtIn(String(Math.round(PLauto*100)))}/>
+              {hasManualPL&&<button type="button" onClick={resetPLToAutomatic} style={{marginTop:6,padding:"6px 9px",borderRadius:7,border:"1px solid "+C.border,background:"#fff",color:C.navyMid,fontSize:11,fontWeight:600}}>Usar valor automático ({fmtMoney(PLauto)})</button>}
               <div style={{background:C.navyLight,borderRadius:10,padding:"8px 12px",marginTop:8}}>
-                <p style={{margin:0,fontSize:11,color:C.navyMid,lineHeight:1.5}}>🔒 Automático: pró-labore planejado para levar o próximo Fator R a ≥ 28%, considerando folha + CPP · Deixe em branco para usar o valor automático</p>
+                <p style={{margin:0,fontSize:11,color:C.navyMid,lineHeight:1.5}}>🔒 Sugestão automática para o próximo PA, com folha histórica e CPP efetivamente paga dentro da janela. Edite somente quando quiser registrar um override manual.</p>
+                <p style={{margin:"5px 0 0",fontSize:11,color:C.navyMid}}>CPP efetivamente paga em {MONTHS[month]} considerada na recomendação: <b>{fmtMoney(cppPaidInSelectedCashMonth)}</b></p>
               </div>
+            </div>
+            <Div/>
+            <div style={{paddingBottom:14}}>
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:6}}>
+                <div><p style={{margin:0,fontSize:13,fontWeight:"600",color:C.text}}>DAS efetivamente pago</p><p style={{margin:"2px 0 0",fontSize:11,color:C.muted}}>A guia é identificada pela competência; o caixa é informado por mês, sem exigir o dia.</p></div>
+                <p style={{margin:0,fontSize:13,fontWeight:"bold",color:C.navyMid}}>CPP da guia: {fmtMoney(currentCpp)}</p>
+              </div>
+              <Field label="Competência da guia DAS">
+                <input type="month" value={dasGuideKey} onChange={event=>setDasGuideKey(event.target.value)} style={{width:"100%",boxSizing:"border-box",padding:"10px 12px",borderRadius:9,border:"1px solid #D9D2C8",background:"#fff",color:C.text,fontSize:14}}/>
+              </Field>
+              <MoneyIn value={dasPrincipalIn} onChange={setDasPrincipalIn} placeholder="Principal pago, sem multa/juros"/>
+              <Field label="Mês efetivo do pagamento">
+                <input type="month" value={dasPaymentMonth} onChange={event=>setDasPaymentMonth(event.target.value)} style={{width:"100%",boxSizing:"border-box",padding:"10px 12px",borderRadius:9,border:"1px solid #D9D2C8",background:"#fff",color:C.text,fontSize:14}}/>
+              </Field>
+              <button type="button" onClick={commitDASPaid} style={{marginTop:8,padding:"8px 12px",borderRadius:8,border:0,background:C.navyMid,color:"#fff",fontWeight:600}}>Registrar DAS pago</button>
+              <p style={{margin:"4px 0 0",fontSize:10,color:C.muted}}>A CPP é calculada pela partilha do Anexo/faixa da própria competência da guia e lançada no mês de caixa informado. A guia de outubro/2026 paga em novembro/2026, por exemplo, reduz a recomendação de pró-labore que projeta o PA dezembro/2026.</p>
             </div>
             <Div/>
             <div style={{paddingBottom:14}}>
