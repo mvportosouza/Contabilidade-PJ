@@ -322,10 +322,6 @@ function App() {
     await saveDASPaid(next);
     notify("DAS registrado; CPP calculada automaticamente no mês de caixa.");
   };
-  const currentPayment=dasPaidMap?.[plKey];
-  const currentCpp=currentPayment?.paid===true
-    ? Math.round(((Number(currentPayment.principalPaidAmount)||0)*(Number(currentPayment.cppPartilha)||0)+Number.EPSILON)*100)/100
-    : 0;
   const commitSaldoDia01=async()=>{
     const next={...saldoDia01Map};
     const v=parseBRL(saldoDia01In);
