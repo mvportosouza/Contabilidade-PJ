@@ -71,3 +71,33 @@ describe('validação e backup',()=>{
    expect(()=>normalizeBackup({...backup,txs:[{...base,cnae:86305}]})).toThrow(/cnae.*tipo inválido/i);
  });
 })
+
+ it('preserva a CPP mensal efetivamente paga em backups atuais',()=>{
+   const b=normalizeBackup({
+     version:5,
+     schema:'contabilidade-pj-backup',
+     exportedAt:'2026-12-16T12:00:00.000Z',
+     txs:[],
+     favs:[],
+     cppMap:{'2026-11':{amount:873.29,paidAmount:873.29,paid:true,status:'paid',paymentDate:'2026-11-20'}}
+   });
+   expect(b.cppMap['2026-11']).toMatchObject({
+     amount:873.29,
+     paidAmount:873.29,
+     paid:true,
+     status:'paid',
+     paymentDate:'2026-11-20'
+   });
+ })
+ it('não considera CPP pendente como paga no backup',()=>{
+   const b=normalizeBackup({
+     version:5,
+     schema:'contabilidade-pj-backup',
+     exportedAt:'2026-12-16T12:00:00.000Z',
+     txs:[],
+     favs:[],
+     cppMap:{'2026-11':{amount:873.29,paid:false,status:'pending'}}
+   });
+   expect(b.cppMap['2026-11'].paid).toBe(false);
+   expect(b.cppMap['2026-11'].paidAmount).toBe(0);
+ })
