@@ -80,3 +80,95 @@ describe('Pró-labore — metodologia da contabilidade', () => {
     expect(diferenca / contabilOriginal).toBeLessThan(0.01)
   })
 })
+
+
+describe('Lote 13 — regras temporais do Fator R', () => {
+  it('preserva a política legada até outubro de 2026', async () => {
+    const { fatorRPolicy } = await import('../../lib/taxes')
+    expect(fatorRPolicy(2026, 9).policy).toBe('legacy-2026')
+    expect(fatorRPolicy(2026, 9).includeActualCpp).toBe(false)
+    expect(fatorRPolicy(2026, 9).shiftedWindow).toBe(false)
+  })
+
+  it('ativa CPP real a partir de novembro de 2026, sem estimá-la', async () => {
+    const { calcFatorR, fatorRPolicy } = await import('../../lib/taxes')
+    const policy = fatorRPolicy(2026, 10)
+    expect(policy.policy).toBe('2026-11-cpp-actual')
+    expect(policy.includeActualCpp).toBe(true)
+
+    const txs = [
+      receita('2026-04-15', 3500),
+      receita('2026-05-15', 17408),
+      receita('2026-06-15', 21012.90),
+      receita('2026-07-15', 22000),
+      receita('2026-08-15', 22000),
+      receita('2026-09-15', 22000),
+      receita('2026-10-15', 22000),
+      receita('2026-11-15', 22387.35),
+    ]
+    const pl = {
+      '2026-04': 1621,
+      '2026-05': 4233.24,
+      '2026-06': 5883.61,
+      '2026-07': 6266.40,
+    }
+    const withoutCpp = calcFatorR(txs, pl, 2026, 10)
+    const withCpp = calcFatorR(txs, pl, 2026, 10, {
+      cppMap: { '2026-10': { amount: 873.29, paid: true } },
+    })
+    expect(withCpp.cpp12 - withoutCpp.cpp12).toBeCloseTo(873.29, 2)
+    expect(withCpp.politicaFatorR).toBe('2026-11-cpp-actual')
+  })
+
+  it('não inclui CPP pendente ou explicitamente não paga', async () => {
+    const { calcFatorR } = await import('../../lib/taxes')
+    const txs = [
+      receita('2026-04-15', 3500),
+      receita('2026-05-15', 17408),
+      receita('2026-06-15', 21012.90),
+      receita('2026-07-15', 22000),
+      receita('2026-08-15', 22000),
+      receita('2026-09-15', 22000),
+      receita('2026-10-15', 22000),
+      receita('2026-11-15', 22387.35),
+    ]
+    const pl = {}
+    const a = calcFatorR(txs, pl, 2026, 10, {
+      cppMap: { '2026-10': { amount: 873.29, paid: false } },
+    })
+    const b = calcFatorR(txs, pl, 2026, 10, {
+      cppMap: { '2026-10': { amount: 873.29, status: 'pending' } },
+    })
+    expect(a.cpp12).toBe(b.cpp12)
+  })
+
+  it('aplica a janela deslocada de 2027: janeiro usa dezembro/2025 a novembro/2026', async () => {
+    const { fatorRPolicy, calcTributacao } = await import('../../lib/taxes')
+    const policy = fatorRPolicy(2027, 0)
+    expect(policy.policy).toBe('2027-shifted')
+    expect(policy.shiftedWindow).toBe(true)
+
+    const txs = [
+      receita('2025-12-15', 1000),
+      receita('2026-01-15', 2000),
+      receita('2026-02-15', 3000),
+      receita('2026-03-15', 4000),
+      receita('2026-04-15', 5000),
+      receita('2026-05-15', 6000),
+      receita('2026-06-15', 7000),
+      receita('2026-07-15', 8000),
+      receita('2026-08-15', 9000),
+      receita('2026-09-15', 10000),
+      receita('2026-10-15', 11000),
+      receita('2026-11-15', 12000),
+      receita('2026-12-15', 13000),
+    ]
+    const result = calcTributacao(txs, {}, 2027, 0, 0, {
+      cppMap: {},
+    })
+    expect(result.rbt12).toBe(78000)
+    expect(result.periodo).toBe('normal-deslocado-2027')
+    expect(result.janelaFatorR.inicio).toBe('2025-12')
+    expect(result.janelaFatorR.fim).toBe('2026-11')
+  })
+})
