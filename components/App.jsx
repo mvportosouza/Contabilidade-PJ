@@ -1078,7 +1078,9 @@ const handleSubmit=async()=>{
                 <div><p style={{margin:0,fontSize:13,fontWeight:"600",color:C.text}}>CPP do DAS efetivamente paga</p><p style={{margin:"2px 0 0",fontSize:11,color:C.muted}}>Registre apenas a parcela patronal da CPP, não o DAS total.</p></div>
                 <p style={{margin:0,fontSize:13,fontWeight:"bold",color:C.navyMid}}>{fmtMoney(currentCpp)}</p>
               </div>
-              <MoneyIn value={cppIn} onChange={setCppIn} onBlur={commitCpp} placeholder="Valor da CPP paga"/>
+              <MoneyIn value={cppIn} onChange={setCppIn} placeholder="Valor da CPP paga"/>
+              <Field label="Data efetiva do pagamento (AAAA-MM-DD)" value={cppPaymentDate} onChange={setCppPaymentDate} placeholder="2026-11-20"/>
+              <button type="button" onClick={commitCpp} style={{marginTop:8,padding:"8px 12px",borderRadius:8,border:0,background:C.navyMid,color:"#fff",fontWeight:600}}>Salvar CPP paga</button>
               <p style={{margin:"4px 0 0",fontSize:10,color:C.muted}}>Ao salvar, será solicitada a data efetiva do pagamento e confirmação do valor.</p>
             </div>
             <Div/>
