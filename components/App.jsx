@@ -32,16 +32,6 @@ import { PlanejamentoPF } from "./Dashboard/PlanejamentoPF";
 import { TxCard } from "./Transactions/TransactionCard";
 import { supabase } from "../lib/supabaseClient";
 
-function previousMonthKeyForPA(year, monthIndex) {
-  const previous = new Date(Number(year), Number(monthIndex), 1);
-  previous.setMonth(previous.getMonth() - 1);
-  return `${previous.getFullYear()}-${String(previous.getMonth() + 1).padStart(2, "0")}`;
-}
-
-function paymentCashMonth(payment) {
-  return normalizeMonthKey(payment?.paymentMonth || String(payment?.paymentDate || "").slice(0, 7)) || "";
-}
-
 function App() {
   const now=new Date();
   const [tab,setTab]=useState("dashboard");
@@ -206,34 +196,7 @@ function App() {
     setPlInputDirty(false);
   }, [plKey, PLef]);
 
-  const dasGuideKey = previousMonthKeyForPA(year,month);
-  const [guideYearText,guideMonthText] = dasGuideKey.split("-");
-  const guideYear = Number(guideYearText);
-  const guideMonth = Number(guideMonthText) - 1;
-  const guideRevenue = txs
-    .filter(item => item?.tipo === "receita" && String(item?.data || "").slice(0,7) === dasGuideKey)
-    .reduce((total,item) => total + Math.max(0,Number(item.valor)||0),0);
-  const guideTaxation = calcTributacao(
-    txs,effectivePlMap,guideYear,guideMonth,guideRevenue,taxOptions,
-  );
-  const currentPayment = effectiveDasPaidMap?.[dasGuideKey];
-  const currentCpp = currentPayment?.paid===true
-    ? Math.round((Math.max(0,Number(currentPayment.principalPaidAmount)||0)*Math.max(0,Math.min(1,Number(currentPayment.cppPartilha)||0))+Number.EPSILON)*100)/100
-    : 0;
-  const currentPaymentCashMonth = paymentCashMonth(currentPayment);
-  const [currentPaymentYear,currentPaymentMonthNumber] = currentPaymentCashMonth.split("-").map(Number);
-  const currentPaymentLabel = currentPaymentCashMonth
-    ? `${MONTHS[currentPaymentMonthNumber-1]} ${currentPaymentYear}`
-    : "";
-  const cppPaidInSelectedCashMonth = Math.round(
-    Object.values(effectiveDasPaidMap||{})
-      .filter(payment => payment?.paid===true && payment?.status==="paid" && paymentCashMonth(payment)===plKey)
-      .reduce((total,payment) => total + Math.round((
-        Math.max(0,Number(payment.principalPaidAmount)||0)*
-        Math.max(0,Math.min(1,Number(payment.cppPartilha)||0))
-        +Number.EPSILON
-      )*100)/100,0)*100
-  )/100;
+
 
   const INSS = calcINSS(PLef);
 
@@ -1129,38 +1092,8 @@ const handleSubmit=async()=>{
               <MoneyIn value={plIn} onChange={value=>{setPlIn(value);setPlInputDirty(true);}} onBlur={commitPL} placeholder={fmtIn(String(Math.round(PLauto*100)))}/>
               {hasManualPL&&<button type="button" onClick={resetPLToAutomatic} style={{marginTop:6,padding:"6px 9px",borderRadius:7,border:"1px solid "+C.border,background:"#fff",color:C.navyMid,fontSize:11,fontWeight:600}}>Usar valor automático ({fmtMoney(PLauto)})</button>}
               <div style={{background:C.navyLight,borderRadius:10,padding:"8px 12px",marginTop:8}}>
-                <p style={{margin:0,fontSize:11,color:C.navyMid,lineHeight:1.5}}>🔒 Sugestão automática para o próximo PA, com folha histórica e CPP efetivamente paga dentro da janela. Edite somente quando quiser registrar um override manual.</p>
-                <p style={{margin:"5px 0 0",fontSize:11,color:C.navyMid}}>CPP efetivamente paga em {MONTHS[month]} considerada na recomendação: <b>{fmtMoney(cppPaidInSelectedCashMonth)}</b></p>
+                <p style={{margin:0,fontSize:11,color:C.navyMid,lineHeight:1.4}}>🔒 Cálculo automático. Edite apenas se precisar ajustar manualmente.</p>
               </div>
-            </div>
-            <Div/>
-            <div style={{paddingBottom:14}}>
-              <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:10,marginBottom:8}}>
-                <div>
-                  <p style={{margin:0,fontSize:13,fontWeight:"600",color:C.text}}>DAS da competência anterior</p>
-                  <p style={{margin:"2px 0 0",fontSize:11,color:C.muted}}>{MONTHS[guideMonth]} {guideYear} · valor calculado automaticamente</p>
-                </div>
-                <p style={{margin:0,fontSize:14,fontWeight:"bold",color:C.navyMid,whiteSpace:"nowrap"}}>{fmtMoney(guideTaxation.das)}</p>
-              </div>
-              <div style={{background:"#F5F7FA",borderRadius:10,padding:"9px 12px",border:"1px solid #E3E8EF"}}>
-                {currentPayment?.paid===true ? (
-                  <>
-                    <p style={{margin:0,fontSize:11,color:C.navyMid,lineHeight:1.5}}>
-                      ✅ {currentPayment.source==="transaction" ? "Pagamento identificado automaticamente pelo lançamento de despesa DAS" : "Pagamento histórico já registrado"}: <b>{fmtMoney(currentPayment.principalPaidAmount)}</b>
-                    </p>
-                    <p style={{margin:"4px 0 0",fontSize:11,color:C.navyMid}}>
-                      Mês do pagamento: <b>{currentPaymentLabel}</b> · CPP reconhecida: <b>{fmtMoney(currentCpp)}</b>
-                    </p>
-                  </>
-                ) : (
-                  <p style={{margin:0,fontSize:11,color:C.muted,lineHeight:1.5}}>
-                    ⏳ Pagamento ainda não identificado. Ao registrar em Lançamentos → Despesa → <b>DAS</b>, o aplicativo vincula automaticamente o pagamento à competência do mês anterior, usando a data e o valor do lançamento.
-                  </p>
-                )}
-              </div>
-              <p style={{margin:"5px 0 0",fontSize:10,color:C.muted}}>
-                A CPP entra no cálculo do Fator R pelo mês efetivo do pagamento. Não é necessário preencher nada nesta aba.
-              </p>
             </div>
             <Div/>
             <div style={{paddingBottom:14}}>
