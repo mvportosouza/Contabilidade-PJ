@@ -1,6 +1,6 @@
 import { sSet } from "../lib/storage";
 import { calcINSS, calcIRRF, calcRecommendedPL, SALARIO_MINIMO_2026 } from "../lib/taxes";
-import { calculateCompetenceDarf, getDarfPaymentStatus } from "../lib/payables";
+import { calculateCompetenceDarf, getObligationPaymentStatus } from "../lib/payables";
 
 /* ─── Logo ─────────────────────────────────────── */
 const LOGO = "/assets/logo-horizontal.jpeg";
@@ -192,18 +192,33 @@ function getPreviousMonthPayables({txs, effectivePlMap, plManualMap = {}, accoun
     };
   };
 
-  const darfPaymentStatus = getDarfPaymentStatus(txs, {
+  const paymentReference = {
     competenceYear: py,
     competenceMonth: pm,
     cashYear: Number(year),
     cashMonth: Number(month),
+  };
+  const dasAmount = Math.max(0, Number(taxation?.das) || 0);
+  const dasPaymentStatus = getObligationPaymentStatus(txs, {
+    ...paymentReference,
+    payableType: "das",
+    expectedAmount: dasAmount,
+  });
+  const darfPaymentStatus = getObligationPaymentStatus(txs, {
+    ...paymentReference,
+    payableType: "darf",
     expectedAmount: darfAmount,
+  });
+  const accountingPaymentStatus = getObligationPaymentStatus(txs, {
+    ...paymentReference,
+    payableType: "accounting",
+    expectedAmount: ctb,
   });
 
   const items = [
-    due(20, "DAS", taxation?.das || 0),
+    due(20, "DAS", dasAmount, dasPaymentStatus),
     due(20, "DARF (INSS + IRRF PF)", darfAmount, darfPaymentStatus),
-    due(15, "Contabilidade", ctb),
+    due(15, "Contabilidade", ctb, accountingPaymentStatus),
   ];
 
   return {
