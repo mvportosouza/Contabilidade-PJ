@@ -1,5 +1,6 @@
 import { sSet } from "../lib/storage";
 import { calcRecommendedPL, SALARIO_MINIMO_2026 } from "../lib/taxes";
+import { getRecordedDarfPayment } from "../lib/payables";
 
 /* ─── Logo ─────────────────────────────────────── */
 const LOGO = "/assets/logo-horizontal.jpeg";
@@ -141,14 +142,14 @@ function getPreviousMonthPayables({txs, effectivePlMap, ctbMap, irrfMap, year, m
   const previous = new Date(Number(year), Number(month) - 1, 1);
   const py = previous.getFullYear();
   const pm = previous.getMonth();
-  const key = `${py}-${String(pm + 1).padStart(2, "0")}`;
+  const key = String(py) + "-" + String(pm + 1).padStart(2, "0");
   const revenue = (Array.isArray(txs) ? txs : [])
     .filter(t => t?.tipo === "receita" && t?.data)
     .filter(t => {
-      const d = new Date(`${String(t.data).slice(0,10)}T12:00:00`);
+      const d = new Date(String(t.data).slice(0, 10) + "T12:00:00");
       return !Number.isNaN(d.getTime()) && d.getFullYear() === py && d.getMonth() === pm;
     })
-    .reduce((s,t) => s + Math.max(0, Number(t.valor) || 0), 0);
+    .reduce((s, t) => s + Math.max(0, Number(t.valor) || 0), 0);
 
   const taxation = typeof calcTributacao === "function"
     ? calcTributacao(txs, effectivePlMap || {}, py, pm, revenue, { dasPaidMap, activityStartDate })
@@ -158,32 +159,43 @@ function getPreviousMonthPayables({txs, effectivePlMap, ctbMap, irrfMap, year, m
   const inss = pl * 0.11;
   const irrf = Object.prototype.hasOwnProperty.call(irrfMap || {}, key)
     ? Math.max(0, Number(irrfMap[key]) || 0)
-    : (typeof calcIRRF === "function" ? Math.max(0, Number(calcIRRF(pl, {inss}).valor)) : 0);
+    : (typeof calcIRRF === "function" ? Math.max(0, Number(calcIRRF(pl, { inss }).valor)) : 0);
+
+  // Prefer the actual DARF expense launched in the selected cash month and
+  // explicitly described as referring to the previous competence. When no
+  // matching transaction exists, retain the calculated INSS + IRRF fallback.
+  const recordedDarf = getRecordedDarfPayment(txs, {
+    competenceYear: py,
+    competenceMonthName: MONTHS[pm],
+    cashYear: Number(year),
+    cashMonth: Number(month),
+  });
+  const darfAmount = recordedDarf ?? (inss + irrf);
   const ctb = Math.max(0, Number(ctbMap?.[key]) || 0);
 
   const due = (day, label, amount) => {
     const d = new Date(Number(year), Number(month), day);
     const today = new Date();
     const selectedIsCurrentMonth = today.getFullYear() === Number(year) && today.getMonth() === Number(month);
-    let timing = `Vencimento dia ${day}`;
+    let timing = "Vencimento dia " + day;
     if (selectedIsCurrentMonth) {
       const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate());
       const diff = Math.round((d - todayStart) / 86400000);
       if (diff === 0) timing = "Vence hoje";
-      else if (diff > 0) timing = `Vence em ${diff} dia${diff === 1 ? "" : "s"}`;
-      else timing = `Vencido há ${Math.abs(diff)} dia${Math.abs(diff) === 1 ? "" : "s"}`;
+      else if (diff > 0) timing = "Vence em " + diff + " dia" + (diff === 1 ? "" : "s");
+      else timing = "Vencido há " + Math.abs(diff) + " dia" + (Math.abs(diff) === 1 ? "" : "s");
     }
     return { label, amount: Math.max(0, Number(amount) || 0), dueDate: d, timing };
   };
 
   const items = [
     due(20, "DAS", taxation?.das || 0),
-    due(20, "DARF (INSS + IRRF PF)", inss + irrf),
+    due(20, "DARF (INSS + IRRF PF)", darfAmount),
     due(15, "Contabilidade", ctb),
   ];
 
   return {
-    competenceLabel: `${MONTHS[pm]} ${py}`,
+    competenceLabel: MONTHS[pm] + " " + py,
     items,
     total: items.reduce((s, item) => s + item.amount, 0),
   };
