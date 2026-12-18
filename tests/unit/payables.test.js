@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { calcINSS, calcIRRF, calcRecommendedPL } from "../../lib/taxes";
-import { calculateCompetenceDarf, getDarfPaymentStatus } from "../../lib/payables";
+import { calculateCompetenceDarf, getDarfPaymentStatus, getObligationPaymentStatus } from "../../lib/payables";
 
 describe("DARF por competência no Contas a Pagar", () => {
   it("reproduz novembro/2026 da conta: pró-labore automático de R$ 5.395,17 e DARF de R$ 741,15", () => {
@@ -251,5 +251,112 @@ describe("Status de pagamento do DARF no card Contas a Pagar", () => {
       expense({ categoria: "Contabilidade", nome: "Contabilidade" }),
     ], reference);
     expect(status.status).toBe("unpaid");
+  });
+});
+
+
+describe("Status de pagamento das três obrigações em Contas a Pagar", () => {
+  const reference = {
+    competenceYear: 2026,
+    competenceMonth: 8,
+    cashYear: 2026,
+    cashMonth: 9,
+  };
+  const makeExpense = (category, amount, overrides = {}) => ({
+    tipo: "despesa",
+    data: "2026-10-20",
+    categoria: category,
+    nome: category,
+    valor: amount,
+    descricao: "Referente à Setembro",
+    ...overrides,
+  });
+
+  it("marca DAS como pago pelo lançamento de despesa DAS sem alterar o valor calculado", () => {
+    const status = getObligationPaymentStatus(
+      [makeExpense("DAS", 1500.02)],
+      { ...reference, payableType: "das", expectedAmount: 1500.02 },
+    );
+    expect(status).toMatchObject({
+      status: "paid",
+      paid: true,
+      paidAmount: 1500.02,
+      expectedAmount: 1500.02,
+      latestDate: "2026-10-20",
+    });
+  });
+
+  it("marca DARF como pago pela despesa de INSS correspondente", () => {
+    const status = getObligationPaymentStatus(
+      [makeExpense("INSS", 741.15)],
+      { ...reference, payableType: "darf", expectedAmount: 741.15 },
+    );
+    expect(status.status).toBe("paid");
+    expect(status.paidAmount).toBe(741.15);
+  });
+
+  it("marca DARF como pago ao somar INSS e IRRF separados", () => {
+    const status = getObligationPaymentStatus([
+      makeExpense("INSS", 593.47),
+      makeExpense("IRRF", 147.68),
+    ], { ...reference, payableType: "darf", expectedAmount: 741.15 });
+    expect(status.status).toBe("paid");
+    expect(status.paidAmount).toBe(741.15);
+  });
+
+  it("marca Contabilidade como paga pelo lançamento da categoria correspondente", () => {
+    const status = getObligationPaymentStatus(
+      [makeExpense("Contabilidade", 195)],
+      { ...reference, payableType: "accounting", expectedAmount: 195 },
+    );
+    expect(status).toMatchObject({
+      status: "paid",
+      paid: true,
+      paidAmount: 195,
+      expectedAmount: 195,
+      latestDate: "2026-10-20",
+    });
+  });
+
+  it("mantém cada obrigação independente das outras categorias", () => {
+    const transactions = [
+      makeExpense("DAS", 1500.02),
+      makeExpense("INSS", 741.15),
+      makeExpense("Contabilidade", 195),
+    ];
+    expect(getObligationPaymentStatus(transactions, {
+      ...reference, payableType: "das", expectedAmount: 1500.02,
+    }).status).toBe("paid");
+    expect(getObligationPaymentStatus(transactions, {
+      ...reference, payableType: "darf", expectedAmount: 741.15,
+    }).status).toBe("paid");
+    expect(getObligationPaymentStatus(transactions, {
+      ...reference, payableType: "accounting", expectedAmount: 195,
+    }).status).toBe("paid");
+  });
+
+  it("não marca como pago se a competência descrita ou o mês do pagamento estiver errado", () => {
+    const wrongCompetence = makeExpense("DAS", 1500.02, {
+      descricao: "Referente à Agosto",
+    });
+    const wrongCashMonth = makeExpense("Contabilidade", 195, {
+      data: "2026-09-15",
+    });
+    expect(getObligationPaymentStatus([wrongCompetence], {
+      ...reference, payableType: "das", expectedAmount: 1500.02,
+    }).status).toBe("unpaid");
+    expect(getObligationPaymentStatus([wrongCashMonth], {
+      ...reference, payableType: "accounting", expectedAmount: 195,
+    }).status).toBe("unpaid");
+  });
+
+  it("retorna a obrigação para pendente quando o lançamento é excluído", () => {
+    const expense = makeExpense("Contabilidade", 195);
+    expect(getObligationPaymentStatus([expense], {
+      ...reference, payableType: "accounting", expectedAmount: 195,
+    }).status).toBe("paid");
+    expect(getObligationPaymentStatus([], {
+      ...reference, payableType: "accounting", expectedAmount: 195,
+    }).status).toBe("unpaid");
   });
 });
