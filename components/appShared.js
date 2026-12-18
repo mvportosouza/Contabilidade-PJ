@@ -1,6 +1,6 @@
 import { sSet } from "../lib/storage";
 import { calcINSS, calcIRRF, calcRecommendedPL, SALARIO_MINIMO_2026 } from "../lib/taxes";
-import { calculateCompetenceDarf } from "../lib/payables";
+import { calculateCompetenceDarf, getDarfPaymentStatus } from "../lib/payables";
 
 /* ─── Logo ─────────────────────────────────────── */
 const LOGO = "/assets/logo-horizontal.jpeg";
@@ -171,7 +171,7 @@ function getPreviousMonthPayables({txs, effectivePlMap, plManualMap = {}, accoun
   const darfAmount = payrollTaxes.total;
   const ctb = Math.max(0, Number(ctbMap?.[key]) || 0);
 
-  const due = (day, label, amount) => {
+  const due = (day, label, amount, paymentStatus = null) => {
     const d = new Date(Number(year), Number(month), day);
     const today = new Date();
     const selectedIsCurrentMonth = today.getFullYear() === Number(year) && today.getMonth() === Number(month);
@@ -183,12 +183,26 @@ function getPreviousMonthPayables({txs, effectivePlMap, plManualMap = {}, accoun
       else if (diff > 0) timing = "Vence em " + diff + " dia" + (diff === 1 ? "" : "s");
       else timing = "Vencido há " + Math.abs(diff) + " dia" + (Math.abs(diff) === 1 ? "" : "s");
     }
-    return { label, amount: Math.max(0, Number(amount) || 0), dueDate: d, timing };
+    return {
+      label,
+      amount: Math.max(0, Number(amount) || 0),
+      dueDate: d,
+      timing,
+      paymentStatus,
+    };
   };
+
+  const darfPaymentStatus = getDarfPaymentStatus(txs, {
+    competenceYear: py,
+    competenceMonth: pm,
+    cashYear: Number(year),
+    cashMonth: Number(month),
+    expectedAmount: darfAmount,
+  });
 
   const items = [
     due(20, "DAS", taxation?.das || 0),
-    due(20, "DARF (INSS + IRRF PF)", darfAmount),
+    due(20, "DARF (INSS + IRRF PF)", darfAmount, darfPaymentStatus),
     due(15, "Contabilidade", ctb),
   ];
 
