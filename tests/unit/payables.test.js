@@ -1,8 +1,65 @@
 import { describe, expect, it, vi } from "vitest";
-import { calcINSS, calcIRRF } from "../../lib/taxes";
+import { calcINSS, calcIRRF, calcRecommendedPL } from "../../lib/taxes";
 import { calculateCompetenceDarf } from "../../lib/payables";
 
 describe("DARF por competência no Contas a Pagar", () => {
+  it("reproduz novembro/2026 da conta: pró-labore automático de R$ 5.395,17 e DARF de R$ 741,15", () => {
+    const transactions = [
+      { tipo: "receita", data: "2026-04-15", valor: 3500 },
+      { tipo: "receita", data: "2026-05-15", valor: 17408 },
+      { tipo: "receita", data: "2026-06-15", valor: 21100.90 },
+      { tipo: "receita", data: "2026-07-15", valor: 22380 },
+      { tipo: "receita", data: "2026-08-15", valor: 22658 },
+      { tipo: "receita", data: "2026-09-15", valor: 22323 },
+      { tipo: "receita", data: "2026-10-15", valor: 29074 },
+      { tipo: "receita", data: "2026-11-15", valor: 22387.35 },
+    ];
+    const effectivePlMap = {
+      "2026-04": 1621,
+      "2026-05": 4233.24,
+      "2026-06": 5883.61,
+      "2026-07": 6266.40,
+      "2026-08": 6368.88,
+      "2026-09": 6250.44,
+      "2026-10": 8140.72,
+      // Cached value is intentionally stale; the Taxation screen recalculates it.
+      "2026-11": 5708.07,
+    };
+    const taxOptions = {
+      activityStartDate: "2026-04-01",
+      dasPaidMap: {
+        "2026-10": {
+          principalPaidAmount: 2012.19,
+          paid: true,
+          status: "paid",
+          paymentMonth: "2026-11",
+          cppPartilha: 0.434,
+        },
+      },
+    };
+    const result = calculateCompetenceDarf({
+      transactions,
+      year: 2026,
+      month: 10,
+      effectivePlMap,
+      plManualMap: {},
+      accountingPlMap: {},
+      irrfMap: {},
+      calcRecommendedPL,
+      calcINSS,
+      calcIRRF,
+      taxOptions,
+    });
+
+    expect(result).toMatchObject({
+      competenceKey: "2026-11",
+      proLabore: 5395.17,
+      inss: 593.47,
+      irrf: 147.68,
+      total: 741.15,
+    });
+  });
+
   it("repete o cálculo automático exibido na Tributação e ignora cache antigo de pró-labore", () => {
     const calcRecommendedPL = vi.fn(() => 5395.17);
     const result = calculateCompetenceDarf({
