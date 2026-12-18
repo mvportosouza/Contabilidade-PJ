@@ -738,7 +738,8 @@ const handleSubmit=async()=>{
             totalObrig={totalObrig} C={C} fmtBRL={fmtMoney} openTaxation={openTaxation}
             setNotaModal={setNotaModal} dividendSummary={dividendSummary}
             contasPagar={getPreviousMonthPayables({
-              txs, effectivePlMap, ctbMap, irrfMap, year, month, calcTributacao, calcIRRF,
+              txs, effectivePlMap, plManualMap:plManual, accountingPlMap:ACCOUNTING_PL_BY_MONTH,
+              ctbMap, irrfMap, year, month, calcTributacao, calcIRRF,
               dasPaidMap:effectiveDasPaidMap, activityStartDate:COMPANY_ACTIVITY_START_DATE
             })}
           />
