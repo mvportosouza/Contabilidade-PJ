@@ -94,7 +94,15 @@ export function DashTab({monthTxs,receitas,despesas,resultado,saldo,month,year,M
           <div key={item.label} style={{display:"flex",justifyContent:"space-between",alignItems:"center",background:"#FAFAF8",border:`1px solid ${C.border}`,borderRadius:12,padding:"11px 13px"}}>
             <div style={{minWidth:0}}>
               <p style={{margin:0,fontSize:13,fontWeight:"700",color:C.text}}>{item.label}</p>
-              <p style={{margin:"3px 0 0",fontSize:10,color:C.muted}}>{item.timing}</p>
+              {item.paymentStatus?.status==="paid" ? (
+                <span style={{display:"inline-block",marginTop:4,fontSize:10,fontWeight:"700",color:"#218653",background:"#EAF7EF",border:"1px solid #B9E2C9",borderRadius:20,padding:"2px 8px"}}>
+                  ✓ Pago{item.paymentStatus.latestDate ? " em " + new Date(item.paymentStatus.latestDate+"T12:00:00").toLocaleDateString("pt-BR") : ""}
+                </span>
+              ) : item.paymentStatus?.status==="partial" ? (
+                <p style={{margin:"3px 0 0",fontSize:10,color:"#A66B18"}}>Pagamento parcial: {fmtBRL(item.paymentStatus.paidAmount)}</p>
+              ) : (
+                <p style={{margin:"3px 0 0",fontSize:10,color:C.muted}}>{item.timing}</p>
+              )}
             </div>
             <p style={{margin:0,fontSize:13,fontWeight:"bold",color:item.amount>0?C.navyMid:"#BBB"}}>{fmtBRL(item.amount)}</p>
           </div>
