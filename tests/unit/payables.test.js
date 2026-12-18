@@ -258,9 +258,9 @@ describe("Status de pagamento do DARF no card Contas a Pagar", () => {
 describe("Status de pagamento das três obrigações em Contas a Pagar", () => {
   const reference = {
     competenceYear: 2026,
-    competenceMonth: 9,
+    competenceMonth: 8,
     cashYear: 2026,
-    cashMonth: 10,
+    cashMonth: 9,
   };
   const makeExpense = (category, amount, overrides = {}) => ({
     tipo: "despesa",
