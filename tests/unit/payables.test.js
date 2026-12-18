@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { calcINSS, calcIRRF, calcRecommendedPL } from "../../lib/taxes";
-import { calculateCompetenceDarf } from "../../lib/payables";
+import { calculateCompetenceDarf, getDarfPaymentStatus } from "../../lib/payables";
 
 describe("DARF por competência no Contas a Pagar", () => {
   it("reproduz novembro/2026 da conta: pró-labore automático de R$ 5.395,17 e DARF de R$ 741,15", () => {
@@ -172,7 +172,6 @@ describe("DARF por competência no Contas a Pagar", () => {
 });
 
 
-import { getDarfPaymentStatus } from "../../lib/payables";
 
 describe("Status de pagamento do DARF no card Contas a Pagar", () => {
   const reference = {
