@@ -170,3 +170,87 @@ describe("DARF por competência no Contas a Pagar", () => {
     expect(withoutExpense.total).toBe(741.15);
   });
 });
+
+
+import { getDarfPaymentStatus } from "../../lib/payables";
+
+describe("Status de pagamento do DARF no card Contas a Pagar", () => {
+  const reference = {
+    competenceYear: 2026,
+    competenceMonth: 10,
+    cashYear: 2026,
+    cashMonth: 11,
+    expectedAmount: 741.15,
+  };
+
+  const expense = (overrides = {}) => ({
+    tipo: "despesa",
+    data: "2026-12-18",
+    categoria: "INSS",
+    nome: "INSS",
+    valor: 741.15,
+    descricao: "Referente à Novembro",
+    ...overrides,
+  });
+
+  it("marca como pago quando a despesa de INSS correspondente cobre o DARF", () => {
+    const status = getDarfPaymentStatus([expense()], reference);
+    expect(status).toMatchObject({
+      status: "paid",
+      paid: true,
+      paidAmount: 741.15,
+      expectedAmount: 741.15,
+      latestDate: "2026-12-18",
+    });
+  });
+
+  it("marca como pago quando INSS e IRRF são registrados separadamente", () => {
+    const status = getDarfPaymentStatus([
+      expense({ categoria: "INSS", valor: 593.47 }),
+      expense({ categoria: "IRRF", nome: "IRRF", valor: 147.68 }),
+    ], reference);
+    expect(status.status).toBe("paid");
+    expect(status.paidAmount).toBe(741.15);
+  });
+
+  it("indica pagamento parcial sem alterar o valor calculado", () => {
+    const status = getDarfPaymentStatus([
+      expense({ valor: 593.47 }),
+    ], reference);
+    expect(status.status).toBe("partial");
+    expect(status.paid).toBe(false);
+    expect(status.paidAmount).toBe(593.47);
+  });
+
+  it("prioriza uma despesa combinada para não contar lançamentos duplicados", () => {
+    const status = getDarfPaymentStatus([
+      expense({ categoria: "INSS", valor: 593.47 }),
+      expense({ categoria: "IRRF", nome: "IRRF", valor: 147.68 }),
+      expense({ categoria: "DARF", nome: "DARF (INSS + IRRF PF)", valor: 741.15 }),
+    ], reference);
+    expect(status.status).toBe("paid");
+    expect(status.paidAmount).toBe(741.15);
+  });
+
+  it("não marca como pago quando a despesa refere-se a outra competência ou outro mês", () => {
+    const status = getDarfPaymentStatus([
+      expense({ descricao: "Referente à Outubro" }),
+      expense({ data: "2026-11-19" }),
+    ], reference);
+    expect(status.status).toBe("unpaid");
+    expect(status.paid).toBe(false);
+  });
+
+  it("volta a pendente quando o lançamento é excluído", () => {
+    expect(getDarfPaymentStatus([expense()], reference).paid).toBe(true);
+    expect(getDarfPaymentStatus([], reference).status).toBe("unpaid");
+  });
+
+  it("não considera despesas que não sejam INSS, IRRF ou DARF", () => {
+    const status = getDarfPaymentStatus([
+      expense({ categoria: "DAS", nome: "DAS" }),
+      expense({ categoria: "Contabilidade", nome: "Contabilidade" }),
+    ], reference);
+    expect(status.status).toBe("unpaid");
+  });
+});
