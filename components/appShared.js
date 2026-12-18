@@ -137,18 +137,70 @@ const sortFavorites = list => [...(Array.isArray(list) ? list : [])].sort((a,b)=
 });
 
 /* ══════════════════════════════════════════════════ */
+function normalizeReferenceText(value) {
+  return String(value || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
+function isPaymentForCompetence(transaction, year, monthIndex, cashYear, cashMonth) {
+  if (transaction?.tipo !== "despesa" || !transaction?.data) return false;
+
+  const date = new Date(String(transaction.data).slice(0, 10) + "T12:00:00");
+  if (
+    Number.isNaN(date.getTime()) ||
+    date.getFullYear() !== Number(cashYear) ||
+    date.getMonth() !== Number(cashMonth)
+  ) return false;
+
+  const description = normalizeReferenceText(transaction.descricao);
+  if (!/(referente|ref\.?)/.test(description)) return false;
+
+  const monthName = normalizeReferenceText(MONTHS[monthIndex]);
+  const monthPattern = new RegExp("(?:^|[^a-z])" + monthName + "(?:$|[^a-z])");
+  if (!monthPattern.test(description)) return false;
+
+  const yearMatch = description.match(/\b(20\d{2})\b/);
+  return !yearMatch || Number(yearMatch[1]) === Number(year);
+}
+
+function getRecordedDarfPayment(transactions, competenceYear, competenceMonth, cashYear, cashMonth) {
+  const matches = (Array.isArray(transactions) ? transactions : [])
+    .filter(tx => isPaymentForCompetence(
+      tx, competenceYear, competenceMonth, cashYear, cashMonth,
+    ))
+    .map(tx => {
+      const rawCategory = normalizeReferenceText(tx.categoria || tx.nome);
+      return {
+        category: rawCategory.replace(/[^a-z]/g, ""),
+        amount: Math.max(0, Number(tx.valor) || 0),
+      };
+    })
+    .filter(tx => tx.amount > 0);
+
+  const combinedDarf = matches.filter(tx => tx.category.includes("darf"));
+  const selected = combinedDarf.length
+    ? combinedDarf
+    : matches.filter(tx => ["inss", "irrf", "impostoderenda"].includes(tx.category));
+
+  if (!selected.length) return null;
+  return Math.round((selected.reduce((sum, tx) => sum + tx.amount, 0) + Number.EPSILON) * 100) / 100;
+}
+
 function getPreviousMonthPayables({txs, effectivePlMap, ctbMap, irrfMap, year, month, calcTributacao, calcIRRF, dasPaidMap = {}, activityStartDate}) {
   const previous = new Date(Number(year), Number(month) - 1, 1);
   const py = previous.getFullYear();
   const pm = previous.getMonth();
-  const key = `${py}-${String(pm + 1).padStart(2, "0")}`;
+  const key = String(py) + "-" + String(pm + 1).padStart(2, "0");
   const revenue = (Array.isArray(txs) ? txs : [])
     .filter(t => t?.tipo === "receita" && t?.data)
     .filter(t => {
-      const d = new Date(`${String(t.data).slice(0,10)}T12:00:00`);
+      const d = new Date(String(t.data).slice(0, 10) + "T12:00:00");
       return !Number.isNaN(d.getTime()) && d.getFullYear() === py && d.getMonth() === pm;
     })
-    .reduce((s,t) => s + Math.max(0, Number(t.valor) || 0), 0);
+    .reduce((s, t) => s + Math.max(0, Number(t.valor) || 0), 0);
 
   const taxation = typeof calcTributacao === "function"
     ? calcTributacao(txs, effectivePlMap || {}, py, pm, revenue, { dasPaidMap, activityStartDate })
@@ -158,32 +210,38 @@ function getPreviousMonthPayables({txs, effectivePlMap, ctbMap, irrfMap, year, m
   const inss = pl * 0.11;
   const irrf = Object.prototype.hasOwnProperty.call(irrfMap || {}, key)
     ? Math.max(0, Number(irrfMap[key]) || 0)
-    : (typeof calcIRRF === "function" ? Math.max(0, Number(calcIRRF(pl, {inss}).valor)) : 0);
+    : (typeof calcIRRF === "function" ? Math.max(0, Number(calcIRRF(pl, { inss }).valor)) : 0);
+
+  // Prefer the actual DARF expense launched in the selected cash month and
+  // explicitly described as referring to the previous competence. When no
+  // matching transaction exists, retain the calculated INSS + IRRF fallback.
+  const recordedDarf = getRecordedDarfPayment(txs, py, pm, Number(year), Number(month));
+  const darfAmount = recordedDarf ?? (inss + irrf);
   const ctb = Math.max(0, Number(ctbMap?.[key]) || 0);
 
   const due = (day, label, amount) => {
     const d = new Date(Number(year), Number(month), day);
     const today = new Date();
     const selectedIsCurrentMonth = today.getFullYear() === Number(year) && today.getMonth() === Number(month);
-    let timing = `Vencimento dia ${day}`;
+    let timing = "Vencimento dia " + day;
     if (selectedIsCurrentMonth) {
       const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate());
       const diff = Math.round((d - todayStart) / 86400000);
       if (diff === 0) timing = "Vence hoje";
-      else if (diff > 0) timing = `Vence em ${diff} dia${diff === 1 ? "" : "s"}`;
-      else timing = `Vencido há ${Math.abs(diff)} dia${Math.abs(diff) === 1 ? "" : "s"}`;
+      else if (diff > 0) timing = "Vence em " + diff + " dia" + (diff === 1 ? "" : "s");
+      else timing = "Vencido há " + Math.abs(diff) + " dia" + (Math.abs(diff) === 1 ? "" : "s");
     }
     return { label, amount: Math.max(0, Number(amount) || 0), dueDate: d, timing };
   };
 
   const items = [
     due(20, "DAS", taxation?.das || 0),
-    due(20, "DARF (INSS + IRRF PF)", inss + irrf),
+    due(20, "DARF (INSS + IRRF PF)", darfAmount),
     due(15, "Contabilidade", ctb),
   ];
 
   return {
-    competenceLabel: `${MONTHS[pm]} ${py}`,
+    competenceLabel: MONTHS[pm] + " " + py,
     items,
     total: items.reduce((s, item) => s + item.amount, 0),
   };
