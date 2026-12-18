@@ -1,6 +1,6 @@
 import { sSet } from "../lib/storage";
-import { calcRecommendedPL, SALARIO_MINIMO_2026 } from "../lib/taxes";
-import { getRecordedDarfPayment } from "../lib/payables";
+import { calcINSS, calcIRRF, calcRecommendedPL, SALARIO_MINIMO_2026 } from "../lib/taxes";
+import { calculateCompetenceDarf } from "../lib/payables";
 
 /* ─── Logo ─────────────────────────────────────── */
 const LOGO = "/assets/logo-horizontal.jpeg";
@@ -138,7 +138,7 @@ const sortFavorites = list => [...(Array.isArray(list) ? list : [])].sort((a,b)=
 });
 
 /* ══════════════════════════════════════════════════ */
-function getPreviousMonthPayables({txs, effectivePlMap, ctbMap, irrfMap, year, month, calcTributacao, calcIRRF, dasPaidMap = {}, activityStartDate}) {
+function getPreviousMonthPayables({txs, effectivePlMap, plManualMap = {}, accountingPlMap = {}, ctbMap, irrfMap, year, month, calcTributacao, calcIRRF, dasPaidMap = {}, activityStartDate}) {
   const previous = new Date(Number(year), Number(month) - 1, 1);
   const py = previous.getFullYear();
   const pm = previous.getMonth();
@@ -155,22 +155,20 @@ function getPreviousMonthPayables({txs, effectivePlMap, ctbMap, irrfMap, year, m
     ? calcTributacao(txs, effectivePlMap || {}, py, pm, revenue, { dasPaidMap, activityStartDate })
     : { das: 0 };
 
-  const pl = Math.max(0, Number(effectivePlMap?.[key]) || 0);
-  const inss = pl * 0.11;
-  const irrf = Object.prototype.hasOwnProperty.call(irrfMap || {}, key)
-    ? Math.max(0, Number(irrfMap[key]) || 0)
-    : (typeof calcIRRF === "function" ? Math.max(0, Number(calcIRRF(pl, { inss }).valor)) : 0);
-
-  // Prefer the actual DARF expense launched in the selected cash month and
-  // explicitly described as referring to the previous competence. When no
-  // matching transaction exists, retain the calculated INSS + IRRF fallback.
-  const recordedDarf = getRecordedDarfPayment(txs, {
-    competenceYear: py,
-    competenceMonthName: MONTHS[pm],
-    cashYear: Number(year),
-    cashMonth: Number(month),
+  const payrollTaxes = calculateCompetenceDarf({
+    transactions: txs,
+    year: py,
+    month: pm,
+    effectivePlMap: effectivePlMap || {},
+    plManualMap,
+    accountingPlMap,
+    irrfMap,
+    calcRecommendedPL,
+    calcINSS,
+    calcIRRF,
+    taxOptions: { dasPaidMap, activityStartDate },
   });
-  const darfAmount = recordedDarf ?? (inss + irrf);
+  const darfAmount = payrollTaxes.total;
   const ctb = Math.max(0, Number(ctbMap?.[key]) || 0);
 
   const due = (day, label, amount) => {
