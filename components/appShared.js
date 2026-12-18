@@ -1,5 +1,6 @@
 import { sSet } from "../lib/storage";
 import { calcRecommendedPL, SALARIO_MINIMO_2026 } from "../lib/taxes";
+import { getRecordedDarfPayment } from "../lib/payables";
 
 /* ─── Logo ─────────────────────────────────────── */
 const LOGO = "/assets/logo-horizontal.jpeg";
@@ -137,58 +138,6 @@ const sortFavorites = list => [...(Array.isArray(list) ? list : [])].sort((a,b)=
 });
 
 /* ══════════════════════════════════════════════════ */
-function normalizeReferenceText(value) {
-  return String(value || "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .trim();
-}
-
-function isPaymentForCompetence(transaction, year, monthIndex, cashYear, cashMonth) {
-  if (transaction?.tipo !== "despesa" || !transaction?.data) return false;
-
-  const date = new Date(String(transaction.data).slice(0, 10) + "T12:00:00");
-  if (
-    Number.isNaN(date.getTime()) ||
-    date.getFullYear() !== Number(cashYear) ||
-    date.getMonth() !== Number(cashMonth)
-  ) return false;
-
-  const description = normalizeReferenceText(transaction.descricao);
-  if (!/(referente|ref\.?)/.test(description)) return false;
-
-  const monthName = normalizeReferenceText(MONTHS[monthIndex]);
-  const monthPattern = new RegExp("(?:^|[^a-z])" + monthName + "(?:$|[^a-z])");
-  if (!monthPattern.test(description)) return false;
-
-  const yearMatch = description.match(/\b(20\d{2})\b/);
-  return !yearMatch || Number(yearMatch[1]) === Number(year);
-}
-
-function getRecordedDarfPayment(transactions, competenceYear, competenceMonth, cashYear, cashMonth) {
-  const matches = (Array.isArray(transactions) ? transactions : [])
-    .filter(tx => isPaymentForCompetence(
-      tx, competenceYear, competenceMonth, cashYear, cashMonth,
-    ))
-    .map(tx => {
-      const rawCategory = normalizeReferenceText(tx.categoria || tx.nome);
-      return {
-        category: rawCategory.replace(/[^a-z]/g, ""),
-        amount: Math.max(0, Number(tx.valor) || 0),
-      };
-    })
-    .filter(tx => tx.amount > 0);
-
-  const combinedDarf = matches.filter(tx => tx.category.includes("darf"));
-  const selected = combinedDarf.length
-    ? combinedDarf
-    : matches.filter(tx => ["inss", "irrf", "impostoderenda"].includes(tx.category));
-
-  if (!selected.length) return null;
-  return Math.round((selected.reduce((sum, tx) => sum + tx.amount, 0) + Number.EPSILON) * 100) / 100;
-}
-
 function getPreviousMonthPayables({txs, effectivePlMap, ctbMap, irrfMap, year, month, calcTributacao, calcIRRF, dasPaidMap = {}, activityStartDate}) {
   const previous = new Date(Number(year), Number(month) - 1, 1);
   const py = previous.getFullYear();
@@ -215,7 +164,12 @@ function getPreviousMonthPayables({txs, effectivePlMap, ctbMap, irrfMap, year, m
   // Prefer the actual DARF expense launched in the selected cash month and
   // explicitly described as referring to the previous competence. When no
   // matching transaction exists, retain the calculated INSS + IRRF fallback.
-  const recordedDarf = getRecordedDarfPayment(txs, py, pm, Number(year), Number(month));
+  const recordedDarf = getRecordedDarfPayment(txs, {
+    competenceYear: py,
+    competenceMonthName: MONTHS[pm],
+    cashYear: Number(year),
+    cashMonth: Number(month),
+  });
   const darfAmount = recordedDarf ?? (inss + irrf);
   const ctb = Math.max(0, Number(ctbMap?.[key]) || 0);
 
