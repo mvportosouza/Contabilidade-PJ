@@ -1,5 +1,5 @@
 import { sSet } from "../lib/storage";
-import { calcINSS, calcIRRF, calcRecommendedPL, SALARIO_MINIMO_2026 } from "../lib/taxes";
+import { calcINSS, calcIRRF, calcRecommendedPL, getSalarioMinimo } from "../lib/taxes";
 import { calculateCompetenceDarf, getObligationPaymentStatus } from "../lib/payables";
 
 /* ─── Logo ─────────────────────────────────────── */
@@ -10,7 +10,7 @@ const MONTHS = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","A
 const TIPOS_DESP = ["DAS","Pró-Labore","INSS","Taxa","Imposto","Conta","Contabilidade","Escritório Virtual","Material","Outros"];
 const TIPOS_REC  = ["Recebimento de Clientes","Estorno"];
 const ESPS       = ["Endodontia","Ortodontia"];
-const SAL_MIN    = SALARIO_MINIMO_2026;
+const SAL_MIN    = getSalarioMinimo;
 
 /* ─── Theme ──────────────────────────────────────── */
 const C = {

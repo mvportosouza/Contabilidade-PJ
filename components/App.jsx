@@ -222,6 +222,8 @@ function App() {
 
   const allYears = [...new Set([
     year,
+    now.getFullYear(),
+    now.getFullYear() + 1,
     ...txs
       .map(t => new Date(t.data + "T12:00:00").getFullYear())
       .filter(Number.isFinite),
@@ -302,7 +304,7 @@ function App() {
       return;
     }
     const v=parseBRL(raw);
-    if(v<SAL_MIN) notify("Abaixo do salário mínimo","warn");
+    if(v<SAL_MIN(year)) notify("Abaixo do salário mínimo","warn");
     // Salva como override manual
     const newManual={...plManual,[plKey]:v};
     setPlManual(newManual); await sSet("pj_plm",newManual);
