@@ -336,3 +336,71 @@ Production verification confirmed:
 - No production Auth users, profiles, app_state rows, or financial records were created, deleted, or edited for this deployment. The production test used only a temporary synthetic rate-limit key.
 
 Supabase security/performance/health checks completed. The only warning remains `auth_leaked_password_protection`, the previously accepted Free-plan limitation. No Auth settings or password requirements were changed.
+
+
+---
+
+## 15. Lote 13 — read-only analytics layer (QA only, 2026-12-20)
+
+### Environment and scope
+
+- Supabase project: `contabilidade-pj-qa`
+- Project ref: `iuthzochhxqhqawvymvu`
+- Database: PostgreSQL 17
+- Production project `qthvrxnldlttvyspnesc` was not modified.
+- No production records were copied into QA.
+- No application layout, client code, authentication flow, or financial records were changed.
+
+### QA migration records
+
+The QA remote migration ledger now contains five entries. The first three are the earlier QA bootstrap and Lote 03 entries. The two new forward migrations are:
+
+| QA version | Migration name | Repository SQL |
+|---|---|---|
+| `20261220124511` | `create_read_only_analytics_layer` | `supabase/migrations/20261220124511_create_read_only_analytics_layer.sql` |
+| `20261220124635` | `fix_das_payment_analytics_keys` | `supabase/migrations/20261220124635_fix_das_payment_analytics_keys.sql` |
+
+These entries are QA-only. They must not be marked as applied in production or copied into the production ledger without a separate review and production rollout.
+
+### Analytics schema and views
+
+The migration creates a separate `analytics` schema. It is not added to the Supabase Data API exposed-schema configuration. The views are ordinary, non-updatable views and use `security_invoker = true`, so the underlying `public.app_state` row-level security policy is applied to authenticated callers.
+
+| View | Purpose |
+|---|---|
+| `analytics.transactions` | Financial transaction projection with date, amount, type, category, received status and invoice/accounting flags |
+| `analytics.monthly_financial_summary` | Monthly totals, received vs outstanding revenue, expenses, distributions and app-aligned result calculations |
+| `analytics.monthly_inputs` | Monthly payroll map, manual payroll override, accounting cost, IRRF override and opening-balance inputs |
+| `analytics.das_payments` | DAS payment status, payment month, paid principal, CPP share and available tax calculation metadata; supports multiple payments per competence |
+| `analytics.pf_other_income_annual` | Annual numeric PF other-income inputs and tax flags |
+
+The projection intentionally excludes patient/client names, personal contact details, CPF/CNPJ, invoice numbers, addresses and free-text descriptions. The source `public.app_state` remains unchanged.
+
+### Permission and RLS verification
+
+Live QA checks after the migrations confirmed:
+
+- RLS remains enabled on `public.app_state` and `public.profiles`.
+- `authenticated` has SELECT on the analytics views and no INSERT, UPDATE or DELETE privileges.
+- `anon` has no USAGE on schema `analytics` and no SELECT on its views.
+- Every analytics view has `security_invoker=true`.
+- An authenticated-role simulation with the QA user's JWT subject could query the views and saw only the row set permitted by the underlying `app_state` policy.
+- A Supabase issue scan found no new analytics-layer security or performance finding. The pre-existing Auth warning `auth_leaked_password_protection` remains.
+
+### QA data availability at verification
+
+The QA application state had no transaction rows. The view row counts were:
+
+| View | Rows |
+|---|---:|
+| `analytics.transactions` | 0 |
+| `analytics.monthly_financial_summary` | 0 |
+| `analytics.monthly_inputs` | 9 |
+| `analytics.das_payments` | 0 |
+| `analytics.pf_other_income_annual` | 0 |
+
+This is a structural and permission validation, not a financial reconciliation. Production data was not copied to QA, so transaction calculations still need test data or a separately approved safe dataset before they can be compared end-to-end.
+
+### Remaining Data connection boundary
+
+The Supabase connector can query the QA views directly from this ChatGPT session. This does not create a separate persistent native source connection inside the Data analytics plugin, nor a scheduled refresh or dashboard. Any further Data-side publishing/refresh integration requires a supported source connection or an explicitly approved server-side bridge; no credentials or production data were exported for this phase.
