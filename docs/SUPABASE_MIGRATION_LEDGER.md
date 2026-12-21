@@ -336,3 +336,52 @@ Production verification confirmed:
 - No production Auth users, profiles, app_state rows, or financial records were created, deleted, or edited for this deployment. The production test used only a temporary synthetic rate-limit key.
 
 Supabase security/performance/health checks completed. The only warning remains `auth_leaked_password_protection`, the previously accepted Free-plan limitation. No Auth settings or password requirements were changed.
+
+
+---
+
+## 17. Lote 15 — camada analítica read-only em Production (2026-12-21)
+
+### Escopo e execução
+
+- Supabase Production: `qthvrxnldlttvyspnesc`.
+- Migration registrada em Production: `20261221224744`, `refine_read_only_analytics_received_state`.
+- QA recebeu a mesma definição SQL para validação; a execução pelo conector registrou a versão `20261221224724`.
+- Criado/atualizado o schema privado `analytics` com cinco views: `transactions`, `monthly_financial_summary`, `monthly_inputs`, `das_payments` e `pf_other_income_annual`.
+- Nenhuma linha de `public.app_state` foi inserida, atualizada ou excluída.
+- Nenhuma configuração de autenticação, Storage, Data API expostos ou layout do aplicativo foi alterada.
+
+### Segurança
+
+- Todas as cinco views usam `security_invoker = true` e `security_barrier = true`.
+- `authenticated` recebe somente SELECT nas views; `anon` e `service_role` não recebem SELECT nem USAGE no schema.
+- O RLS de `public.app_state` permanece habilitado.
+- Teste sob a role `authenticated`, com o JWT subject da conta autorizada, retornou os 308 lançamentos.
+- Simulação com outro UUID retornou zero lançamentos.
+- As views permanecem no schema `analytics`; a lista de schemas expostos da Data API não foi modificada.
+
+### Correção semântica de recebimento
+
+- Receita com `recebido = true`: `received`.
+- Receita com `recebido = false`: `outstanding`.
+- Receita sem boolean explícito: `legacy_unclassified`, com `is_received = NULL`.
+- O resumo mensal agora separa `revenue_unclassified`; assim, receita legada não é presumida como recebida nem como pendente.
+- Fórmula de reconciliação: `revenue_total = revenue_received + revenue_outstanding + revenue_unclassified`.
+
+### Verificação dos dados da conta autorizada
+
+- 308 lançamentos: 246 receitas, 46 despesas e 16 distribuições.
+- Recebimento de receitas: 46 explicitamente recebidas, 3 explicitamente pendentes e 197 legadas sem flag explícita.
+- Nenhuma data ou valor ausente na projeção; período observado de 2026-04-20 a 2026-12-24. A data futura foi preservada.
+- 9 competências no resumo financeiro mensal.
+- 24 parâmetros mensais válidos: 9 entradas de pró-labore calculado, 4 substituições manuais de pró-labore, 9 custos contábeis e 2 saldos iniciais; o mapa manual de IRRF está vazio no estado atual.
+- 2 eventos de pagamento DAS e 1 registro anual de outros rendimentos PF.
+- O total de receitas da projeção reconcilia com os três estados de recebimento: R$ 182.050,25 = R$ 36.411,00 recebidas + R$ 3.323,00 pendentes + R$ 142.316,25 não classificadas.
+
+### Advisor e limites da conexão
+
+- Security advisor não apontou novos problemas decorrentes da camada. Permanecem os avisos preexistentes: proteção contra senhas vazadas desativada e aviso informativo da tabela `private.edge_rate_limits`.
+- Performance advisor sem novos apontamentos.
+- O conector Supabase disponível nesta sessão executa consultas diretamente no banco, sem exportação CSV. Consultas analíticas devem usar somente as views `analytics` e filtrar explicitamente a conta autorizada.
+- Isso permite leitura atualizada sob demanda nesta conversa; não configura uma fonte nativa persistente do Data, sincronização em segundo plano nem atualização agendada.
+- Conexões MCP personalizadas do ChatGPT não estão disponíveis no plano atual. Nenhuma credencial de banco, `service_role` ou chave privilegiada foi adicionada ao aplicativo ou a um cliente externo.
