@@ -451,3 +451,17 @@ The role simulation verifies the database invocation context and RLS behavior, b
 - The files are not written to Supabase Storage or server logs. They must be attached manually to Data.
 - This is a secure manual export bridge, not a persistent native Supabase source connection or automatic Data refresh.
 - The QA data remains synthetic/baseline only: monthly_inputs has 9 rows; the other four views currently have zero rows.
+
+
+### End-to-end verification completed
+
+The final Preview deployment for commit `e06206642feacfdf0574192d754b01c91366a630` passed the read-only E2E workflow:
+
+- Vercel Preview deployment and CSP were verified against QA project `iuthzochhxqhqawvymvu`; Production Supabase origin was not present.
+- CI passed ESLint, all 84 unit tests, production build, dependency audit and lockfile reproducibility.
+- Playwright result: **10 passed (12.5s)**.
+- The added test authenticated through the browser, opened `/analytics-export`, invoked `export_analytics_bundle` and downloaded all five CSV files.
+- The read-only network guard allowed only the exact QA RPC POST at `/rest/v1/rpc/export_analytics_bundle` plus the existing authentication and sanitized observability endpoints; no other Supabase/app write attempt was recorded.
+- Preview URL: `https://contabilidade-pj-git-feat-qa-analytics-laye-1dc477-mvportosouza.vercel.app/analytics-export`.
+
+This validates the manual QA export bridge end-to-end. It does not create a native persistent Data connector or automatic refresh. Production remains unchanged.
