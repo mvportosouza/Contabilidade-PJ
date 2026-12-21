@@ -82,3 +82,12 @@ For each reporting period, reconcile:
 4. DAS paid totals are sums of payment events, grouped by competence and payment month as needed.
 
 Always state the source, period, grain, filters and any application defaults that materially affect interpretation.
+
+
+## Authenticated QA export bridge
+
+For manual Data analysis in the QA environment, the application provides a separate `/analytics-export` page. It calls `public.export_analytics_bundle()` through the existing browser Supabase client and the currently signed-in user's session.
+
+The RPC is `SECURITY INVOKER`, requires `auth.uid()`, filters every view by the authenticated user, relies on the underlying RLS policies, and removes `user_id` from exported rows. The browser page accepts only the exact QA project hostname and blocks Production.
+
+The page creates five separate CSV files locally in the browser for manual upload to Data. It does not create a persistent Data connector, scheduled refresh, database export table, Storage object, or server-side copy. Never replace this flow with a PostgreSQL owner, service-role, or `BYPASSRLS` connection.
