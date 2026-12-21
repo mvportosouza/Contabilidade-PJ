@@ -404,3 +404,50 @@ This is a structural and permission validation, not a financial reconciliation. 
 ### Remaining Data connection boundary
 
 The Supabase connector can query the QA views directly from this ChatGPT session. This does not create a separate persistent native source connection inside the Data analytics plugin, nor a scheduled refresh or dashboard. Any further Data-side publishing/refresh integration requires a supported source connection or an explicitly approved server-side bridge; no credentials or production data were exported for this phase.
+
+
+---
+
+## 16. Lote 14 — authenticated analytics export bridge (QA only, 2026-12-20/21)
+
+### Scope and migration
+
+- Supabase QA project: `contabilidade-pj-qa` (`iuthzochhxqhqawvymvu`).
+- Remote migration version: `20261221010556`, name `export_authenticated_analytics_bundle`.
+- Repository SQL: `supabase/migrations/20261221010556_export_authenticated_analytics_bundle.sql`.
+- Production project `qthvrxnldlttvyspnesc` was not accessed or modified.
+- The five existing analytics views were not changed.
+- No data rows were inserted, updated, or deleted by this migration.
+
+### RPC security model
+
+The migration adds `public.export_analytics_bundle()` as a narrow read-only RPC:
+
+- `SECURITY INVOKER`, not `SECURITY DEFINER`.
+- `search_path = ''` and `row_security = on`.
+- Rejects calls when `auth.uid()` is null.
+- Filters every view explicitly by `user_id = auth.uid()`.
+- Removes `user_id` from every exported record.
+- Grants EXECUTE only to `authenticated`; `anon`, `PUBLIC`, and `service_role` do not receive EXECUTE.
+- Reads only the five approved `analytics` views. It does not expose `analytics` itself in Supabase Data API settings, and does not read `public.app_state` directly in the RPC body.
+
+### Verification
+
+- Catalog inspection: `prosecdef = false`, `search_path = ""`, `row_security = on`.
+- Privileges: `anon_can_execute = false`, `authenticated_can_execute = true`, `service_role_can_execute = false`.
+- Authenticated-role database simulation with a synthetic QA JWT claim ran as `current_user = authenticated`, where `rolbypassrls = false`; the test account returned 9 baseline monthly-input rows and zero rows for empty transaction/DAS views.
+- A different synthetic user UUID returned zero transactions and zero monthly-input rows.
+- The test confirmed `user_id` is absent from exported records.
+- Security advisor scan introduced no new finding. Existing findings remain: the accepted leaked-password-protection warning and the existing informational `private.edge_rate_limits` RLS/no-policy notice.
+
+The role simulation verifies the database invocation context and RLS behavior, but is not a substitute for the end-to-end browser session test against the Vercel Preview.
+
+### Browser export page and Data workflow
+
+- Added `pages/analytics-export.js`, a separate page at `/analytics-export`; the existing application layout and home screen are unchanged.
+- The page accepts only the exact QA Supabase hostname `iuthzochhxqhqawvymvu.supabase.co`; it blocks any other environment.
+- It uses the logged-in browser session and calls the RPC through the existing publishable-key Supabase client.
+- It generates five CSV downloads locally in the browser. The CSV contract is defined in `lib/analyticsExport.js`; unit tests cover view inventory, removal of `user_id`, malformed payloads and CSV escaping.
+- The files are not written to Supabase Storage or server logs. They must be attached manually to Data.
+- This is a secure manual export bridge, not a persistent native Supabase source connection or automatic Data refresh.
+- The QA data remains synthetic/baseline only: monthly_inputs has 9 rows; the other four views currently have zero rows.
