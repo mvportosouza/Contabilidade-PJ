@@ -35,9 +35,16 @@ Os cabeçalhos são fixos e documentados em `lib/analyticsExport.js`. CSV usa UT
 - Views sem linhas geram CSV somente com cabeçalho. O QA atual não possui lançamentos financeiros de teste; `monthly_inputs` contém apenas os registros baseline verificados.
 - Nenhum dado de Production deve ser exportado por esse mecanismo.
 
-## Validação necessária antes do uso
+## Validação concluída
 
-1. Aplicar a migration somente no projeto QA.
-2. Testar a função por uma sessão autenticada não privilegiada.
-3. Confirmar leitura isolada pelo usuário correto e negação para anon/sem JWT.
-4. Verificar a página no Preview/QA e os cinco arquivos CSV.
+- Migration aplicada somente no projeto QA e registrada como versão `20261221010556`.
+- Verificação do catálogo confirmou `SECURITY INVOKER`, `row_security = on`, `search_path = ""` e EXECUTE somente para `authenticated`.
+- Simulação com role `authenticated` confirmou `rolbypassrls = false`, leitura restrita pelo `auth.uid()` e ausência de `user_id` no pacote.
+- Uma sessão com UUID diferente recebeu zero linhas.
+- CI aprovado: ESLint, 84 testes unitários, build de produção, auditoria de dependências e reprodutibilidade do lockfile.
+- E2E Preview read-only aprovado em 10 testes. O novo teste chamou a RPC autenticada e baixou os cinco CSVs; o guard confirmou que nenhuma outra mutação foi realizada.
+- Preview validado exclusivamente contra o Supabase QA.
+- SHA testado: `e06206642feacfdf0574192d754b01c91366a630`.
+- URL do Preview QA: `https://contabilidade-pj-git-feat-qa-analytics-laye-1dc477-mvportosouza.vercel.app/analytics-export`.
+
+A validação confirma o fluxo do exportador no ambiente QA. Não confirma conexão nativa permanente nem atualização automática dentro do Data; os CSVs continuam sendo anexados manualmente.
