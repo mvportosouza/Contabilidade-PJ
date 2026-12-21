@@ -60,7 +60,6 @@ export default function AnalyticsExportPage() {
     let active = true;
 
     if (!projectAllowed) {
-      setPhase('blocked');
       return undefined;
     }
 
@@ -130,6 +129,8 @@ export default function AnalyticsExportPage() {
     downloadCsv(`contabilidade-pj-qa-${item.filename}-${date}.csv`, csv);
   };
 
+  const visiblePhase = projectAllowed ? phase : 'blocked';
+
   const totalRows = bundle
     ? ANALYTICS_EXPORTS.reduce((total, item) => total + bundle.data[item.key].length, 0)
     : 0;
@@ -153,17 +154,17 @@ export default function AnalyticsExportPage() {
             Gera arquivos CSV das cinco views analíticas usando sua sessão autenticada do Supabase.
           </p>
 
-          {phase === 'checking' ? (
+          {visiblePhase === 'checking' ? (
             <div role="status" style={styles.info}>Verificando projeto e sessão…</div>
           ) : null}
 
-          {phase === 'blocked' ? (
+          {visiblePhase === 'blocked' ? (
             <div role="alert" style={styles.error}>
               Exportação bloqueada. Esta página só funciona quando o aplicativo está conectado ao projeto QA autorizado.
             </div>
           ) : null}
 
-          {phase === 'unauthenticated' ? (
+          {visiblePhase === 'unauthenticated' ? (
             <div role="alert" style={styles.warning}>
               Você precisa entrar no Contabilidade-PJ do ambiente QA antes de exportar.
               <div style={styles.actions}>
@@ -172,7 +173,7 @@ export default function AnalyticsExportPage() {
             </div>
           ) : null}
 
-          {phase === 'ready' ? (
+          {visiblePhase === 'ready' ? (
             <>
               <div style={styles.info}>
                 Projeto verificado: <strong>{QA_PROJECT_REF}</strong><br />
