@@ -142,7 +142,7 @@ select
   input_name,
   (amount_value #>> '{}')::numeric(18,2) as amount
 from mapped_inputs
-where period_key ~ '^\\d{4}-(0[1-9]|1[0-2])$'
+where period_key ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'
   and jsonb_typeof(amount_value) = 'number'
   and pg_input_is_valid(amount_value #>> '{}', 'numeric');
 
@@ -164,7 +164,7 @@ select
     when coalesce(
       nullif(e.value->>'paymentMonth', ''),
       nullif(split_part(e.key, '#', 2), '')
-    ) ~ '^\\d{4}-(0[1-9]|1[0-2])$'
+    ) ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'
     then to_date(
       coalesce(
         nullif(e.value->>'paymentMonth', ''),
@@ -204,10 +204,10 @@ cross join lateral jsonb_each(
     else '{}'::jsonb
   end
 ) as e(key, value)
-where split_part(e.key, '#', 1) ~ '^\\d{4}-(0[1-9]|1[0-2])$'
+where split_part(e.key, '#', 1) ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'
   and (
     position('#' in e.key) = 0
-    or split_part(e.key, '#', 2) ~ '^\\d{4}-(0[1-9]|1[0-2])$'
+    or split_part(e.key, '#', 2) ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'
   )
   and jsonb_typeof(e.value) = 'object';
 
@@ -249,7 +249,7 @@ cross join lateral jsonb_each(
     else '{}'::jsonb
   end
 ) as e(key, value)
-where e.key ~ '^\\d{4}$'
+where e.key ~ '^[0-9]{4}$'
   and jsonb_typeof(e.value) = 'object';
 
 revoke all on all tables in schema analytics from public, anon, authenticated, service_role;
