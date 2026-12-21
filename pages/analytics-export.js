@@ -1,7 +1,6 @@
 import Head from 'next/head';
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import supabase from '../lib/supabaseClient';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ANALYTICS_EXPORTS,
   normalizeAnalyticsBundle,
@@ -46,6 +45,7 @@ export default function AnalyticsExportPage() {
   const [notice, setNotice] = useState('');
 
   const projectAllowed = useMemo(() => isExpectedQaProject(), []);
+  const supabaseRef = useRef(null);
 
   const updateSessionState = useCallback((session) => {
     if (!projectAllowed) {
@@ -58,6 +58,7 @@ export default function AnalyticsExportPage() {
 
   useEffect(() => {
     let active = true;
+    let authSubscription = null;
 
     if (!projectAllowed) {
       return undefined;
@@ -65,7 +66,20 @@ export default function AnalyticsExportPage() {
 
     const initialize = async () => {
       try {
-        const { data, error: sessionError } = await supabase.auth.getSession();
+        // Load the Supabase client only in the browser. CI/build can compile
+        // this QA-only page without needing any Supabase environment secrets.
+        const supabaseModule = await import('../lib/supabaseClient');
+        if (!active) return;
+
+        const client = supabaseModule.default;
+        supabaseRef.current = client;
+
+        const { data: listenerData } = client.auth.onAuthStateChange((_event, session) => {
+          if (active) updateSessionState(session);
+        });
+        authSubscription = listenerData?.subscription || null;
+
+        const { data, error: sessionError } = await client.auth.getSession();
         if (sessionError) throw sessionError;
         if (active) updateSessionState(data?.session || null);
       } catch {
@@ -76,15 +90,12 @@ export default function AnalyticsExportPage() {
       }
     };
 
-    const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (active) updateSessionState(session);
-    });
-
     initialize();
 
     return () => {
       active = false;
-      authListener?.subscription?.unsubscribe();
+      authSubscription?.unsubscribe();
+      supabaseRef.current = null;
     };
   }, [projectAllowed, updateSessionState]);
 
@@ -97,7 +108,12 @@ export default function AnalyticsExportPage() {
     setBundle(null);
 
     try {
-      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      const client = supabaseRef.current;
+      if (!client) {
+        throw new Error('A conexão autenticada ainda não está pronta. Atualize a página e tente novamente.');
+      }
+
+      const { data: sessionData, error: sessionError } = await client.auth.getSession();
       if (sessionError) throw sessionError;
 
       const session = sessionData?.session;
@@ -106,7 +122,7 @@ export default function AnalyticsExportPage() {
         throw new Error('Sua sessão expirou. Entre novamente no Contabilidade-PJ QA.');
       }
 
-      const { data, error: rpcError } = await supabase.rpc('export_analytics_bundle');
+      const { data, error: rpcError } = await client.rpc('export_analytics_bundle');
       if (rpcError) throw rpcError;
 
       const normalized = normalizeAnalyticsBundle(data);
