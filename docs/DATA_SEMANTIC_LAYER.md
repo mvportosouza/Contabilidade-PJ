@@ -1,6 +1,6 @@
 # Data Semantic Layer — Contabilidade-PJ
 
-Status: definitions and source contract for the read-only analytics views validated in Supabase QA. This document describes the application's current calculations; it is not a substitute for accounting or tax records.
+Status: read-only analytics contract deployed and validated in Supabase QA and Production. Production views are available for direct, on-demand queries through the connected Supabase tool in this ChatGPT conversation. This document describes the application's current calculations; it is not a substitute for accounting or tax records.
 
 ## Authoritative analytical source
 
@@ -21,8 +21,10 @@ All measures are BRL unless a column or source value states otherwise. Dates are
 ## Financial metric definitions
 
 - **Revenue total**: sum of `amount` where `transaction_type = 'receita'` for the transaction month.
-- **Revenue received**: revenue total for rows where `is_received = true`.
-- **Revenue outstanding**: revenue total for rows where `is_received = false`.
+- **Revenue received**: revenue total for rows where `is_received = true` and `received_status = 'received'`.
+- **Revenue outstanding**: revenue total for rows where `is_received = false` and `received_status = 'outstanding'`.
+- **Revenue unclassified**: revenue total for rows where `received_status = 'legacy_unclassified'`; never infer receipt or non-receipt from a missing flag.
+- **Revenue reconciliation**: `revenue_total = revenue_received + revenue_outstanding + revenue_unclassified`.
 - **Expense total**: sum of `amount` where `transaction_type = 'despesa'`.
 - **Distributions total**: sum of `amount` where `transaction_type = 'distribuicao'`.
 - **App accounting result**: revenue total minus expense total. Distributions are not deducted from this result.
@@ -36,7 +38,9 @@ All measures are BRL unless a column or source value states otherwise. Dates are
 
 - `transaction_date` determines the competence/month used by `monthly_financial_summary`.
 - `amount` is the transaction amount. Do not replace it with `net_distribution_amount`.
-- `is_received` distinguishes received and outstanding revenue. For legacy records with no explicit received flag, the view defaults it to true; treat this as an application compatibility default, not independent proof of bank settlement.
+- `is_received` is `true` only when the source explicitly records `recebido = true`, `false` only when the source explicitly records `recebido = false`, and `NULL` when the flag is missing or not boolean.
+- `received_flag_explicit` identifies whether the source has an explicit boolean flag.
+- `received_status` is `received`, `outstanding`, `legacy_unclassified` (revenue without an explicit boolean), or `not_applicable` (expense/distribution). Legacy rows must remain unclassified; do not treat them as proof of bank settlement.
 - `has_invoice` and `reported_to_accountant` are Boolean workflow flags. A false value means the flag is not recorded as true; it does not prove a legal or accounting conclusion.
 - `invoice_issue_date` is separate from `transaction_date`.
 - Distributions are a separate transaction type and affect balance movement, not the app accounting result.
@@ -68,10 +72,12 @@ Do not add the calculated payroll map and the manual override together. They are
 ## Privacy and access constraints
 
 - Do not attempt to join back to patient/client identity, CPF/CNPJ, contact details, invoice numbers, addresses or free-text descriptions. Those fields are intentionally not present in the analytics projection.
-- The current QA views use `security_invoker = true` and rely on RLS from `public.app_state`.
-- A direct PostgreSQL client such as a hosted notebook may not carry a Supabase end-user JWT. In that case, `auth.uid()`-based RLS can return no rows. Do not work around this by using a project owner, `service_role`, or a generic `BYPASSRLS` connection.
-- Before any direct PostgreSQL analytics connection to production, create and review a separate read-only projection/role that is restricted to the intended account at the database layer. The connection must have no access to `public.app_state`, Auth tables, or other users' rows. Never put Supabase owner, service-role, or unrestricted database credentials into a notebook integration.
-- This document records the QA-validated view contract. The analytics views have not been deployed to Production.
+- QA and Production views use `security_invoker = true` and `security_barrier = true`; the views preserve the `public.app_state` RLS behavior for authenticated application users.
+- The `analytics` schema is not added to the Supabase Data API exposed-schema list. `authenticated` receives SELECT on the approved views; `anon` and `service_role` receive no schema usage or SELECT.
+- The Supabase SQL connector used in this ChatGPT session executes database queries as `postgres`, not as the end-user JWT. Therefore RLS does not automatically scope connector queries. Every connector query must use only the approved `analytics` views and explicitly filter the verified account. Never query `public.app_state`, Auth tables, or other users' rows through this connector.
+- RLS behavior was separately tested under the `authenticated` role: the approved user saw 308 transactions and a different UUID saw zero. The authenticated and anon roles have `rolbypassrls = false`.
+- Never use `service_role`, project-owner credentials, or `BYPASSRLS` as an application integration credential. No such credential was added to the app, GitHub, Vercel, or ChatGPT.
+- The production migration is `20261221224744_refine_read_only_analytics_received_state`; QA received the same SQL under migration version `20261221224724_refine_read_only_analytics_received_state`.
 
 ## Reconciliation expectations
 
