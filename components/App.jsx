@@ -360,8 +360,6 @@ function App() {
       ...(!formDescriptionTouched&&suggestion?{descricao:suggestion.description||""}:{}),
     }));
     setFormSuggestion(suggestion);
-    setFormValueTouched(false);
-    setFormDescriptionTouched(false);
   };
   const handleFormDateChange=date=>{
     if(editId){
