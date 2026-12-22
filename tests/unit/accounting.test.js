@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { ACCOUNTING_PL_BY_MONTH, reconcileLegacyAccountingPL } from '../../lib/accounting'
+import {
+  ACCOUNTING_PL_BY_MONTH,
+  COMPANY_ACTIVITY_START_DATE,
+  reconcileLegacyAccountingPL,
+  reconcileNoopManualPLOverrides,
+} from '../../lib/accounting'
 
 describe('valores de pró-labore da contabilidade', () => {
   it('mantém os quatro PAs de referência para 2026', () => {
@@ -39,3 +44,20 @@ describe('Conciliação do pró-labore legado', () => {
     expect(reconcileLegacyAccountingPL(manual)).toEqual(manual)
   })
 })
+
+
+describe('reconciliação de pró-labore automático', () => {
+  it('usa a abertura do CNPJ, remove apenas seeds conhecidos e preserva override customizado', () => {
+    expect(COMPANY_ACTIVITY_START_DATE).toBe('2026-04-01');
+    const manual = {
+      '2026-04': ACCOUNTING_PL_BY_MONTH['2026-04'],
+      '2026-07': ACCOUNTING_PL_BY_MONTH['2026-07'],
+      '2026-11': 6000,
+      '2026-12': 7000,
+    };
+    expect(reconcileNoopManualPLOverrides(manual)).toEqual({
+      '2026-11': 6000,
+      '2026-12': 7000,
+    });
+  });
+});
