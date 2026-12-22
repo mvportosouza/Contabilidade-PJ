@@ -221,6 +221,20 @@ describe("Status de pagamento do DARF no card Contas a Pagar", () => {
     expect(status.paidAmount).toBe(593.47);
   });
 
+  it("aceita diferença de até R$ 0,10 para menos ou para mais por arredondamento", () => {
+    const lower = getDarfPaymentStatus([expense({ valor: 741.05 })], reference);
+    const higher = getDarfPaymentStatus([expense({ valor: 741.25 })], reference);
+    expect(lower.status).toBe("paid");
+    expect(higher.status).toBe("paid");
+  });
+
+  it("não aceita diferença de R$ 0,11 como pagamento integral", () => {
+    const lower = getDarfPaymentStatus([expense({ valor: 741.04 })], reference);
+    const higher = getDarfPaymentStatus([expense({ valor: 741.26 })], reference);
+    expect(lower.status).toBe("partial");
+    expect(higher.status).toBe("overpaid");
+  });
+
   it("prioriza uma despesa combinada para não contar lançamentos duplicados", () => {
     const status = getDarfPaymentStatus([
       expense({ categoria: "INSS", valor: 593.47 }),
@@ -308,6 +322,26 @@ describe("Status de pagamento das três obrigações em Contas a Pagar", () => {
       expectedAmount: 741.15,
       latestDate: "2026-10-20",
     });
+  });
+
+  it("aplica tolerância de R$ 0,10 nas obrigações DAS, DARF e Contabilidade", () => {
+    for (const payableType of ["das", "darf", "accounting"]) {
+      const target = 195.00;
+      const status = getObligationPaymentStatus(
+        [makeExpense(payableType === "das" ? "DAS" : payableType === "darf" ? "DARF (INSS + IRRF PF)" : "Contabilidade", 195.10)],
+        { ...reference, payableType, expectedAmount: target },
+      );
+      expect(status.status).toBe("paid");
+    }
+  });
+
+  it("não considera como quitada uma diferença superior a R$ 0,10", () => {
+    const status = getObligationPaymentStatus(
+      [makeExpense("Contabilidade", 195.11)],
+      { ...reference, payableType: "accounting", expectedAmount: 195.00 },
+    );
+    expect(status.status).toBe("overpaid");
+    expect(status.paid).toBe(false);
   });
 
   it("marca DARF como pago ao somar INSS e IRRF separados", () => {
