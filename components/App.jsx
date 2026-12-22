@@ -14,6 +14,7 @@ import {
   calcTributacao,
 } from "../lib/taxes";
 import { deriveDASPaidMapFromTransactions } from "../lib/dasPayments";
+import { getLaunchSuggestion } from "../lib/transactionSuggestions";
 import {
   LOGO, MONTHS, TIPOS_DESP, TIPOS_REC, ESPS, SAL_MIN, C, iSt,
   fmtBRL, parseBRL, fmtIn, fmtDoc, createBlankForm, formatPhone, formatCep,
@@ -70,6 +71,9 @@ function App() {
   const [toast,setToast]=useState(null);
 
   const [form,setForm]=useState(()=>createBlankForm(now));
+  const [formSuggestion,setFormSuggestion]=useState(null);
+  const [formValueTouched,setFormValueTouched]=useState(false);
+  const [formDescriptionTouched,setFormDescriptionTouched]=useState(false);
   const hydratedRef = useRef(false);
 
   useEffect(()=>{
@@ -319,9 +323,23 @@ function App() {
   const commitCtb=async()=>{ await saveCtb({...ctbMap,[plKey]:parseBRL(ctbIn)}); };
 
   /* ── Form ── */
-  const openNew=tipo=>{setEditId(null);setFormTipo(tipo);setForm(createBlankForm());setShowForm(true);};
+  const getFormSuggestion=(tipo,categoria,data)=>getLaunchSuggestion({
+    tipo,categoria,data,transactions:txs,effectivePlMap,plManualMap:plManual,
+    accountingPlMap:ACCOUNTING_PL_BY_MONTH,irrfMap,taxOptions,
+  });
+  const suggestionToInput=value=>fmtIn(String(Math.round((Number(value)||0)*100)));
+  const openNew=tipo=>{
+    const blank=createBlankForm();
+    const suggestion=getFormSuggestion(tipo,"",blank.data);
+    const initial=suggestion
+      ? {...blank,valor:suggestionToInput(suggestion.amount),descricao:suggestion.description||blank.descricao}
+      : blank;
+    setEditId(null);setFormTipo(tipo);setForm(initial);setFormSuggestion(suggestion);
+    setFormValueTouched(false);setFormDescriptionTouched(false);setShowForm(true);
+  };
   const openEdit=tx=>{
     setEditId(tx.id);setFormTipo(tx.tipo);
+    setFormSuggestion(null);setFormValueTouched(true);setFormDescriptionTouched(true);
     setForm({valor:fmtIn(String(Math.round(tx.valor*100))),data:tx.data,nome:tx.nome||"",cnpj:tx.cnpj||"",telefone:tx.telefone||"",cep:tx.cep||"",endereco:tx.endereco||"",email:tx.email||"",especialidade:tx.especialidade||"",dente:tx.dente||"",categoria:tx.categoria||"",descricao:tx.descricao||"",notaGerada:tx.notaGerada||false,numeroNota:tx.numeroNota||"",dataEmissao:tx.dataEmissao||"",taxaISS:tx.taxaISS||"",informadoContab:tx.informadoContab||false,recebido:tx.recebido!==false,
       cnae:tx.cnae||"8630-5/04",codigoServico:tx.codigoServico||"04.12.01",nbs:tx.nbs||"1.2301.23.00",indOp:tx.indOp||"030102",
       descontoAtivo:tx.descontoAtivo===true,descontoTipo:tx.descontoTipo||"valor",descontoValor:tx.descontoValor||"",issMunicipal:tx.issMunicipal===true,descricaoServico:tx.descricaoServico||"",
@@ -330,6 +348,38 @@ function App() {
       pjCnpj:tx.pjCnpj||tx.cnpj||"",origemLucro:tx.origemLucro||"apurados_2026",
       aprovacaoDistribuicao:tx.aprovacaoDistribuicao||"",pagamentoPrevistoOriginal:tx.pagamentoPrevistoOriginal||""});
     setShowForm(true);
+  };
+  const handleExpenseCategoryChange=category=>{
+    if(editId){
+      setForm(f=>({...f,categoria:category,nome:category}));
+      return;
+    }
+    const suggestion=getFormSuggestion("despesa",category,form.data);
+    setForm(f=>({...f,categoria:category,nome:category,
+      valor:suggestion?suggestionToInput(suggestion.amount):"",
+      descricao:suggestion?.description||"",
+    }));
+    setFormSuggestion(suggestion);
+    setFormValueTouched(false);
+    setFormDescriptionTouched(false);
+  };
+  const handleFormDateChange=date=>{
+    if(editId){
+      setForm(f=>({...f,data:date}));
+      return;
+    }
+    const suggestion=getFormSuggestion(formTipo,formTipo==="despesa"?form.categoria:"",date);
+    setForm(f=>({...f,data:date,
+      ...(suggestion&&!formValueTouched?{valor:suggestionToInput(suggestion.amount)}:{}),
+      ...(suggestion&&!formDescriptionTouched?{descricao:suggestion.description||""}:{}),
+    }));
+    setFormSuggestion(suggestion);
+  };
+  const applyFormSuggestion=()=>{
+    if(!formSuggestion) return;
+    setForm(f=>({...f,valor:suggestionToInput(formSuggestion.amount),
+      ...(!formDescriptionTouched?{descricao:formSuggestion.description||""}:{})}));
+    setFormValueTouched(false);
   };
 const handleSubmit=async()=>{
     // Wait for the initial asynchronous storage hydration. Without this
@@ -845,26 +895,39 @@ const handleSubmit=async()=>{
               </div>
             </>}
             <Field label="Descrição">
-              <input value={form.descricao} onChange={e=>setForm(f=>({...f,descricao:e.target.value}))} placeholder="Ex: Distribuição de lucros" style={iSt}/>
+              <input value={form.descricao} onChange={e=>{setForm(f=>({...f,descricao:e.target.value}));setFormDescriptionTouched(true);}} placeholder="Ex: Distribuição de lucros" style={iSt}/>
             </Field>
           </> : <>
             <Field label="Tipo de Despesa *">
-              <select value={form.categoria} onChange={e=>setForm(f=>({...f,categoria:e.target.value,nome:e.target.value}))} style={{...iSt,color:form.categoria?C.text:"#AAA"}}>
+              <select value={form.categoria} onChange={e=>handleExpenseCategoryChange(e.target.value)} style={{...iSt,color:form.categoria?C.text:"#AAA"}}>
                 <option value="">Selecione...</option>
                 {TIPOS_DESP.map(t=><option key={t} value={t}>{t}</option>)}
               </select>
             </Field>
-            {form.categoria==="DAS" && <p style={{margin:"-3px 0 9px",fontSize:11,color:C.navyMid,lineHeight:1.5,background:C.navyLight,borderRadius:9,padding:"8px 10px"}}>O pagamento será conciliado automaticamente com a competência do mês anterior à data informada abaixo. Não será necessário registrá-lo novamente em Tributação.</p>}
-            <Field label="Observação"><input value={form.descricao} onChange={e=>setForm(f=>({...f,descricao:e.target.value}))} placeholder="Detalhes opcionais" style={iSt}/></Field>
+            {(form.categoria==="DAS" || String(form.categoria||"").toUpperCase().includes("DARF")) && <p style={{margin:"-3px 0 9px",fontSize:11,color:C.navyMid,lineHeight:1.5,background:C.navyLight,borderRadius:9,padding:"8px 10px"}}>O valor sugerido corresponde à competência do mês anterior à data de pagamento. Confira e edite antes de salvar; o lançamento será a baixa do pagamento.</p>}
+            <Field label="Observação"><input value={form.descricao} onChange={e=>{setForm(f=>({...f,descricao:e.target.value}));setFormDescriptionTouched(true);}} placeholder="Detalhes opcionais" style={iSt}/></Field>
           </>}
 
           <Field label="Valor *">
             <div style={{position:"relative"}}>
               <span style={{position:"absolute",left:13,top:"50%",transform:"translateY(-50%)",color:C.muted,fontSize:14}}>R$</span>
-              <input value={form.valor} onChange={e=>setForm(f=>({...f,valor:fmtIn(e.target.value)}))} placeholder="0,00" inputMode="numeric" style={{...iSt,paddingLeft:38}}/>
+              <input value={form.valor} onChange={e=>{setForm(f=>({...f,valor:fmtIn(e.target.value)}));setFormValueTouched(true);}} placeholder="0,00" inputMode="numeric" style={{...iSt,paddingLeft:38}}/>
             </div>
           </Field>
-          <Field label="Data *"><input type="date" value={form.data} onChange={e=>setForm(f=>({...f,data:e.target.value}))} style={iSt}/></Field>
+          {!editId && formSuggestion && (
+            <div style={{background:formTipo==="distribuicao"?"#F8F1E5":C.navyLight,borderRadius:10,padding:"10px 12px",marginTop:-5,marginBottom:12}}>
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8}}>
+                <p style={{margin:0,fontSize:12,fontWeight:"700",color:formTipo==="distribuicao"?"#795E2D":C.navyMid}}>
+                  Valor sugerido: {fmtMoney(formSuggestion.amount)}
+                </p>
+                <button type="button" onClick={applyFormSuggestion} style={{border:"none",borderRadius:8,padding:"6px 9px",background:"white",color:formTipo==="distribuicao"?"#795E2D":C.navyMid,fontSize:10,fontWeight:"700",cursor:"pointer",whiteSpace:"nowrap"}}>
+                  Aplicar sugestão
+                </button>
+              </div>
+              <p style={{margin:"5px 0 0",fontSize:10,lineHeight:1.5,color:formTipo==="distribuicao"?"#795E2D":C.navyMid}}>{formSuggestion.hint}</p>
+            </div>
+          )}
+          <Field label="Data *"><input type="date" value={form.data} onChange={e=>handleFormDateChange(e.target.value)} style={iSt}/></Field>
 
           {formTipo==="receita" && <>
             <Field label="Descrição do Serviço">
