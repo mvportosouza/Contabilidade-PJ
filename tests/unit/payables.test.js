@@ -232,7 +232,7 @@ describe("Status de pagamento do DARF no card Contas a Pagar", () => {
     const lower = getDarfPaymentStatus([expense({ valor: 741.04 })], reference);
     const higher = getDarfPaymentStatus([expense({ valor: 741.26 })], reference);
     expect(lower.status).toBe("partial");
-    expect(higher.status).toBe("overpaid");
+    expect(higher.status).toBe("paid");
   });
 
   it("prioriza uma despesa combinada para não contar lançamentos duplicados", () => {
@@ -335,13 +335,17 @@ describe("Status de pagamento das três obrigações em Contas a Pagar", () => {
     }
   });
 
-  it("não considera como quitada uma diferença superior a R$ 0,10", () => {
-    const status = getObligationPaymentStatus(
+  it("continua considerando paga quando o valor ultrapassa a obrigação", () => {
+    const higher = getObligationPaymentStatus(
       [makeExpense("Contabilidade", 195.11)],
       { ...reference, payableType: "accounting", expectedAmount: 195.00 },
     );
-    expect(status.status).toBe("overpaid");
-    expect(status.paid).toBe(false);
+    const shortfall = getObligationPaymentStatus(
+      [makeExpense("Contabilidade", 194.89)],
+      { ...reference, payableType: "accounting", expectedAmount: 195.00 },
+    );
+    expect(higher.status).toBe("paid");
+    expect(shortfall.status).toBe("partial");
   });
 
   it("marca DARF como pago ao somar INSS e IRRF separados", () => {
