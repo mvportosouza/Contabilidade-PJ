@@ -431,9 +431,15 @@ function App() {
     if(editId){
       const fixedObservation=getFixedExpenseObservation(category,form.data);
       const leavingProLabore=isProLaboreCategory(form.categoria)&&!isProLaboreCategory(category);
+      const leavingManagedObservation=Boolean(
+        (getFixedExpenseObservation(form.categoria,form.data)||isProLaboreCategory(form.categoria))
+        && !fixedObservation && !isProLaboreCategory(category)
+      );
       setForm(f=>({...f,categoria:category,nome:category,
         ...(fixedObservation?{descricao:fixedObservation}:(
-          getFixedExpenseObservation(f.categoria,f.data)||isProLaboreCategory(f.categoria)?{descricao:""}:{}
+          isProLaboreCategory(category)&&f.beneficiarioNome
+            ? {descricao:proLaboreObservation(f.data,f.beneficiarioNome)}
+            : (leavingManagedObservation?{descricao:""}:{})
         )),
         ...(leavingProLabore?{beneficiarioNome:"",beneficiarioCpf:""}:{})
       }));
@@ -442,12 +448,16 @@ function App() {
     const suggestion=getFormSuggestion("despesa",category,form.data);
     const fixedObservation=getFixedExpenseObservation(category,form.data);
     const leavingProLabore=isProLaboreCategory(form.categoria)&&!isProLaboreCategory(category);
+    const leavingManagedObservation=Boolean(
+      (getFixedExpenseObservation(form.categoria,form.data)||isProLaboreCategory(form.categoria))
+      && !fixedObservation && !isProLaboreCategory(category)
+    );
     setForm(f=>({...f,categoria:category,nome:category,
       ...(!formValueTouched&&suggestion?{valor:suggestionToInput(suggestion.amount)}:{}),
       ...(fixedObservation?{descricao:fixedObservation}:(
         isProLaboreCategory(category)&&f.beneficiarioNome
           ? {descricao:proLaboreObservation(f.data,f.beneficiarioNome)}
-          : (leavingProLabore?{descricao:""}:(!formDescriptionTouched&&suggestion?{descricao:suggestion.description||""}:{}))
+          : (leavingManagedObservation?{descricao:""}:(!formDescriptionTouched&&suggestion?{descricao:suggestion.description||""}:{}))
       )),
       ...(leavingProLabore?{beneficiarioNome:"",beneficiarioCpf:""}:{}),
     }));
@@ -1036,7 +1046,7 @@ const handleSubmit=async()=>{
               </Field>
             ) : (form.categoria==="DAS" || String(form.categoria||"").toUpperCase().includes("DARF") || String(form.categoria||"").toLowerCase().startsWith("contabilidade")) ? (
               <Field label="Observação">
-                <input value={editId?form.descricao:(activeFixedObservation||form.descricao)} readOnly aria-readonly="true" style={{...iSt,background:"#F7F5F2",color:C.muted}}/>
+                <input value={activeFixedObservation||form.descricao} readOnly aria-readonly="true" style={{...iSt,background:"#F7F5F2",color:C.muted}}/>
               </Field>
             ) : (
               <Field label="Observação"><input value={form.descricao} onChange={e=>{setForm(f=>({...f,descricao:e.target.value}));setFormDescriptionTouched(true);}} placeholder="Detalhes opcionais" style={iSt}/></Field>
