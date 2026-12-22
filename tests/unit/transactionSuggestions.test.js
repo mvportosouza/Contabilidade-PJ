@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getLaunchSuggestion } from "../../lib/transactionSuggestions";
+import { getFixedExpenseObservation, getLaunchSuggestion } from "../../lib/transactionSuggestions";
 
 describe("getLaunchSuggestion", () => {
   it("uses the previous competence for DAS, including the year boundary", () => {
@@ -16,7 +16,7 @@ describe("getLaunchSuggestion", () => {
 
     expect(suggestion.kind).toBe("das");
     expect(suggestion.competenceKey).toBe("2026-12");
-    expect(suggestion.description).toBe("Referente a Dezembro 2026");
+    expect(suggestion.description).toBe("Referente ao mês de Dezembro 2026");
     expect(suggestion.amount).toBeGreaterThan(0);
   });
 
@@ -35,7 +35,17 @@ describe("getLaunchSuggestion", () => {
     expect(suggestion.kind).toBe("darf");
     expect(suggestion.competenceKey).toBe("2026-11");
     expect(suggestion.amount).toBe(670);
-    expect(suggestion.description).toBe("Referente a Novembro 2026");
+    expect(suggestion.description).toBe("Referente ao mês de Novembro 2026");
+  });
+
+  it("locks Contabilidade, DAS and DARF observations to the previous month", () => {
+    expect(getFixedExpenseObservation("Contabilidade", "2027-01-15"))
+      .toBe("Referente ao mês de Dezembro 2026");
+    expect(getFixedExpenseObservation("DAS", "2027-01-15"))
+      .toBe("Referente ao mês de Dezembro 2026");
+    expect(getFixedExpenseObservation("DARF (INSS + IRRF PF)", "2027-01-15"))
+      .toBe("Referente ao mês de Dezembro 2026");
+    expect(getFixedExpenseObservation("Material", "2027-01-15")).toBeNull();
   });
 
   it("uses the manual pró-labore value before the accounting reference", () => {
