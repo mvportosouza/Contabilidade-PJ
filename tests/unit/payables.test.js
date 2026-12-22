@@ -221,6 +221,25 @@ describe("Status de pagamento do DARF no card Contas a Pagar", () => {
     expect(status.paidAmount).toBe(593.47);
   });
 
+  it("aceita diferença de até R$ 0,10 para menos ou para mais por arredondamento", () => {
+    const lower = getDarfPaymentStatus([expense({ valor: 741.05 })], reference);
+    const higher = getDarfPaymentStatus([expense({ valor: 741.25 })], reference);
+    expect(lower.status).toBe("paid");
+    expect(higher.status).toBe("paid");
+  });
+
+  it("aceita exatamente R$ 0,10 abaixo e trata R$ 0,11 abaixo como parcial", () => {
+    expect(getDarfPaymentStatus([expense({ valor: 741.05 })], reference).paid).toBe(true);
+    expect(getDarfPaymentStatus([expense({ valor: 741.04 })], reference).paid).toBe(false);
+  });
+
+  it("mantém parcial a diferença de R$ 0,11 abaixo e quitado qualquer valor acima", () => {
+    const lower = getDarfPaymentStatus([expense({ valor: 741.04 })], reference);
+    const higher = getDarfPaymentStatus([expense({ valor: 741.26 })], reference);
+    expect(lower.status).toBe("partial");
+    expect(higher.status).toBe("paid");
+  });
+
   it("prioriza uma despesa combinada para não contar lançamentos duplicados", () => {
     const status = getDarfPaymentStatus([
       expense({ categoria: "INSS", valor: 593.47 }),
@@ -308,6 +327,30 @@ describe("Status de pagamento das três obrigações em Contas a Pagar", () => {
       expectedAmount: 741.15,
       latestDate: "2026-10-20",
     });
+  });
+
+  it("aplica tolerância de R$ 0,10 nas obrigações DAS, DARF e Contabilidade", () => {
+    for (const payableType of ["das", "darf", "accounting"]) {
+      const target = 195.00;
+      const status = getObligationPaymentStatus(
+        [makeExpense(payableType === "das" ? "DAS" : payableType === "darf" ? "DARF (INSS + IRRF PF)" : "Contabilidade", 195.10)],
+        { ...reference, payableType, expectedAmount: target },
+      );
+      expect(status.status).toBe("paid");
+    }
+  });
+
+  it("continua considerando paga quando o valor ultrapassa a obrigação", () => {
+    const higher = getObligationPaymentStatus(
+      [makeExpense("Contabilidade", 195.11)],
+      { ...reference, payableType: "accounting", expectedAmount: 195.00 },
+    );
+    const shortfall = getObligationPaymentStatus(
+      [makeExpense("Contabilidade", 194.89)],
+      { ...reference, payableType: "accounting", expectedAmount: 195.00 },
+    );
+    expect(higher.status).toBe("paid");
+    expect(shortfall.status).toBe("partial");
   });
 
   it("marca DARF como pago ao somar INSS e IRRF separados", () => {
