@@ -1,0 +1,75 @@
+import { describe, expect, it } from "vitest";
+import { getLaunchSuggestion } from "../../lib/transactionSuggestions";
+
+describe("getLaunchSuggestion", () => {
+  it("uses the previous competence for DAS, including the year boundary", () => {
+    const suggestion = getLaunchSuggestion({
+      tipo: "despesa",
+      categoria: "DAS",
+      data: "2027-01-20",
+      transactions: [{ tipo: "receita", data: "2026-12-10", valor: 20000 }],
+      effectivePlMap: { "2026-12": 6000 },
+      plManualMap: {},
+      accountingPlMap: {},
+      irrfMap: {},
+    });
+
+    expect(suggestion.kind).toBe("das");
+    expect(suggestion.competenceKey).toBe("2026-12");
+    expect(suggestion.description).toBe("Referente a Dezembro 2026");
+    expect(suggestion.amount).toBeGreaterThan(0);
+  });
+
+  it("suggests a combined DARF from the previous month's pró-labore", () => {
+    const suggestion = getLaunchSuggestion({
+      tipo: "despesa",
+      categoria: "DARF (INSS + IRRF PF)",
+      data: "2026-12-20",
+      transactions: [],
+      effectivePlMap: { "2026-11": 5000 },
+      plManualMap: { "2026-11": 5000 },
+      accountingPlMap: {},
+      irrfMap: { "2026-11": 120 },
+    });
+
+    expect(suggestion.kind).toBe("darf");
+    expect(suggestion.competenceKey).toBe("2026-11");
+    expect(suggestion.amount).toBe(670);
+    expect(suggestion.description).toBe("Referente a Novembro 2026");
+  });
+
+  it("uses the manual pró-labore value before the accounting reference", () => {
+    const suggestion = getLaunchSuggestion({
+      tipo: "despesa",
+      categoria: "Pró-Labore",
+      data: "2026-12-28",
+      transactions: [],
+      effectivePlMap: { "2026-12": 6500 },
+      plManualMap: { "2026-12": 6500 },
+      accountingPlMap: { "2026-12": 5742.30 },
+    });
+
+    expect(suggestion.kind).toBe("pro-labore");
+    expect(suggestion.amount).toBe(6500);
+    expect(suggestion.description).toBe("Pró-labore referente a Dezembro 2026");
+  });
+
+  it("suggests only retained result up to today, excluding future-dated records", () => {
+    const suggestion = getLaunchSuggestion({
+      tipo: "distribuicao",
+      data: "2026-12-31",
+      asOfDate: "2026-12-22",
+      transactions: [
+        { tipo: "receita", data: "2026-12-15", valor: 20000 },
+        { tipo: "despesa", data: "2026-12-10", valor: 3000 },
+        { tipo: "distribuicao", data: "2026-11-25", valor: 5000 },
+        { tipo: "receita", data: "2026-12-24", valor: 1488 },
+      ],
+    });
+
+    expect(suggestion.kind).toBe("distribuicao");
+    expect(suggestion.amount).toBe(12000);
+    expect(suggestion.description).toBe("Distribuição de lucros");
+    expect(suggestion.hint).toContain("Não representa saldo bancário");
+  });
+});

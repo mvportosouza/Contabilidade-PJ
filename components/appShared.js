@@ -7,7 +7,7 @@ const LOGO = "/assets/logo-horizontal.jpeg";
 
 /* ─── Constants ─────────────────────────────────── */
 const MONTHS = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
-const TIPOS_DESP = ["DAS","Pró-Labore","INSS","Taxa","Imposto","Conta","Contabilidade","Escritório Virtual","Material","Outros"];
+const TIPOS_DESP = ["DAS","DARF (INSS + IRRF PF)","Pró-Labore","INSS","Taxa","Imposto","Conta","Contabilidade","Escritório Virtual","Material","Outros"];
 const TIPOS_REC  = ["Recebimento de Clientes","Estorno"];
 const ESPS       = ["Endodontia","Ortodontia"];
 const SAL_MIN    = getSalarioMinimo;
