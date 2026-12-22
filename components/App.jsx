@@ -386,7 +386,17 @@ function App() {
     : "";
   const socioSelectValue = registeredSocio?.cpf || legacySocioOption;
   const selectSocio = (cpf, { proLabore = false } = {}) => {
-    const selected = socios.find(socio => socio.cpf === String(cpf || "").replace(/\D/g, ""));
+    const digits = String(cpf || "").replace(/\D/g, "");
+    const selected = socios.find(socio => socio.cpf === digits);
+    if (!digits) {
+      setForm(current => ({
+        ...current,
+        beneficiarioNome: "",
+        beneficiarioCpf: "",
+        ...(proLabore ? { descricao: "" } : {}),
+      }));
+      return;
+    }
     if (!selected) return;
     setForm(current => ({
       ...current,
@@ -477,8 +487,10 @@ const handleSubmit=async()=>{
     if(!form.valor||!form.data){notify("Informe valor e data.","err");return;}
     if(formTipo==="receita"&&!form.nome){notify("Informe o nome da clínica.","err");return;}
     if(formTipo==="despesa"&&!form.categoria){notify("Selecione o tipo de despesa.","err");return;}
-    if(formTipo==="despesa"&&isProLaboreCategory(form.categoria)&&!editId){
-      if(!form.beneficiarioNome?.trim()||!isValidCpf(form.beneficiarioCpf)){notify("Selecione um sócio cadastrado para o Pró-Labore.","err");return;}
+    if(formTipo==="despesa"&&isProLaboreCategory(form.categoria)){
+      const originalTx=editId?txs.find(tx=>tx.id===editId):null;
+      const requiresPartner=!originalTx||!isProLaboreCategory(originalTx.categoria);
+      if(requiresPartner&&(!form.beneficiarioNome?.trim()||!isValidCpf(form.beneficiarioCpf))){notify("Selecione um sócio cadastrado para o Pró-Labore.","err");return;}
     }
     if(formTipo==="distribuicao"){
       if(!form.beneficiarioNome?.trim()){notify("Informe o beneficiário.","err");return;}
