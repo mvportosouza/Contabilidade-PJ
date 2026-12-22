@@ -1,11 +1,11 @@
 'use client';
 import Image from "next/image";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import { deleteAllAppData, sGet, sSet, replaceState } from "../lib/storage";
 import { updatePassword, deleteAccount } from "../lib/auth";
-import { ACCOUNTING_PL_BY_MONTH, reconcileLegacyAccountingPL } from "../lib/accounting";
-import { BACKUP_VERSION, MAX_BACKUP_BYTES, cryptoId, normalizeBackup, normalizeDateOnly } from "../lib/validators";
-import { calculateMonthlyDividends, withCalculatedDividendHistory } from "../lib/dividends";
+import { ACCOUNTING_PL_BY_MONTH, COMPANY_ACTIVITY_START_DATE, reconcileLegacyAccountingPL, reconcileNoopManualPLOverrides } from "../lib/accounting";
+import { BACKUP_VERSION, MAX_BACKUP_BYTES, cryptoId, formatCnpj, isValidCnpj, isValidCpf, normalizeBackup, normalizeCnpj, normalizeDateOnly, normalizeEmpresa, normalizeMonthKey, normalizeSocio } from "../lib/validators";
+import { calculateMonthlyDividends, distributionObservation, updateDistributionCompanyData, withCalculatedDividendHistory } from "../lib/dividends";
 import { calculateMonthlyFinance } from "../lib/finance";
 import {
   calcINSS,
@@ -13,6 +13,8 @@ import {
   calcRecommendedPL,
   calcTributacao,
 } from "../lib/taxes";
+import { deriveDASPaidMapFromTransactions } from "../lib/dasPayments";
+import { getFixedExpenseObservation, getLaunchSuggestion } from "../lib/transactionSuggestions";
 import {
   LOGO, MONTHS, TIPOS_DESP, TIPOS_REC, ESPS, SAL_MIN, C, iSt,
   fmtBRL, parseBRL, fmtIn, fmtDoc, createBlankForm, formatPhone, formatCep,
@@ -31,6 +33,21 @@ import { PlanejamentoPF } from "./Dashboard/PlanejamentoPF";
 import { TxCard } from "./Transactions/TransactionCard";
 import { supabase } from "../lib/supabaseClient";
 
+function isProLaboreCategory(category) {
+  const normalized = String(category || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  return normalized.includes("pro-labore") || normalized.includes("prolabore");
+}
+
+function proLaboreObservation(data, partnerName) {
+  const normalizedDate = normalizeDateOnly(data);
+  if (!normalizedDate || !partnerName) return "";
+  const [year, month] = normalizedDate.split("-").map(Number);
+  return `Pró-Labore — ${partnerName} — referente ao mês de ${MONTHS[month - 1]} ${year}`;
+}
+function createBlankEmpresa() {
+  return { cnpj:"", inscricaoMunicipal:"", razaoSocial:"", dataAbertura:"", endereco:"", cep:"", email:"", telefone:"" };
+}
+
 function App() {
   const now=new Date();
   const [tab,setTab]=useState("dashboard");
@@ -38,7 +55,12 @@ function App() {
   const [year,setYear]=useState(now.getFullYear());
   const [txs,setTxs]=useState([]);
   const [favs,setFavs]=useState([]);
+  const [socios,setSocios]=useState([]);
+  const [empresa,setEmpresa]=useState(()=>createBlankEmpresa());
+  const [empresaDraft,setEmpresaDraft]=useState(()=>createBlankEmpresa());
   const [plMap,setPlMap]=useState({});
+  const [dasPaidMap,setDasPaidMap]=useState({});
+  const [plInputDirty,setPlInputDirty]=useState(false);
   const [plManual,setPlManual]=useState({});
   const [ctbMap,setCtbMap]=useState({});
   const [irrfMap,setIrrfMap]=useState({});
@@ -55,6 +77,9 @@ function App() {
   const [notaModal,setNotaModal]=useState(null);
   const [drillModal,setDrillModal]=useState(null);
   const [showSettings,setShowSettings]=useState(false);
+  const [showEmpresa,setShowEmpresa]=useState(false);
+  const [showSocios,setShowSocios]=useState(false);
+  const [socioDraft,setSocioDraft]=useState({id:"",nome:"",cpf:""});
   const [showChangePassword,setShowChangePassword]=useState(false);
   const [newPassword,setNewPassword]=useState("");
   const [confirmPassword,setConfirmPassword]=useState("");
@@ -67,16 +92,27 @@ function App() {
   const [toast,setToast]=useState(null);
 
   const [form,setForm]=useState(()=>createBlankForm(now));
+  const [formSuggestion,setFormSuggestion]=useState(null);
+  const [formValueTouched,setFormValueTouched]=useState(false);
+  const [formDescriptionTouched,setFormDescriptionTouched]=useState(false);
   const hydratedRef = useRef(false);
 
   useEffect(()=>{
     (async()=>{
       const t=sortTransactions(withCalculatedDividendHistory(await sGet("pj_tx2")||[]));
       const fv=sortFavorites(await sGet("pj_favs2")||[]);
+      const storedSocios=await sGet("pj_socios")||[];
+      const storedEmpresa=await sGet("pj_empresa")||createBlankEmpresa();
+      const normalizedEmpresa=normalizeEmpresa(storedEmpresa);
       const pl=await sGet("pj_pl")||{};
+      const dasPaid=await sGet("pj_das_paid")||{};
       const pmStored=await sGet("pj_plm")||{};
-      // Reconcilia em memória durante a hidratação, sem gravar no login.
-      const pm=reconcileLegacyAccountingPL(pmStored);
+      // Referências contábeis e cópias idênticas do mapa calculado não são
+      // overrides manuais: limpá-las devolve o campo à atualização automática.
+      const reconciledPL=reconcileLegacyAccountingPL(pmStored);
+      const pm=reconcileNoopManualPLOverrides(reconciledPL);
+      // Hidratação e reconciliação permanecem read-only. A limpeza só é
+      // persistida quando o usuário confirmar uma alteração explícita.
       const ct=await sGet("pj_ctb")||{};
       const storedIrrf=await sGet("pj_irrf")||{};
       const pfOther=await sGet("pj_pf_outros")||{};
@@ -90,13 +126,19 @@ function App() {
       // Os valores de referência são semeados apenas em um estado
       // já existente do usuário. Assim, "Excluir Todos os Dados" realmente
       // deixa a conta sem dados e não recria valores automaticamente.
-      const seededPL = t.length > 0
+      const payrollInputs = t.length > 0
         ? { ...ACCOUNTING_PL_BY_MONTH, ...pm }
         : pm;
-      // Os valores de referência entram no cálculo em memória.
-      // A persistência continua reservada às ações explícitas do usuário.
-      setFavs(fv); setCtbMap(ct); setIrrfMap(irrf); setPfOtherIncomeMap(pfOther); setSaldoDia01Map(saldoMap); setPlManual(seededPL);
-      const updated=await cascadePL(t,seededPL,{persist:false});
+      // Referências históricas alimentam a FS12, mas não travam o campo como manual.
+      setFavs(fv); setSocios(Array.isArray(storedSocios)?storedSocios:[]); setEmpresa(normalizedEmpresa); setEmpresaDraft(normalizedEmpresa); setCtbMap(ct); setIrrfMap(irrf); setPfOtherIncomeMap(pfOther); setSaldoDia01Map(saldoMap); setPlManual(pm); setDasPaidMap(dasPaid);
+      const dasFromTransactions=deriveDASPaidMapFromTransactions(t,dasPaid,payrollInputs,{
+        activityStartDate:COMPANY_ACTIVITY_START_DATE,
+      });
+      const updated=await cascadePL(t,payrollInputs,{
+        persist:false,
+        dasPaidMap:dasFromTransactions,
+        activityStartDate:COMPANY_ACTIVITY_START_DATE,
+      });
       setTxs(t); setPlMap(updated);
        hydratedRef.current = true;
     })();
@@ -104,15 +146,6 @@ function App() {
 
   const plKey=`${year}-${String(month+1).padStart(2,"0")}`;
 
-  useEffect(() => {
-    // O pró-labore informado pela contabilidade tem prioridade sobre o
-    // cálculo automático quando ainda não existe um override manual do usuário.
-    const value = Object.prototype.hasOwnProperty.call(plManual, plKey)
-      ? plManual[plKey]
-      : plMap[plKey];
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setPlIn(storedMoneyInput(value));
-  }, [plKey, plMap, plManual]);
 
   useEffect(() => {
     // Sincroniza o saldo bancário informado para o dia 01 do mês selecionado.
@@ -149,9 +182,18 @@ function App() {
 
   // Mapa efetivo do pró-labore: valores da contabilidade corrigem os meses
   // informados, enquanto um override manual do usuário continua tendo prioridade.
-  const effectivePlMap = { ...plMap, ...plManual };
-
-  const tributacao = calcTributacao(txs, effectivePlMap, year, month, receitas);
+  const effectivePlMap = useMemo(
+    () => ({ ...plMap, ...ACCOUNTING_PL_BY_MONTH, ...plManual }),
+    [plMap,plManual],
+  );
+  const effectiveDasPaidMap = useMemo(
+    () => deriveDASPaidMapFromTransactions(txs,dasPaidMap,effectivePlMap,{
+      activityStartDate:COMPANY_ACTIVITY_START_DATE,
+    }),
+    [txs,dasPaidMap,effectivePlMap],
+  );
+  const taxOptions = { dasPaidMap:effectiveDasPaidMap, activityStartDate:COMPANY_ACTIVITY_START_DATE };
+  const tributacao = calcTributacao(txs, effectivePlMap, year, month, receitas, taxOptions);
   const {
     rbt12,
     mesesAtividade,
@@ -164,11 +206,25 @@ function App() {
   const DAS = tributacao.das;
   const aliq = tributacao.aliquota;
 
-  const PLauto = calcRecommendedPL(txs, effectivePlMap, year, month);
+  const PLauto = calcRecommendedPL(txs, effectivePlMap, year, month, taxOptions);
   const hasManualPL = Object.prototype.hasOwnProperty.call(plManual, plKey);
+  const PLautomatic = Object.prototype.hasOwnProperty.call(ACCOUNTING_PL_BY_MONTH, plKey)
+    ? ACCOUNTING_PL_BY_MONTH[plKey]
+    : PLauto;
   const PLef = hasManualPL
     ? Math.max(0, Number(plManual[plKey]) || 0)
-    : PLauto;
+    : PLautomatic;
+
+  useEffect(() => {
+    // O campo sempre acompanha a sugestão automática até o usuário alterá-lo.
+    // Só uma edição real cria override manual.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setPlIn(storedMoneyInput(PLef));
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setPlInputDirty(false);
+  }, [plKey, PLef]);
+
+
 
   const INSS = calcINSS(PLef);
 
@@ -194,6 +250,8 @@ function App() {
 
   const allYears = [...new Set([
     year,
+    now.getFullYear(),
+    now.getFullYear() + 1,
     ...txs
       .map(t => new Date(t.data + "T12:00:00").getFullYear())
       .filter(Number.isFinite),
@@ -210,10 +268,18 @@ function App() {
     const sorted=sortTransactions(withCalculatedDividendHistory(d));
     setTxs(sorted); await sSet("pj_tx2",sorted);
     const freshM=await sGet("pj_plm")||{};
-    const up=await cascadePL(sorted,freshM);
+    const payrollInputs={...ACCOUNTING_PL_BY_MONTH,...freshM};
+    const dasFromTransactions=deriveDASPaidMapFromTransactions(sorted,dasPaidMap,payrollInputs,{
+      activityStartDate:COMPANY_ACTIVITY_START_DATE,
+    });
+    const up=await cascadePL(sorted,payrollInputs,{
+      dasPaidMap:dasFromTransactions,
+      activityStartDate:COMPANY_ACTIVITY_START_DATE,
+    });
     setPlMap(up);
   };
   const saveFavs=async d=>{const sorted=sortFavorites(d);setFavs(sorted);await sSet("pj_favs2",sorted);};
+  const saveSocios=async d=>{const sorted=[...d].sort((a,b)=>a.nome.localeCompare(b.nome,"pt-BR",{sensitivity:"base"}));setSocios(sorted);await sSet("pj_socios",sorted);};
   const saveCtb=async d=>{setCtbMap(d);await sSet("pj_ctb",d);};
   const saveIrrf=async d=>{setIrrfMap(d);await sSet("pj_irrf",d);};
   const savePfOtherIncome=async d=>{setPfOtherIncomeMap(d);await sSet("pj_pf_outros",d);};
@@ -240,46 +306,235 @@ function App() {
 
   const notify=(msg,type="ok")=>{setToast({msg,type});setTimeout(()=>setToast(null),2800);};
 
+  const resetPLToAutomatic=async()=>{
+    const next={...plManual};
+    delete next[plKey];
+    setPlManual(next);
+    setPlInputDirty(false);
+    await sSet("pj_plm",next);
+    const updated=await cascadePL(txs,{...ACCOUNTING_PL_BY_MONTH,...next},{
+      dasPaidMap:effectiveDasPaidMap,
+      activityStartDate:COMPANY_ACTIVITY_START_DATE,
+    });
+    setPlMap(updated);
+    notify("Pró-labore automático reativado para esta competência.");
+  };
+
   const commitPL=async()=>{
+    if(!plInputDirty) return;
     const raw=plIn.trim();
     if(!raw){
       // Limpar override manual — volta ao automático
       const newManual={...plManual}; delete newManual[plKey];
       setPlManual(newManual); await sSet("pj_plm",newManual);
-      const up=await cascadePL(txs,newManual);
-      setPlMap(up); notify("Voltou ao valor da contabilidade/automático.");
+      setPlInputDirty(false);
+      const up=await cascadePL(txs,{...ACCOUNTING_PL_BY_MONTH,...newManual},{dasPaidMap:effectiveDasPaidMap,activityStartDate:COMPANY_ACTIVITY_START_DATE});
+      setPlMap(up); notify("Voltou ao valor automático/referência contábil.");
       return;
     }
     const v=parseBRL(raw);
-    if(v<SAL_MIN) notify("Abaixo do salário mínimo","warn");
+    if(v<SAL_MIN(year)) notify("Abaixo do salário mínimo","warn");
     // Salva como override manual
     const newManual={...plManual,[plKey]:v};
     setPlManual(newManual); await sSet("pj_plm",newManual);
-    const up=await cascadePL(txs,newManual);
+    setPlInputDirty(false);
+    const up=await cascadePL(txs,{...ACCOUNTING_PL_BY_MONTH,...newManual},{
+      dasPaidMap:effectiveDasPaidMap,
+      activityStartDate:COMPANY_ACTIVITY_START_DATE,
+    });
     setPlMap(up);
-    notify("Pró-labore salvo!");
+    notify("Override manual de pró-labore salvo!");
   };
   const commitCtb=async()=>{ await saveCtb({...ctbMap,[plKey]:parseBRL(ctbIn)}); };
 
+  const saveSocioDraft = async () => {
+    const id = socioDraft.id || cryptoId();
+    const usedIds = new Set(socios.filter(socio => socio.id !== id).map(socio => socio.id));
+    const usedCpfs = new Set(socios.filter(socio => socio.id !== id).map(socio => socio.cpf));
+    let normalized;
+    try {
+      normalized = normalizeSocio({
+        id,
+        nome: String(socioDraft.nome || "").trim(),
+        cpf: String(socioDraft.cpf || "").replace(/\D/g, ""),
+      }, { usedIds, usedCpfs });
+    } catch (error) {
+      notify(error?.message || "Confira o nome completo e o CPF do sócio.", "err");
+      return;
+    }
+    const next = socioDraft.id
+      ? socios.map(socio => socio.id === socioDraft.id ? normalized : socio)
+      : [...socios, normalized];
+    await saveSocios(next);
+    setSocioDraft({id:"",nome:"",cpf:""});
+    notify(socioDraft.id ? "Sócio atualizado." : "Sócio cadastrado.");
+  };
+
+  const saveEmpresaDraft = async () => {
+    let normalized;
+    try { normalized = normalizeEmpresa(empresaDraft); }
+    catch (error) { notify(error?.message || "Confira os dados da empresa.", "err"); return; }
+    const distributions = txs.filter(tx => tx.tipo === "distribuicao");
+    const updatedTxs = updateDistributionCompanyData(txs, normalized.cnpj);
+    const changedCount = distributions.filter(tx => (
+      tx.descricao !== distributionObservation(tx.data)
+      || (normalized.cnpj && String(tx.pjCnpj || "").toUpperCase() !== normalized.cnpj)
+    )).length;
+    setEmpresa(normalized);
+    setEmpresaDraft(normalized);
+    await sSet("pj_empresa", normalized);
+    if (distributions.length) {
+      const sorted = sortTransactions(updatedTxs);
+      setTxs(sorted);
+      await sSet("pj_tx2", sorted);
+    }
+    setShowEmpresa(false);
+    notify(distributions.length
+      ? `Dados da empresa salvos. ${changedCount} lançamento(s) de distribuição atualizado(s).`
+      : "Dados da empresa salvos.");
+  };
+
+  const deleteSocio = async id => {
+    const socio = socios.find(item => item.id === id);
+    if (!socio) return;
+    if (!window.confirm(`Excluir o sócio ${socio.nome} do cadastro?\n\nOs lançamentos já salvos manterão o nome e o CPF registrados.`)) return;
+    await saveSocios(socios.filter(item => item.id !== id));
+    if (socioDraft.id === id) setSocioDraft({id:"",nome:"",cpf:""});
+    notify("Sócio removido do cadastro.");
+  };
+
   /* ── Form ── */
-  const openNew=tipo=>{setEditId(null);setFormTipo(tipo);setForm(createBlankForm());setShowForm(true);};
+  const getFormSuggestion=(tipo,categoria,data)=>getLaunchSuggestion({
+    tipo,categoria,data,transactions:txs,effectivePlMap,plManualMap:plManual,
+    accountingPlMap:ACCOUNTING_PL_BY_MONTH,irrfMap,taxOptions,
+  });
+  const suggestionToInput=value=>fmtIn(String(Math.round((Number(value)||0)*100)));
+  const activeFixedObservation = formTipo === "despesa"
+    ? getFixedExpenseObservation(form.categoria, form.data)
+    : null;
+  const registeredSocio = socios.find(socio => socio.cpf === String(form.beneficiarioCpf || "").replace(/\D/g, ""));
+  const legacySocioOption = editId && form.beneficiarioCpf
+    && (!registeredSocio || registeredSocio.nome !== form.beneficiarioNome)
+    ? `legacy:${String(form.beneficiarioCpf).replace(/\D/g, "")}`
+    : "";
+  const socioSelectValue = legacySocioOption || registeredSocio?.cpf || "";
+  const selectSocio = (cpf, { proLabore = false } = {}) => {
+    const digits = String(cpf || "").replace(/\D/g, "");
+    const selected = socios.find(socio => socio.cpf === digits);
+    if (!digits) {
+      setForm(current => ({
+        ...current,
+        beneficiarioNome: "",
+        beneficiarioCpf: "",
+        ...(proLabore ? { descricao: "" } : {}),
+      }));
+      return;
+    }
+    if (!selected) return;
+    setForm(current => ({
+      ...current,
+      beneficiarioNome: selected.nome,
+      beneficiarioCpf: selected.cpf,
+      ...(proLabore ? { descricao: proLaboreObservation(current.data, selected.nome) } : {}),
+    }));
+  };
+  const openNew=tipo=>{
+    const blank=createBlankForm();
+    const suggestion=getFormSuggestion(tipo,"",blank.data);
+    const suggestedInitial=suggestion
+      ? {...blank,valor:suggestionToInput(suggestion.amount),descricao:suggestion.description||blank.descricao}
+      : blank;
+    const initial=tipo==="distribuicao"
+      ? {...suggestedInitial,pjCnpj:empresa.cnpj,descricao:distributionObservation(blank.data)}
+      : suggestedInitial;
+    setEditId(null);setFormTipo(tipo);setForm(initial);setFormSuggestion(suggestion);
+    setFormValueTouched(false);setFormDescriptionTouched(false);setShowForm(true);
+  };
   const openEdit=tx=>{
     setEditId(tx.id);setFormTipo(tx.tipo);
+    setFormSuggestion(null);setFormValueTouched(true);setFormDescriptionTouched(true);
     setForm({valor:fmtIn(String(Math.round(tx.valor*100))),data:tx.data,nome:tx.nome||"",cnpj:tx.cnpj||"",telefone:tx.telefone||"",cep:tx.cep||"",endereco:tx.endereco||"",email:tx.email||"",especialidade:tx.especialidade||"",dente:tx.dente||"",categoria:tx.categoria||"",descricao:tx.descricao||"",notaGerada:tx.notaGerada||false,numeroNota:tx.numeroNota||"",dataEmissao:tx.dataEmissao||"",taxaISS:tx.taxaISS||"",informadoContab:tx.informadoContab||false,recebido:tx.recebido!==false,
       cnae:tx.cnae||"8630-5/04",codigoServico:tx.codigoServico||"04.12.01",nbs:tx.nbs||"1.2301.23.00",indOp:tx.indOp||"030102",
       descontoAtivo:tx.descontoAtivo===true,descontoTipo:tx.descontoTipo||"valor",descontoValor:tx.descontoValor||"",issMunicipal:tx.issMunicipal===true,descricaoServico:tx.descricaoServico||"",
       saveAsFav:false,
-      beneficiarioNome:tx.beneficiarioNome||tx.nome||"",beneficiarioCpf:tx.beneficiarioCpf||"",
-      pjCnpj:tx.pjCnpj||tx.cnpj||"",origemLucro:tx.origemLucro||"apurados_2026",
+      beneficiarioNome:tx.beneficiarioNome||(tx.tipo==="distribuicao"?tx.nome||"":""),beneficiarioCpf:tx.beneficiarioCpf||"",
+      pjCnpj:tx.tipo==="distribuicao"?(empresa.cnpj||tx.pjCnpj||tx.cnpj||""):"",origemLucro:tx.origemLucro||"apurados_2026",
+      ...(tx.tipo==="distribuicao"?{descricao:distributionObservation(tx.data)}:{}),
       aprovacaoDistribuicao:tx.aprovacaoDistribuicao||"",pagamentoPrevistoOriginal:tx.pagamentoPrevistoOriginal||""});
     setShowForm(true);
+  };
+  const handleExpenseCategoryChange=category=>{
+    if(editId){
+      const fixedObservation=getFixedExpenseObservation(category,form.data);
+      const leavingProLabore=isProLaboreCategory(form.categoria)&&!isProLaboreCategory(category);
+      const leavingManagedObservation=Boolean(
+        (getFixedExpenseObservation(form.categoria,form.data)||isProLaboreCategory(form.categoria))
+        && !fixedObservation && !isProLaboreCategory(category)
+      );
+      setForm(f=>({...f,categoria:category,nome:category,
+        ...(fixedObservation?{descricao:fixedObservation}:(
+          isProLaboreCategory(category)&&f.beneficiarioNome
+            ? {descricao:proLaboreObservation(f.data,f.beneficiarioNome)}
+            : (leavingManagedObservation?{descricao:""}:{})
+        )),
+        ...(leavingProLabore?{beneficiarioNome:"",beneficiarioCpf:""}:{})
+      }));
+      return;
+    }
+    const suggestion=getFormSuggestion("despesa",category,form.data);
+    const fixedObservation=getFixedExpenseObservation(category,form.data);
+    const leavingProLabore=isProLaboreCategory(form.categoria)&&!isProLaboreCategory(category);
+    const leavingManagedObservation=Boolean(
+      (getFixedExpenseObservation(form.categoria,form.data)||isProLaboreCategory(form.categoria))
+      && !fixedObservation && !isProLaboreCategory(category)
+    );
+    setForm(f=>({...f,categoria:category,nome:category,
+      ...(!formValueTouched&&suggestion?{valor:suggestionToInput(suggestion.amount)}:{}),
+      ...(fixedObservation?{descricao:fixedObservation}:(
+        isProLaboreCategory(category)&&f.beneficiarioNome
+          ? {descricao:proLaboreObservation(f.data,f.beneficiarioNome)}
+          : (leavingManagedObservation?{descricao:""}:(!formDescriptionTouched&&suggestion?{descricao:suggestion.description||""}:{}))
+      )),
+      ...(leavingProLabore?{beneficiarioNome:"",beneficiarioCpf:""}:{}),
+    }));
+    setFormSuggestion(suggestion);
+  };
+  const handleFormDateChange=date=>{
+    if(editId){
+      const fixedObservation=formTipo==="despesa"?getFixedExpenseObservation(form.categoria,date):null;
+      setForm(f=>({...f,data:date,
+        ...(fixedObservation?{descricao:fixedObservation}:(
+          formTipo==="despesa"&&isProLaboreCategory(form.categoria)&&f.beneficiarioNome
+            ? {descricao:proLaboreObservation(date,f.beneficiarioNome)}
+            : {}
+        ))
+      }));
+      return;
+    }
+    const suggestion=getFormSuggestion(formTipo,formTipo==="despesa"?form.categoria:"",date);
+    const fixedObservation=formTipo==="despesa"?getFixedExpenseObservation(form.categoria,date):null;
+    setForm(f=>({...f,data:date,
+      ...(suggestion&&!formValueTouched?{valor:suggestionToInput(suggestion.amount)}:{}),
+      ...(fixedObservation?{descricao:fixedObservation}:(
+        isProLaboreCategory(form.categoria)&&f.beneficiarioNome
+          ? {descricao:proLaboreObservation(date,f.beneficiarioNome)}
+          : (suggestion&&!formDescriptionTouched?{descricao:suggestion.description||""}:{})
+      )),
+      ...(formTipo==="distribuicao"?{descricao:distributionObservation(date)}:{}),
+    }));
+    setFormSuggestion(suggestion);
+  };
+  const applyFormSuggestion=()=>{
+    if(!formSuggestion) return;
+    setForm(f=>({...f,valor:suggestionToInput(formSuggestion.amount),
+      ...(!formDescriptionTouched?{descricao:formSuggestion.description||""}:{})}));
+    setFormValueTouched(false);
   };
 const handleSubmit=async()=>{
     // Wait for the initial asynchronous storage hydration. Without this
     // guard, a very fast first submission can race with the hydration effect
     // and have its newly saved favorite overwritten in React state.
-    const hydrationDeadline = Date.now() + 15_000;
-    while (!hydratedRef.current && Date.now() < hydrationDeadline) {
+    for (let attempt = 0; attempt < 300 && !hydratedRef.current; attempt += 1) {
       await new Promise(resolve => setTimeout(resolve, 50));
     }
     if (!hydratedRef.current) {
@@ -289,14 +544,24 @@ const handleSubmit=async()=>{
     if(!form.valor||!form.data){notify("Informe valor e data.","err");return;}
     if(formTipo==="receita"&&!form.nome){notify("Informe o nome da clínica.","err");return;}
     if(formTipo==="despesa"&&!form.categoria){notify("Selecione o tipo de despesa.","err");return;}
+    if(formTipo==="despesa"&&isProLaboreCategory(form.categoria)){
+      const originalTx=editId?txs.find(tx=>tx.id===editId):null;
+      const requiresPartner=!originalTx||!isProLaboreCategory(originalTx.categoria);
+      if(requiresPartner&&(!form.beneficiarioNome?.trim()||!isValidCpf(form.beneficiarioCpf))){notify("Selecione um sócio cadastrado para o Pró-Labore.","err");return;}
+    }
     if(formTipo==="distribuicao"){
       if(!form.beneficiarioNome?.trim()){notify("Informe o beneficiário.","err");return;}
-      if(String(form.beneficiarioCpf||"").replace(/\D/g,"").length!==11){notify("Informe um CPF válido do beneficiário.","err");return;}
-      if(String(form.pjCnpj||"").replace(/\D/g,"").length!==14){notify("Informe o CNPJ da PJ pagadora.","err");return;}
+      if(!editId&&!isValidCpf(form.beneficiarioCpf)){notify("Selecione um beneficiário com CPF válido no cadastro de Sócios.","err");return;}
+      if(editId&&String(form.beneficiarioCpf||"").replace(/\D/g,"").length!==11){notify("O CPF salvo para este beneficiário está incompleto.","err");return;}
+      if(!isValidCnpj(empresa.cnpj)){notify("Cadastre um CNPJ válido em Configurações → Dados da Empresa.","err");return;}
       if(form.origemLucro==="anteriores_2025" && (!form.aprovacaoDistribuicao || form.aprovacaoDistribuicao > "2025-12-31" || !form.pagamentoPrevistoOriginal || form.pagamentoPrevistoOriginal < "2026-01-01" || form.pagamentoPrevistoOriginal > "2028-12-31")){notify("Para usar o tratamento de lucro anterior, informe aprovação até 31/12/2025 e pagamento original entre 2026 e 2028.","err");return;}
     }
     const valor=parseBRL(form.valor); if(valor<=0){notify("Valor inválido.","err");return;}
-    const normalizedData = normalizeDateOnly(form.data); if(!normalizedData){notify("Data inválida.","err");return;} const tx={id:editId||cryptoId(),tipo:formTipo,valor,data:normalizedData,nome:form.nome||form.categoria||(formTipo==="distribuicao"?"Distribuição de Lucros":""),cnpj:form.cnpj,telefone:form.telefone,cep:form.cep,endereco:form.endereco,email:form.email,especialidade:form.especialidade,dente:form.dente,categoria:form.categoria,descricao:form.descricao,notaGerada:form.notaGerada,numeroNota:form.notaGerada?form.numeroNota:"",dataEmissao:form.notaGerada?(normalizeDateOnly(form.dataEmissao)||""):"",taxaISS:form.notaGerada?form.taxaISS:"",informadoContab:form.notaGerada?form.informadoContab:false,
+    const normalizedData = normalizeDateOnly(form.data); if(!normalizedData){notify("Data inválida.","err");return;}
+    const fixedObservation=formTipo==="despesa"?getFixedExpenseObservation(form.categoria,normalizedData):null;
+    const savedDescription=formTipo==="distribuicao"?distributionObservation(normalizedData):(fixedObservation||form.descricao);
+    const isProLaboreLaunch=formTipo==="despesa"&&isProLaboreCategory(form.categoria);
+    const tx={id:editId||cryptoId(),tipo:formTipo,valor,data:normalizedData,nome:form.nome||form.categoria||(formTipo==="distribuicao"?"Distribuição de Lucros":""),cnpj:form.cnpj,telefone:form.telefone,cep:form.cep,endereco:form.endereco,email:form.email,especialidade:form.especialidade,dente:form.dente,categoria:form.categoria,descricao:savedDescription,notaGerada:form.notaGerada,numeroNota:form.notaGerada?form.numeroNota:"",dataEmissao:form.notaGerada?(normalizeDateOnly(form.dataEmissao)||""):"",taxaISS:form.notaGerada?form.taxaISS:"",informadoContab:form.notaGerada?form.informadoContab:false,
       recebido:formTipo==="receita"?form.recebido!==false:true,
       cnae:formTipo==="receita"?(form.cnae||"8630-5/04"):"",
       codigoServico:formTipo==="receita"?(form.codigoServico||"04.12.01"):"",
@@ -307,9 +572,9 @@ const handleSubmit=async()=>{
       descontoValor:formTipo==="receita"?(form.descontoValor||""):"",
       issMunicipal:formTipo==="receita"?form.issMunicipal===true:false,
       descricaoServico:formTipo==="receita"?(form.descricaoServico||form.descricao||""):"",
-      beneficiarioNome:formTipo==="distribuicao"?(form.beneficiarioNome||""):"",
-      beneficiarioCpf:formTipo==="distribuicao"?(form.beneficiarioCpf||""):"",
-      pjCnpj:formTipo==="distribuicao"?(form.pjCnpj||""):"",
+      beneficiarioNome:(formTipo==="distribuicao"||isProLaboreLaunch)?(form.beneficiarioNome||""):"",
+      beneficiarioCpf:(formTipo==="distribuicao"||isProLaboreLaunch)?String(form.beneficiarioCpf||"").replace(/\D/g,""):"",
+      pjCnpj:formTipo==="distribuicao"?(empresa.cnpj||""):"",
       origemLucro:formTipo==="distribuicao"?(form.origemLucro||"apurados_2026"):"",
       aprovacaoDistribuicao:formTipo==="distribuicao"?(normalizeDateOnly(form.aprovacaoDistribuicao)||""):"",
       pagamentoPrevistoOriginal:formTipo==="distribuicao"?(normalizeDateOnly(form.pagamentoPrevistoOriginal)||""):"",
@@ -336,7 +601,7 @@ const handleSubmit=async()=>{
   const delTx=async id=>{await saveTxs(txs.filter(t=>t.id!==id));notify("Removido.");};
   const applyFav=fav=>{
     if(fav.tipo==="receita") setForm(f=>({...f,nome:fav.nome,cnpj:fav.cnpj||"",telefone:fav.telefone||"",cep:fav.cep||"",endereco:fav.endereco||"",email:fav.email||"",especialidade:fav.especialidade||"",categoria:fav.categoria||""}));
-    else setForm(f=>({...f,categoria:fav.nome}));
+    else handleExpenseCategoryChange(fav.nome);
     setShowFavPick(false);
   };
 
@@ -500,12 +765,15 @@ const handleSubmit=async()=>{
     schema:"contabilidade-pj-backup",
     txs,
     favs,
+    socios,
+    empresa,
     plMap,
     plManual,
     ctbMap,
     irrfMap,
     pfOtherIncomeMap,
     saldoMap:saldoDia01Map,
+    dasPaidMap,
     exportedAt:new Date().toISOString(),
   });
 
@@ -572,27 +840,38 @@ const handleSubmit=async()=>{
       // Strict validation happens before any write, including type checks,
       // version/schema checks, unknown-field checks and collection limits.
       const d=normalizeBackup(backupData);
-      const {txs:txData,favs:favData,plMap:plData,plManual:manualData,ctbMap:ctbData,irrfMap:irrfData,pfOtherIncomeMap:pfOtherData,saldoMap:saldoData}=d;
-      const up=await cascadePL(txData,manualData,{persist:false});
+      const {txs:txData,favs:favData,socios:socioData,empresa:empresaData,plMap:plData,plManual:manualData,ctbMap:ctbData,irrfMap:irrfData,pfOtherIncomeMap:pfOtherData,saldoMap:saldoData,dasPaidMap:dasPaidData}=d;
+      const payrollInputs={...ACCOUNTING_PL_BY_MONTH,...manualData};
+      const dasFromTransactions=deriveDASPaidMapFromTransactions(txData,dasPaidData,payrollInputs,{
+        activityStartDate:COMPANY_ACTIVITY_START_DATE,
+      });
+      const up=await cascadePL(txData,payrollInputs,{persist:false,dasPaidMap:dasFromTransactions,activityStartDate:COMPANY_ACTIVITY_START_DATE});
 
       // One storage transaction replaces the complete application state.
       // No individual backup field is persisted before this point.
       await replaceState({
         pj_tx2:txData,
         pj_favs2:favData,
+        pj_socios:socioData,
+        pj_empresa:empresaData,
         pj_pl:up,
         pj_plm:manualData,
         pj_ctb:ctbData,
         pj_irrf:irrfData,
         pj_pf_outros:pfOtherData,
         pj_saldos:saldoData,
+        pj_das_paid:dasPaidData,
       });
 
       setFavs(favData);
+      setSocios(socioData);
+      setEmpresa(empresaData);
+      setEmpresaDraft(empresaData);
       setCtbMap(ctbData);
       setIrrfMap(irrfData);
       setPfOtherIncomeMap(pfOtherData);
       setSaldoDia01Map(saldoData);
+      setDasPaidMap(dasPaidData);
       setPlManual(manualData);
       setTxs(txData);
       setPlMap(up);
@@ -677,7 +956,9 @@ const handleSubmit=async()=>{
             totalObrig={totalObrig} C={C} fmtBRL={fmtMoney} openTaxation={openTaxation}
             setNotaModal={setNotaModal} dividendSummary={dividendSummary}
             contasPagar={getPreviousMonthPayables({
-              txs, effectivePlMap, ctbMap, irrfMap, year, month, calcTributacao, calcIRRF
+              txs, effectivePlMap, plManualMap:plManual, accountingPlMap:ACCOUNTING_PL_BY_MONTH,
+              ctbMap, irrfMap, year, month, calcTributacao, calcIRRF,
+              dasPaidMap:effectiveDasPaidMap, activityStartDate:COMPANY_ACTIVITY_START_DATE
             })}
           />
         )}
@@ -754,13 +1035,18 @@ const handleSubmit=async()=>{
             <Field label="E-mail"><input value={form.email||""} onChange={e=>setForm(f=>({...f,email:e.target.value}))} placeholder="email@exemplo.com" inputMode="email" style={iSt}/></Field>
           </> : formTipo==="distribuicao" ? <>
             <Field label="Beneficiário *">
-              <input value={form.beneficiarioNome} onChange={e=>setForm(f=>({...f,beneficiarioNome:e.target.value}))} placeholder="Nome do sócio / beneficiário" style={iSt}/>
+              <select value={socioSelectValue} onChange={e=>selectSocio(e.target.value)} style={iSt}>
+                <option value="">Selecione o beneficiário</option>
+                {socios.map(socio=><option key={socio.id} value={socio.cpf}>{socio.nome}</option>)}
+                {legacySocioOption&&<option value={legacySocioOption}>{form.beneficiarioNome} · cadastro anterior</option>}
+              </select>
+              {socios.length===0&&<p style={{margin:"5px 0 0",fontSize:10,color:C.muted}}>Cadastre os sócios em Configurações → Sócios.</p>}
             </Field>
             <Field label="CPF do Beneficiário *">
-              <input value={form.beneficiarioCpf} onChange={e=>setForm(f=>({...f,beneficiarioCpf:fmtDoc(e.target.value)}))} placeholder="000.000.000-00" inputMode="numeric" style={iSt}/>
+              <input value={form.beneficiarioCpf?fmtDoc(form.beneficiarioCpf):""} readOnly aria-readonly="true" placeholder="Preenchido ao selecionar o beneficiário" style={{...iSt,background:"#F7F5F2",color:C.muted}}/>
             </Field>
             <Field label="CNPJ da PJ Pagadora *">
-              <input value={form.pjCnpj} onChange={e=>setForm(f=>({...f,pjCnpj:fmtDoc(e.target.value)}))} placeholder="00.000.000/0000-00" inputMode="numeric" style={iSt}/>
+              <input value={empresa.cnpj?formatCnpj(empresa.cnpj):""} readOnly aria-readonly="true" placeholder="Cadastre em Configurações → Dados da Empresa" style={{...iSt,background:"#F7F5F2",color:C.muted}}/>
             </Field>
             <Field label="Origem do Lucro *">
               <div style={{display:"flex",gap:8}}>
@@ -780,25 +1066,54 @@ const handleSubmit=async()=>{
               </div>
             </>}
             <Field label="Descrição">
-              <input value={form.descricao} onChange={e=>setForm(f=>({...f,descricao:e.target.value}))} placeholder="Ex: Distribuição de lucros" style={iSt}/>
+              <input value={distributionObservation(form.data)} readOnly aria-readonly="true" placeholder="Distribuição de Lucros referente ao mês atual" style={{...iSt,background:"#F7F5F2",color:C.muted}}/>
             </Field>
           </> : <>
             <Field label="Tipo de Despesa *">
-              <select value={form.categoria} onChange={e=>setForm(f=>({...f,categoria:e.target.value,nome:e.target.value}))} style={{...iSt,color:form.categoria?C.text:"#AAA"}}>
+              <select value={form.categoria} onChange={e=>handleExpenseCategoryChange(e.target.value)} style={{...iSt,color:form.categoria?C.text:"#AAA"}}>
                 <option value="">Selecione...</option>
                 {TIPOS_DESP.map(t=><option key={t} value={t}>{t}</option>)}
               </select>
             </Field>
-            <Field label="Observação"><input value={form.descricao} onChange={e=>setForm(f=>({...f,descricao:e.target.value}))} placeholder="Detalhes opcionais" style={iSt}/></Field>
+            {(form.categoria==="DAS" || String(form.categoria||"").toUpperCase().includes("DARF")) && <p style={{margin:"-3px 0 9px",fontSize:11,color:C.navyMid,lineHeight:1.5,background:C.navyLight,borderRadius:9,padding:"8px 10px"}}>O valor sugerido corresponde à competência do mês anterior à data de pagamento. Confira e edite antes de salvar; o lançamento será a baixa do pagamento.</p>}
+            {isProLaboreCategory(form.categoria) ? (
+              <Field label="Observação — Sócio *">
+                <select value={socioSelectValue} onChange={e=>selectSocio(e.target.value,{proLabore:true})} style={iSt}>
+                  <option value="">Selecione o sócio</option>
+                  {socios.map(socio=><option key={socio.id} value={socio.cpf}>{socio.nome}</option>)}
+                  {legacySocioOption&&<option value={legacySocioOption}>{form.beneficiarioNome} · cadastro anterior</option>}
+                </select>
+                {socios.length===0&&<p style={{margin:"5px 0 0",fontSize:10,color:C.muted}}>Cadastre os sócios em Configurações → Sócios.</p>}
+              </Field>
+            ) : (form.categoria==="DAS" || String(form.categoria||"").toUpperCase().includes("DARF") || String(form.categoria||"").toLowerCase().startsWith("contabilidade")) ? (
+              <Field label="Observação">
+                <input value={activeFixedObservation||form.descricao} readOnly aria-readonly="true" style={{...iSt,background:"#F7F5F2",color:C.muted}}/>
+              </Field>
+            ) : (
+              <Field label="Observação"><input value={form.descricao} onChange={e=>{setForm(f=>({...f,descricao:e.target.value}));setFormDescriptionTouched(true);}} placeholder="Detalhes opcionais" style={iSt}/></Field>
+            )}
           </>}
 
           <Field label="Valor *">
             <div style={{position:"relative"}}>
               <span style={{position:"absolute",left:13,top:"50%",transform:"translateY(-50%)",color:C.muted,fontSize:14}}>R$</span>
-              <input value={form.valor} onChange={e=>setForm(f=>({...f,valor:fmtIn(e.target.value)}))} placeholder="0,00" inputMode="numeric" style={{...iSt,paddingLeft:38}}/>
+              <input value={form.valor} onChange={e=>{setForm(f=>({...f,valor:fmtIn(e.target.value)}));setFormValueTouched(true);}} placeholder="0,00" inputMode="numeric" style={{...iSt,paddingLeft:38}}/>
             </div>
           </Field>
-          <Field label="Data *"><input type="date" value={form.data} onChange={e=>setForm(f=>({...f,data:e.target.value}))} style={iSt}/></Field>
+          {!editId && formSuggestion && (
+            <div style={{background:formTipo==="distribuicao"?"#F8F1E5":C.navyLight,borderRadius:10,padding:"10px 12px",marginTop:-5,marginBottom:12}}>
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8}}>
+                <p style={{margin:0,fontSize:12,fontWeight:"700",color:formTipo==="distribuicao"?"#795E2D":C.navyMid}}>
+                  Valor sugerido: {fmtMoney(formSuggestion.amount)}
+                </p>
+                <button type="button" onClick={applyFormSuggestion} style={{border:"none",borderRadius:8,padding:"6px 9px",background:"white",color:formTipo==="distribuicao"?"#795E2D":C.navyMid,fontSize:10,fontWeight:"700",cursor:"pointer",whiteSpace:"nowrap"}}>
+                  Aplicar sugestão
+                </button>
+              </div>
+              <p style={{margin:"5px 0 0",fontSize:10,lineHeight:1.5,color:formTipo==="distribuicao"?"#795E2D":C.navyMid}}>{formSuggestion.hint}</p>
+            </div>
+          )}
+          <Field label="Data *"><input type="date" value={form.data} onChange={e=>handleFormDateChange(e.target.value)} style={iSt}/></Field>
 
           {formTipo==="receita" && <>
             <Field label="Descrição do Serviço">
@@ -1026,9 +1341,10 @@ const handleSubmit=async()=>{
                 <div><p style={{margin:0,fontSize:13,fontWeight:"600",color:C.text}}>Pró-labore</p><p style={{margin:"2px 0 0",fontSize:11,color:C.muted}}>Fator R: {(fatorR*100).toFixed(2)}% · conforme contabilidade</p></div>
                 <p style={{margin:0,fontSize:15,fontWeight:"bold",color:C.navyMid}}>{fmtMoney(PLef)}</p>
               </div>
-              <MoneyIn value={plIn||fmtIn(String(Math.round(PLef*100)))} onChange={setPlIn} onBlur={commitPL} placeholder={fmtIn(String(Math.round(PLauto*100)))}/>
+              <MoneyIn value={plIn} onChange={value=>{setPlIn(value);setPlInputDirty(true);}} onBlur={commitPL} placeholder={fmtIn(String(Math.round(PLauto*100)))}/>
+              {hasManualPL&&<button type="button" onClick={resetPLToAutomatic} style={{marginTop:6,padding:"6px 9px",borderRadius:7,border:"1px solid "+C.border,background:"#fff",color:C.navyMid,fontSize:11,fontWeight:600}}>Usar valor automático ({fmtMoney(PLauto)})</button>}
               <div style={{background:C.navyLight,borderRadius:10,padding:"8px 12px",marginTop:8}}>
-                <p style={{margin:0,fontSize:11,color:C.navyMid,lineHeight:1.5}}>🔒 Automático: pró-labore planejado para levar o próximo Fator R a ≥ 28%, considerando folha + CPP · Deixe em branco para usar o valor automático</p>
+                <p style={{margin:0,fontSize:11,color:C.navyMid,lineHeight:1.4}}>🔒 Cálculo automático. Edite apenas se precisar ajustar manualmente.</p>
               </div>
             </div>
             <Div/>
@@ -1194,6 +1510,94 @@ const handleSubmit=async()=>{
         </Modal>
       )}
 
+      {/* Dados da Empresa Modal */}
+      {showEmpresa && (
+        <Modal onClose={()=>setShowEmpresa(false)}>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:18}}>
+            <div>
+              <h2 style={{margin:0,fontSize:18,color:C.navy,fontWeight:"normal"}}>🏢 Dados da Empresa</h2>
+              <p style={{margin:"4px 0 0",fontSize:11,color:C.muted}}>Informações cadastrais da pessoa jurídica pagadora.</p>
+            </div>
+            <CloseBtn onClick={()=>setShowEmpresa(false)}/>
+          </div>
+          <div style={{background:"white",border:`1px solid ${C.border}`,borderRadius:14,padding:14,marginBottom:16}}>
+            <Field label="CNPJ">
+              <input value={empresaDraft.cnpj?formatCnpj(empresaDraft.cnpj):""} onChange={e=>setEmpresaDraft(v=>({...v,cnpj:normalizeCnpj(e.target.value).slice(0,14)}))} placeholder="00.000.000/0000-00" autoCapitalize="characters" maxLength={18} style={iSt}/>
+            </Field>
+            <Field label="Inscrição Municipal">
+              <input value={empresaDraft.inscricaoMunicipal} onChange={e=>setEmpresaDraft(v=>({...v,inscricaoMunicipal:e.target.value}))} placeholder="Inscrição Municipal" style={iSt}/>
+            </Field>
+            <Field label="Razão Social">
+              <input value={empresaDraft.razaoSocial} onChange={e=>setEmpresaDraft(v=>({...v,razaoSocial:e.target.value}))} placeholder="Razão Social" style={iSt}/>
+            </Field>
+            <Field label="Data de Abertura">
+              <input type="date" value={empresaDraft.dataAbertura} onChange={e=>setEmpresaDraft(v=>({...v,dataAbertura:e.target.value}))} style={iSt}/>
+            </Field>
+            <Field label="Endereço">
+              <input value={empresaDraft.endereco} onChange={e=>setEmpresaDraft(v=>({...v,endereco:e.target.value}))} placeholder="Endereço completo" style={iSt}/>
+            </Field>
+            <Field label="CEP">
+              <input value={empresaDraft.cep} onChange={e=>setEmpresaDraft(v=>({...v,cep:formatCep(e.target.value)}))} placeholder="00000-000" inputMode="numeric" style={iSt}/>
+            </Field>
+            <Field label="E-mail">
+              <input type="email" value={empresaDraft.email} onChange={e=>setEmpresaDraft(v=>({...v,email:e.target.value}))} placeholder="empresa@exemplo.com.br" autoCapitalize="none" style={iSt}/>
+            </Field>
+            <Field label="Telefone">
+              <input value={empresaDraft.telefone} onChange={e=>setEmpresaDraft(v=>({...v,telefone:formatPhone(e.target.value)}))} placeholder="(00) 00000-0000" inputMode="tel" style={iSt}/>
+            </Field>
+          </div>
+          <button onClick={saveEmpresaDraft} style={{width:"100%",background:`linear-gradient(135deg,${C.navy},${C.navyMid})`,border:"none",borderRadius:14,padding:14,color:"white",fontFamily:"inherit",fontSize:14,fontWeight:"700",cursor:"pointer"}}>
+            Salvar dados da empresa
+          </button>
+        </Modal>
+      )}
+
+      {/* Socios Modal */}
+      {showSocios && (
+        <Modal onClose={()=>setShowSocios(false)}>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:18}}>
+            <div>
+              <h2 style={{margin:0,fontSize:18,color:C.navy,fontWeight:"normal"}}>👥 Cadastro de Sócios</h2>
+              <p style={{margin:"4px 0 0",fontSize:11,color:C.muted}}>Nome completo e CPF para Pró-Labore e distribuição de lucros.</p>
+            </div>
+            <CloseBtn onClick={()=>setShowSocios(false)}/>
+          </div>
+
+          <div style={{background:"white",border:`1px solid ${C.border}`,borderRadius:14,padding:14,marginBottom:16}}>
+            <Field label="Nome completo *">
+              <input value={socioDraft.nome} onChange={e=>setSocioDraft(v=>({...v,nome:e.target.value}))} placeholder="Nome completo do sócio" style={iSt}/>
+            </Field>
+            <Field label="CPF *">
+              <input value={socioDraft.cpf} onChange={e=>setSocioDraft(v=>({...v,cpf:fmtDoc(e.target.value.replace(/\D/g,"").slice(0,11))}))} placeholder="000.000.000-00" inputMode="numeric" style={iSt}/>
+            </Field>
+            <div style={{display:"flex",gap:8}}>
+              <button onClick={saveSocioDraft} style={{flex:1,background:`linear-gradient(135deg,${C.navy},${C.navyMid})`,border:"none",borderRadius:12,padding:13,color:"white",fontFamily:"inherit",fontSize:13,fontWeight:"700",cursor:"pointer"}}>
+                {socioDraft.id?"Salvar alterações":"Cadastrar sócio"}
+              </button>
+              {socioDraft.id&&<button onClick={()=>setSocioDraft({id:"",nome:"",cpf:""})} style={{background:C.navyLight,border:"none",borderRadius:12,padding:"13px 14px",color:C.navyMid,fontFamily:"inherit",fontSize:12,fontWeight:"700",cursor:"pointer"}}>Cancelar</button>}
+            </div>
+          </div>
+
+          <SmLabel style={{marginBottom:10}}>Sócios cadastrados · {socios.length}</SmLabel>
+          {socios.length===0 ? (
+            <div style={{textAlign:"center",padding:"22px 10px",color:C.muted,background:"white",borderRadius:12}}>
+              <p style={{margin:0,fontSize:13}}>Nenhum sócio cadastrado.</p>
+            </div>
+          ) : [...socios].sort((a,b)=>a.nome.localeCompare(b.nome,"pt-BR")).map(socio=>(
+            <div key={socio.id} style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,background:"white",border:`1px solid ${C.border}`,borderRadius:12,padding:"11px 12px",marginBottom:8}}>
+              <div style={{minWidth:0}}>
+                <p style={{margin:0,fontSize:13,fontWeight:"700",color:C.text}}>{socio.nome}</p>
+                <p style={{margin:"3px 0 0",fontSize:11,color:C.muted,fontFamily:"monospace"}}>{fmtDoc(socio.cpf)}</p>
+              </div>
+              <div style={{display:"flex",gap:6,flexShrink:0}}>
+                <button onClick={()=>setSocioDraft({...socio})} style={{background:C.navyLight,border:"none",borderRadius:8,padding:"7px 9px",color:C.navyMid,fontFamily:"inherit",fontSize:11,fontWeight:"700",cursor:"pointer"}}>Editar</button>
+                <button onClick={()=>deleteSocio(socio.id)} style={{background:C.redLight,border:"none",borderRadius:8,padding:"7px 9px",color:C.red,fontFamily:"inherit",fontSize:11,fontWeight:"700",cursor:"pointer"}}>Excluir</button>
+              </div>
+            </div>
+          ))}
+        </Modal>
+      )}
+
       {/* Settings Modal */}
       {showSettings && (
         <Modal onClose={()=>setShowSettings(false)}>
@@ -1203,6 +1607,21 @@ const handleSubmit=async()=>{
           </div>
 
           <div style={{display:"grid",gap:10}}>
+            <button
+              onClick={()=>{setEmpresaDraft({...empresa});setShowSettings(false);setShowEmpresa(true);}}
+              style={{width:"100%",background:"white",border:`1px solid ${C.border}`,borderRadius:14,padding:"16px",color:C.navyMid,fontFamily:"inherit",fontSize:14,fontWeight:"700",cursor:"pointer",textAlign:"left"}}
+            >
+              <div style={{fontSize:15,marginBottom:4}}>🏢 Dados da Empresa</div>
+              <div style={{fontSize:11,fontWeight:"normal",color:C.muted,lineHeight:1.45}}>Cadastrar CNPJ, inscrição municipal e dados cadastrais da pessoa jurídica.</div>
+            </button>
+            <button
+              onClick={()=>{setSocioDraft({id:"",nome:"",cpf:""});setShowSettings(false);setShowSocios(true);}}
+              style={{width:"100%",background:"white",border:`1px solid ${C.border}`,borderRadius:14,padding:"16px",color:C.navyMid,fontFamily:"inherit",fontSize:14,fontWeight:"700",cursor:"pointer",textAlign:"left"}}
+            >
+              <div style={{fontSize:15,marginBottom:4}}>👥 Sócios</div>
+              <div style={{fontSize:11,fontWeight:"normal",color:C.muted,lineHeight:1.45}}>Cadastrar e editar nome completo e CPF dos beneficiários.</div>
+            </button>
+
             <button
               onClick={()=>{setShowSettings(false);setShowFavorites(true);}}
               style={{width:"100%",background:"white",border:`1px solid ${C.border}`,borderRadius:14,padding:"16px",color:C.navyMid,fontFamily:"inherit",fontSize:14,fontWeight:"700",cursor:"pointer",textAlign:"left"}}
@@ -1259,7 +1678,7 @@ const handleSubmit=async()=>{
                   setAccountActionBusy(true);
                   try{
                     await deleteAllAppData();
-                    setTxs([]); setFavs([]); setPlMap({}); setPlManual({}); setCtbMap({}); setIrrfMap({});
+                    setTxs([]); setFavs([]); setSocios([]); setEmpresa(createBlankEmpresa()); setEmpresaDraft(createBlankEmpresa()); setPlMap({}); setPlManual({}); setCtbMap({}); setIrrfMap({});
                     setShowSettings(false);
                     notify("Todos os dados foram excluídos.","ok");
                   }catch(e){

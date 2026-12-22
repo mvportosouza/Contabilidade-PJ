@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { calcDAS, calcIRRF, calcINSS, calcRBT12, calcRecommendedPL, calcTributacao, FATOR_R_MINIMO, SALARIO_MINIMO_2026, INSS_TETO_2026 } from '../../lib/taxes'
+import { calcDAS, calcIRRF, calcINSS, calcRBT12, calcRecommendedPL, calcTributacao, FATOR_R_MINIMO, SALARIO_MINIMO_2026, SALARIO_MINIMO_2027, INSS_TETO_2026 } from '../../lib/taxes'
 
 const tx = (data, valor=10000, id=data) => ({ id, tipo:'receita', valor, data })
 const months = (y,m,count) => Array.from({length:count},(_,i)=>{ const d=new Date(y,m+i,15); return d.toISOString().slice(0,10) })
@@ -20,6 +20,7 @@ describe('Anexo III/V e Fator R',()=>{
 
 describe('pró-labore, INSS e IRRF',()=>{
  it('não recomenda abaixo do salário mínimo 2026',()=>{ expect(calcRecommendedPL([tx('2026-01-15',1000)],{},2026,0)).toBeGreaterThanOrEqual(SALARIO_MINIMO_2026) })
+ it('usa o salário mínimo correspondente ao ano selecionado',()=>{ expect(calcRecommendedPL([],{},2026,0)).toBe(SALARIO_MINIMO_2026); expect(calcRecommendedPL([],{},2027,0)).toBe(SALARIO_MINIMO_2027) })
  it('limita INSS ao teto',()=>{ expect(calcINSS(INSS_TETO_2026*2)).toBeCloseTo(INSS_TETO_2026*.11,2) })
  it('não gera IRRF até R$ 5.000',()=>{ expect(calcIRRF(5000).valor).toBe(0) })
  it('aplica a redução de 2026 ao pró-labore acima de R$ 5.000',()=>{
@@ -32,4 +33,12 @@ describe('pró-labore, INSS e IRRF',()=>{
    expect(r.reducao).toBe(0);
  })
  it('nunca retorna base ou imposto negativos',()=>{ const r=calcIRRF(2000); expect(r.base).toBeGreaterThanOrEqual(0); expect(r.valor).toBeGreaterThanOrEqual(0) })
+})
+
+
+describe('Fator R — compatibilidade temporal', () => {
+ it('não altera o valor automático legado de maio/2026', () => {
+   const txs = [tx('2026-04-15',3500), tx('2026-05-15',17408)]
+   expect(calcRecommendedPL(txs, {'2026-04':1621}, 2026, 4)).toBe(4233.24)
+ })
 })

@@ -336,3 +336,47 @@ Production verification confirmed:
 - No production Auth users, profiles, app_state rows, or financial records were created, deleted, or edited for this deployment. The production test used only a temporary synthetic rate-limit key.
 
 Supabase security/performance/health checks completed. The only warning remains `auth_leaked_password_protection`, the previously accepted Free-plan limitation. No Auth settings or password requirements were changed.
+
+---
+
+## 14. Lote 11 — segurança e integridade final (2026-12-10)
+
+### Production deployment and published bundle
+
+- Production project: `contabilidade-pj`; deployment `dpl_A3NVggzWrqSJcSLXckKCZa7xvJth`; state `READY`; target `production`.
+- The deployment is linked to GitHub branch `main` and exact source commit `7f16052370e6d9582664a4f61af4563819e18eaf`.
+- The served HTML, `/_buildManifest.js`, `/_ssgManifest.js`, `/_clientMiddlewareManifest.js`, page bootstrap chunk, shared runtime chunks, Next.js error chunks, and `/sw.js` were fetched from the production alias on 2026-12-10.
+- Static JavaScript inspection searched for privileged credential names and patterns, including `SUPABASE_SERVICE_ROLE_KEY`, `SERVICE_ROLE_KEY`, `service_role`, `SUPABASE_DB_URL`, `VERCEL_AUTOMATION_BYPASS_SECRET`, `sb_secret_*`, and JWT-shaped literals. No matches were found in the fetched browser assets.
+- The published CSP limits `connect-src` to same-origin and the production Supabase HTTPS/WSS host. The response includes `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy` disabling camera/microphone/geolocation, and HSTS.
+- The public `env.example` contains only blank `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` placeholders. The source `next.config.js` references only `NEXT_PUBLIC_SUPABASE_URL` to derive CSP origins. The deployed Service Worker caches same-origin app/static assets and explicitly excludes API requests; it does not cache Supabase responses.
+- Scope: this was a static browser-bundle scan of the files referenced by the served page and its build manifests, not a scan of Vercel server-side function bundles, deployment environment-variable storage, or source maps (none were referenced by the page manifest). No secret values were printed or copied into this ledger.
+
+### GitHub protected branch rulesets
+
+The GitHub ruleset API was read on 2026-12-10. Both rulesets are active, target only their named branches, have no bypass actors, and require strict status checks:
+
+| Branch | Ruleset | Required checks | Other enforcement |
+|---|---|---|---|
+| `main` | `Protect main - Production` | `Test and build`; `Dependency audit` | Pull request required; conversation resolution; deletion and non-fast-forward blocked |
+| `qa` | `qa` | `Test and build`; `Dependency audit`; `E2E Preview (read-only, Supabase QA)` | Pull request required; conversation resolution; deletion and non-fast-forward blocked |
+
+The classic branch-protection endpoint was not readable by the connected GitHub integration (403); the active repository rulesets above were readable and are the protection evidence used here. Required approving-review count is configured as zero in both rulesets; PR workflow and required checks remain enforced.
+
+### Current automated test evidence and revision boundary
+
+- On production SHA `7f16052370e6d9582664a4f61af4563819e18eaf`, CI completed successfully: ESLint, unit tests, production build, lockfile reproducibility, and dependency audit. Production read-only E2E also completed successfully.
+- The latest isolated QA write-suite run available on 2026-12-10 is run `48524167038`, on QA commit `fdeccc440914ae06b5ff87f0b3a80f3c2adcce83`. Its log reports **4 passed, 0 failed**: synthetic transaction create/edit/delete; encrypted fiscal backup export/import/restore; offline queue synchronization and cloud persistence; authenticated PWA offline/reconnect. The run validated the isolated QA branch, QA host and Supabase backend `iuthzochhxqhqawvymvu`.
+- This QA run does **not** claim to test production SHA `7f160...`. Branch `qa` is currently divergent from `main` (18 commits behind and 8 ahead of the common base); its `supabase/config.toml` points to the QA project. No branch synchronization or database configuration change was performed during this audit because doing so could overwrite environment-specific Supabase configuration. A QA run against an updated app revision requires a separately reviewed synchronization path that preserves the QA project ref.
+
+### Live Supabase migration-history verification
+
+Read-only `list_migrations` calls on 2026-12-10 returned:
+
+| Environment | Project ref | Remote migration records |
+|---|---|---:|
+| Production | `qthvrxnldlttvyspnesc` | 19 |
+| QA | `iuthzochhxqhqawvymvu` | 3 |
+
+Production's newest remote record is `20261209213749 / lote_03_distributed_edge_rate_limit`; the corresponding repository SQL remains `20261209205522_lote_03_distributed_edge_rate_limit.sql`. The remote history matches the 19 historical/forward entries enumerated in Section 6. QA's three records remain its two bootstrap entries and the Lote 03 rate-limit migration documented in Appendix A / Section 13. The two environments remain separate and are not reconciled by rewriting records.
+
+No SQL, migration history, table, row, Auth user, Edge Function, Supabase setting, Vercel environment variable, deployment setting, or financial record was changed for this audit. This section is an append-only verification record; previous sections and historical migration records are retained unchanged.
