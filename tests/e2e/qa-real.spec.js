@@ -27,12 +27,17 @@ async function installReadOnlyGuard(context, attemptedDatabaseWrites) {
       || url.pathname.startsWith('/auth/v1/')
     )
     const isAllowedAuthToken = isSupabaseRequest && allowedAuthTokenPath.test(url.pathname) && method === 'POST'
+    // Allow only the read-only analytics RPC on the QA project; all other POSTs stay blocked.
+    const isAllowedAnalyticsExport = isSupabaseRequest
+      && url.hostname.toLowerCase() === 'iuthzochhxqhqawvymvu.supabase.co'
+      && url.pathname === '/rest/v1/rpc/export_analytics_bundle'
+      && method === 'POST'
     // Endpoint interno de observabilidade: aceita apenas eventos sanitizados de telemetria,
     // sem escrita de lançamentos, dados financeiros ou operações no Supabase.
     const isAllowedObservability = isApplicationRequest
       && url.pathname === '/api/observability'
       && method === 'POST'
-    if (isAllowedAuthToken || isAllowedObservability) {
+    if (isAllowedAuthToken || isAllowedAnalyticsExport || isAllowedObservability) {
       await route.continue()
       return
     }
@@ -161,6 +166,39 @@ test.describe('E2E produção — somente leitura', () => {
     await expect(signOut).toBeVisible()
     await page.reload()
     await expect(signOut).toBeVisible({ timeout: 15_000 })
+  })
+
+  test('exportação analítica QA — RPC autenticada baixa as cinco views sem permitir outras escritas', async ({ page }) => {
+    await page.goto('/analytics-export')
+
+    await expect(
+      page.getByRole('heading', { name: 'Exportação analítica', exact: true })
+    ).toBeVisible()
+    await expect(
+      page.getByText('iuthzochhxqhqawvymvu', { exact: false })
+    ).toBeVisible()
+
+    await page.getByRole('button', { name: 'Gerar pacote de exportação', exact: true }).click()
+    await expect(
+      page.getByText(/Pacote gerado pela sessão autenticada/i)
+    ).toBeVisible({ timeout: 20_000 })
+
+    const expectedFiles = [
+      'transactions',
+      'monthly-financial-summary',
+      'monthly-inputs',
+      'das-payments',
+      'pf-other-income-annual',
+    ]
+
+    for (let index = 0; index < expectedFiles.length; index += 1) {
+      const downloadPromise = page.waitForEvent('download', { timeout: 10_000 })
+      await page.getByRole('button', { name: 'Baixar CSV', exact: true }).nth(index).click()
+      const download = await downloadPromise
+      const filename = download.suggestedFilename()
+      expect(filename.startsWith('contabilidade-pj-qa-' + expectedFiles[index] + '-')).toBe(true)
+      expect(filename.endsWith('.csv')).toBe(true)
+    }
   })
 
   test('acesso sem autenticação — aplicação apresenta tela de login', async ({ browser }) => {
