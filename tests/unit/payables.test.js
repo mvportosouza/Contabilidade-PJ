@@ -228,6 +228,11 @@ describe("Status de pagamento do DARF no card Contas a Pagar", () => {
     expect(higher.status).toBe("paid");
   });
 
+  it("aceita exatamente R$ 0,10 abaixo e trata R$ 0,11 abaixo como parcial", () => {
+    expect(getDarfPaymentStatus([expense({ valor: 741.05 })], reference).paid).toBe(true);
+    expect(getDarfPaymentStatus([expense({ valor: 741.04 })], reference).paid).toBe(false);
+  });
+
   it("mantém parcial a diferença de R$ 0,11 abaixo e quitado qualquer valor acima", () => {
     const lower = getDarfPaymentStatus([expense({ valor: 741.04 })], reference);
     const higher = getDarfPaymentStatus([expense({ valor: 741.26 })], reference);
