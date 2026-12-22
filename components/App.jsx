@@ -418,7 +418,10 @@ function App() {
   };
   const handleExpenseCategoryChange=category=>{
     if(editId){
-      setForm(f=>({...f,categoria:category,nome:category}));
+      const fixedObservation=getFixedExpenseObservation(category,form.data);
+      setForm(f=>({...f,categoria:category,nome:category,
+        ...(fixedObservation?{descricao:fixedObservation}:{})
+      }));
       return;
     }
     const suggestion=getFormSuggestion("despesa",category,form.data);
@@ -432,7 +435,14 @@ function App() {
   };
   const handleFormDateChange=date=>{
     if(editId){
-      setForm(f=>({...f,data:date}));
+      const fixedObservation=formTipo==="despesa"?getFixedExpenseObservation(form.categoria,date):null;
+      setForm(f=>({...f,data:date,
+        ...(fixedObservation?{descricao:fixedObservation}:(
+          formTipo==="despesa"&&isProLaboreCategory(form.categoria)&&f.beneficiarioNome
+            ? {descricao:proLaboreObservation(date,f.beneficiarioNome)}
+            : {}
+        ))
+      }));
       return;
     }
     const suggestion=getFormSuggestion(formTipo,formTipo==="despesa"?form.categoria:"",date);
