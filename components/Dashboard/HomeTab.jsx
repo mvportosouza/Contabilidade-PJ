@@ -100,6 +100,8 @@ export function DashTab({monthTxs,receitas,despesas,resultado,saldo,month,year,M
                 </span>
               ) : item.paymentStatus?.status==="partial" ? (
                 <p style={{margin:"3px 0 0",fontSize:10,color:"#A66B18"}}>Pagamento parcial: {fmtBRL(item.paymentStatus.paidAmount)}</p>
+              ) : item.paymentStatus?.status==="overpaid" ? (
+                <p style={{margin:"3px 0 0",fontSize:10,color:"#A66B18"}}>Valor pago acima da estimativa: {fmtBRL(item.paymentStatus.paidAmount)}</p>
               ) : (
                 <p style={{margin:"3px 0 0",fontSize:10,color:C.muted}}>{item.timing}</p>
               )}
