@@ -295,6 +295,24 @@ describe("Status de pagamento das três obrigações em Contas a Pagar", () => {
     expect(status.paidAmount).toBe(741.15);
   });
 
+  it("marca DARF como pago pela nova categoria combinada", () => {
+    const status = getDarfPaymentStatus([
+      expense({
+        categoria: "DARF (INSS + IRRF PF)",
+        nome: "DARF (INSS + IRRF PF)",
+        valor: 741.15,
+      }),
+    ], reference);
+
+    expect(status).toMatchObject({
+      status: "paid",
+      paid: true,
+      paidAmount: 741.15,
+      expectedAmount: 741.15,
+      latestDate: "2026-12-18",
+    });
+  });
+
   it("marca DARF como pago ao somar INSS e IRRF separados", () => {
     const status = getObligationPaymentStatus([
       makeExpense("INSS", 593.47),
