@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { calculateDividendGroup, calculateMonthlyDividends, dividendEfdReinfRows } from '../../lib/dividends'
+import { calculateDividendGroup, calculateMonthlyDividends, dividendEfdReinfRows, dividendGroupKey, normalizeCpfCnpj, updateDistributionCompanyData } from '../../lib/dividends'
 
 const tx = (id, valor, data='2026-08-10', extra={}) => ({
   id, tipo:'distribuicao', valor, data,
@@ -8,6 +8,28 @@ const tx = (id, valor, data='2026-08-10', extra={}) => ({
 })
 
 describe('Lote 04 — lucros e dividendos 2026', () => {
+  it('aplica os dados da PJ a todas as distribuições sem alterar valores ou dados dos beneficiários', () => {
+    const original = [
+      tx('old-1', 51000, '2026-02-15', { pjCnpj:'', descricao:'Antiga', beneficiarioNome:'Pessoa A', beneficiarioCpf:'12345678901', irrfDistribuicao:5100, valorLiquidoDistribuicao:45900 }),
+      tx('old-2', 12000, '2026-11-03', { pjCnpj:'11222333000181', descricao:'Outra descrição' }),
+      { id:'expense-1', tipo:'despesa', valor:200, data:'2026-02-16', descricao:'Despesa' },
+    ];
+    const updated = updateDistributionCompanyData(original, '12.ABC.345/01DE-35');
+    expect(updated[0]).toMatchObject({
+      pjCnpj:'12ABC34501DE35',
+      descricao:'Distribuição de Lucros referente ao mês fevereiro',
+      valor:51000,
+      data:'2026-02-15',
+      beneficiarioCpf:'12345678901',
+      irrfDistribuicao:5100,
+      valorLiquidoDistribuicao:45900,
+    });
+    expect(updated[1].pjCnpj).toBe('12ABC34501DE35');
+    expect(updated[1].descricao).toBe('Distribuição de Lucros referente ao mês novembro');
+    expect(updated[2]).toEqual(original[2]);
+    expect(normalizeCpfCnpj('12.ABC.345/01DE-35')).toBe('12ABC34501DE35');
+    expect(dividendGroupKey(updated[0])).toContain('12ABC34501DE35::');
+  });
   it('acumula por PJ + beneficiário + mês', () => {
     const groups = calculateMonthlyDividends([
       tx('1', 30000), tx('2', 19000),
