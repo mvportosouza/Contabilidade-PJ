@@ -380,3 +380,181 @@ Read-only `list_migrations` calls on 2026-12-10 returned:
 Production's newest remote record is `20261209213749 / lote_03_distributed_edge_rate_limit`; the corresponding repository SQL remains `20261209205522_lote_03_distributed_edge_rate_limit.sql`. The remote history matches the 19 historical/forward entries enumerated in Section 6. QA's three records remain its two bootstrap entries and the Lote 03 rate-limit migration documented in Appendix A / Section 13. The two environments remain separate and are not reconciled by rewriting records.
 
 No SQL, migration history, table, row, Auth user, Edge Function, Supabase setting, Vercel environment variable, deployment setting, or financial record was changed for this audit. This section is an append-only verification record; previous sections and historical migration records are retained unchanged.
+
+
+---
+
+## 15. Lote 13 — read-only analytics layer (QA only, 2026-12-20)
+
+### Environment and scope
+
+- Supabase project: `contabilidade-pj-qa`
+- Project ref: `iuthzochhxqhqawvymvu`
+- Database: PostgreSQL 17
+- Production project `qthvrxnldlttvyspnesc` was not modified.
+- No production records were copied into QA.
+- No application layout, client code, authentication flow, or financial records were changed.
+
+### QA migration records
+
+The QA remote migration ledger now contains five entries. The first three are the earlier QA bootstrap and Lote 03 entries. The two new forward migrations are:
+
+| QA version | Migration name | Repository SQL |
+|---|---|---|
+| `20261220124511` | `create_read_only_analytics_layer` | `supabase/migrations/20261220124511_create_read_only_analytics_layer.sql` |
+| `20261220124635` | `fix_das_payment_analytics_keys` | `supabase/migrations/20261220124635_fix_das_payment_analytics_keys.sql` |
+
+These entries are QA-only. They must not be marked as applied in production or copied into the production ledger without a separate review and production rollout.
+
+### Analytics schema and views
+
+The migration creates a separate `analytics` schema. It is not added to the Supabase Data API exposed-schema configuration. The views are ordinary, non-updatable views and use `security_invoker = true`, so the underlying `public.app_state` row-level security policy is applied to authenticated callers.
+
+| View | Purpose |
+|---|---|
+| `analytics.transactions` | Financial transaction projection with date, amount, type, category, received status and invoice/accounting flags |
+| `analytics.monthly_financial_summary` | Monthly totals, received vs outstanding revenue, expenses, distributions and app-aligned result calculations |
+| `analytics.monthly_inputs` | Monthly payroll map, manual payroll override, accounting cost, IRRF override and opening-balance inputs |
+| `analytics.das_payments` | DAS payment status, payment month, paid principal, CPP share and available tax calculation metadata; supports multiple payments per competence |
+| `analytics.pf_other_income_annual` | Annual numeric PF other-income inputs and tax flags |
+
+The projection intentionally excludes patient/client names, personal contact details, CPF/CNPJ, invoice numbers, addresses and free-text descriptions. The source `public.app_state` remains unchanged.
+
+### Permission and RLS verification
+
+Live QA checks after the migrations confirmed:
+
+- RLS remains enabled on `public.app_state` and `public.profiles`.
+- `authenticated` has SELECT on the analytics views and no INSERT, UPDATE or DELETE privileges.
+- `anon` has no USAGE on schema `analytics` and no SELECT on its views.
+- Every analytics view has `security_invoker=true`.
+- An authenticated-role simulation with the QA user's JWT subject could query the views and saw only the row set permitted by the underlying `app_state` policy.
+- A Supabase issue scan found no new analytics-layer security or performance finding. The pre-existing Auth warning `auth_leaked_password_protection` remains.
+
+### QA data availability at verification
+
+The QA application state had no transaction rows. The view row counts were:
+
+| View | Rows |
+|---|---:|
+| `analytics.transactions` | 0 |
+| `analytics.monthly_financial_summary` | 0 |
+| `analytics.monthly_inputs` | 9 |
+| `analytics.das_payments` | 0 |
+| `analytics.pf_other_income_annual` | 0 |
+
+This is a structural and permission validation, not a financial reconciliation. Production data was not copied to QA, so transaction calculations still need test data or a separately approved safe dataset before they can be compared end-to-end.
+
+### Remaining Data connection boundary
+
+The Supabase connector can query the QA views directly from this ChatGPT session. This does not create a separate persistent native source connection inside the Data analytics plugin, nor a scheduled refresh or dashboard. Any further Data-side publishing/refresh integration requires a supported source connection or an explicitly approved server-side bridge; no credentials or production data were exported for this phase.
+
+
+---
+
+## 16. Lote 14 — authenticated analytics export bridge (QA only, 2026-12-20/21)
+
+### Scope and migration
+
+- Supabase QA project: `contabilidade-pj-qa` (`iuthzochhxqhqawvymvu`).
+- Remote migration version: `20261221010556`, name `export_authenticated_analytics_bundle`.
+- Repository SQL: `supabase/migrations/20261221010556_export_authenticated_analytics_bundle.sql`.
+- Production project `qthvrxnldlttvyspnesc` was not accessed or modified.
+- The five existing analytics views were not changed.
+- No data rows were inserted, updated, or deleted by this migration.
+
+### RPC security model
+
+The migration adds `public.export_analytics_bundle()` as a narrow read-only RPC:
+
+- `SECURITY INVOKER`, not `SECURITY DEFINER`.
+- `search_path = ''` and `row_security = on`.
+- Rejects calls when `auth.uid()` is null.
+- Filters every view explicitly by `user_id = auth.uid()`.
+- Removes `user_id` from every exported record.
+- Grants EXECUTE only to `authenticated`; `anon`, `PUBLIC`, and `service_role` do not receive EXECUTE.
+- Reads only the five approved `analytics` views. It does not expose `analytics` itself in Supabase Data API settings, and does not read `public.app_state` directly in the RPC body.
+
+### Verification
+
+- Catalog inspection: `prosecdef = false`, `search_path = ""`, `row_security = on`.
+- Privileges: `anon_can_execute = false`, `authenticated_can_execute = true`, `service_role_can_execute = false`.
+- Authenticated-role database simulation with a synthetic QA JWT claim ran as `current_user = authenticated`, where `rolbypassrls = false`; the test account returned 9 baseline monthly-input rows and zero rows for empty transaction/DAS views.
+- A different synthetic user UUID returned zero transactions and zero monthly-input rows.
+- The test confirmed `user_id` is absent from exported records.
+- Security advisor scan introduced no new finding. Existing findings remain: the accepted leaked-password-protection warning and the existing informational `private.edge_rate_limits` RLS/no-policy notice.
+
+The role simulation verifies the database invocation context and RLS behavior, but is not a substitute for the end-to-end browser session test against the Vercel Preview.
+
+### Browser export page and Data workflow
+
+- Added `pages/analytics-export.js`, a separate page at `/analytics-export`; the existing application layout and home screen are unchanged.
+- The page accepts only the exact QA Supabase hostname `iuthzochhxqhqawvymvu.supabase.co`; it blocks any other environment.
+- It uses the logged-in browser session and calls the RPC through the existing publishable-key Supabase client.
+- It generates five CSV downloads locally in the browser. The CSV contract is defined in `lib/analyticsExport.js`; unit tests cover view inventory, removal of `user_id`, malformed payloads and CSV escaping.
+- The files are not written to Supabase Storage or server logs. They must be attached manually to Data.
+- This is a secure manual export bridge, not a persistent native Supabase source connection or automatic Data refresh.
+- The QA data remains synthetic/baseline only: monthly_inputs has 9 rows; the other four views currently have zero rows.
+
+
+### End-to-end verification completed
+
+The final Preview deployment for commit `e06206642feacfdf0574192d754b01c91366a630` passed the read-only E2E workflow:
+
+- Vercel Preview deployment and CSP were verified against QA project `iuthzochhxqhqawvymvu`; Production Supabase origin was not present.
+- CI passed ESLint, all 84 unit tests, production build, dependency audit and lockfile reproducibility.
+- Playwright result: **10 passed (12.5s)**.
+- The added test authenticated through the browser, opened `/analytics-export`, invoked `export_analytics_bundle` and downloaded all five CSV files.
+- The read-only network guard allowed only the exact QA RPC POST at `/rest/v1/rpc/export_analytics_bundle` plus the existing authentication and sanitized observability endpoints; no other Supabase/app write attempt was recorded.
+- Preview URL: `https://contabilidade-pj-git-feat-qa-analytics-laye-1dc477-mvportosouza.vercel.app/analytics-export`.
+
+This validates the manual QA export bridge end-to-end. It does not create a native persistent Data connector or automatic refresh. Production remains unchanged.
+
+
+---
+
+## 17. Lote 15 — camada analítica read-only em Production (2026-12-21)
+
+### Escopo e execução
+
+- Supabase Production: `qthvrxnldlttvyspnesc`.
+- Migration registrada em Production: `20261221224744`, `refine_read_only_analytics_received_state`.
+- QA recebeu a mesma definição SQL para validação; a execução pelo conector registrou a versão `20261221224724`.
+- Criado/atualizado o schema privado `analytics` com cinco views: `transactions`, `monthly_financial_summary`, `monthly_inputs`, `das_payments` e `pf_other_income_annual`.
+- Nenhuma linha de `public.app_state` foi inserida, atualizada ou excluída.
+- Nenhuma configuração de autenticação, Storage, Data API expostos ou layout do aplicativo foi alterada.
+
+### Segurança
+
+- Todas as cinco views usam `security_invoker = true` e `security_barrier = true`.
+- `authenticated` recebe somente SELECT nas views; `anon` e `service_role` não recebem SELECT nem USAGE no schema.
+- O RLS de `public.app_state` permanece habilitado.
+- Teste sob a role `authenticated`, com o JWT subject da conta autorizada, retornou os 308 lançamentos.
+- Simulação com outro UUID retornou zero lançamentos.
+- As views permanecem no schema `analytics`; a lista de schemas expostos da Data API não foi modificada.
+
+### Correção semântica de recebimento
+
+- Receita com `recebido = true`: `received`.
+- Receita com `recebido = false`: `outstanding`.
+- Receita sem boolean explícito: `legacy_unclassified`, com `is_received = NULL`.
+- O resumo mensal agora separa `revenue_unclassified`; assim, receita legada não é presumida como recebida nem como pendente.
+- Fórmula de reconciliação: `revenue_total = revenue_received + revenue_outstanding + revenue_unclassified`.
+
+### Verificação dos dados da conta autorizada
+
+- 308 lançamentos: 246 receitas, 46 despesas e 16 distribuições.
+- Recebimento de receitas: 46 explicitamente recebidas, 3 explicitamente pendentes e 197 legadas sem flag explícita.
+- Nenhuma data ou valor ausente na projeção; período observado de 2026-04-20 a 2026-12-24. A data futura foi preservada.
+- 9 competências no resumo financeiro mensal.
+- 24 parâmetros mensais válidos: 9 entradas de pró-labore calculado, 4 substituições manuais de pró-labore, 9 custos contábeis e 2 saldos iniciais; o mapa manual de IRRF está vazio no estado atual.
+- 2 eventos de pagamento DAS e 1 registro anual de outros rendimentos PF.
+- O total de receitas da projeção reconcilia com os três estados de recebimento: R$ 182.050,25 = R$ 36.411,00 recebidas + R$ 3.323,00 pendentes + R$ 142.316,25 não classificadas.
+
+### Advisor e limites da conexão
+
+- Security advisor não apontou novos problemas decorrentes da camada. Permanecem os avisos preexistentes: proteção contra senhas vazadas desativada e aviso informativo da tabela `private.edge_rate_limits`.
+- Performance advisor sem novos apontamentos.
+- O conector Supabase disponível nesta sessão executa consultas diretamente no banco, sem exportação CSV. Consultas analíticas devem usar somente as views `analytics` e filtrar explicitamente a conta autorizada.
+- Isso permite leitura atualizada sob demanda nesta conversa; não configura uma fonte nativa persistente do Data, sincronização em segundo plano nem atualização agendada.
+- Conexões MCP personalizadas do ChatGPT não estão disponíveis no plano atual. Nenhuma credencial de banco, `service_role` ou chave privilegiada foi adicionada ao aplicativo ou a um cliente externo.
