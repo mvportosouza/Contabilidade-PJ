@@ -54,6 +54,24 @@ describe("getLaunchSuggestion", () => {
     expect(suggestion.description).toBe("Pró-labore referente a Dezembro 2026");
   });
 
+  it("uses the payment month itself for pró-labore, not the previous month", () => {
+    const suggestion = getLaunchSuggestion({
+      tipo: "despesa",
+      categoria: "Pró-Labore",
+      data: "2027-01-31",
+      transactions: [],
+      effectivePlMap: { "2026-12": 7500, "2027-01": 6100 },
+      plManualMap: { "2027-01": 6100 },
+      accountingPlMap: { "2026-12": 7500, "2027-01": 5900 },
+    });
+
+    expect(suggestion.kind).toBe("pro-labore");
+    expect(suggestion.competenceKey).toBe("2027-01");
+    expect(suggestion.amount).toBe(6100);
+    expect(suggestion.description).toBe("Pró-labore referente a Janeiro 2027");
+    expect(suggestion.hint).toContain("competência do próprio mês");
+  });
+
   it("suggests only retained result up to today, excluding future-dated records", () => {
     const suggestion = getLaunchSuggestion({
       tipo: "distribuicao",
