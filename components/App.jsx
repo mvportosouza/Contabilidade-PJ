@@ -377,14 +377,15 @@ function App() {
     accountingPlMap:ACCOUNTING_PL_BY_MONTH,irrfMap,taxOptions,
   });
   const suggestionToInput=value=>fmtIn(String(Math.round((Number(value)||0)*100)));
-  const activeFixedObservation = formTipo === "despesa" && !editId
+  const activeFixedObservation = formTipo === "despesa"
     ? getFixedExpenseObservation(form.categoria, form.data)
     : null;
   const registeredSocio = socios.find(socio => socio.cpf === String(form.beneficiarioCpf || "").replace(/\D/g, ""));
-  const legacySocioOption = editId && form.beneficiarioCpf && !registeredSocio
+  const legacySocioOption = editId && form.beneficiarioCpf
+    && (!registeredSocio || registeredSocio.nome !== form.beneficiarioNome)
     ? `legacy:${String(form.beneficiarioCpf).replace(/\D/g, "")}`
     : "";
-  const socioSelectValue = registeredSocio?.cpf || legacySocioOption;
+  const socioSelectValue = legacySocioOption || registeredSocio?.cpf || "";
   const selectSocio = (cpf, { proLabore = false } = {}) => {
     const digits = String(cpf || "").replace(/\D/g, "");
     const selected = socios.find(socio => socio.cpf === digits);
@@ -429,17 +430,26 @@ function App() {
   const handleExpenseCategoryChange=category=>{
     if(editId){
       const fixedObservation=getFixedExpenseObservation(category,form.data);
+      const leavingProLabore=isProLaboreCategory(form.categoria)&&!isProLaboreCategory(category);
       setForm(f=>({...f,categoria:category,nome:category,
-        ...(fixedObservation?{descricao:fixedObservation}:{})
+        ...(fixedObservation?{descricao:fixedObservation}:(
+          getFixedExpenseObservation(f.categoria,f.data)||isProLaboreCategory(f.categoria)?{descricao:""}:{}
+        )),
+        ...(leavingProLabore?{beneficiarioNome:"",beneficiarioCpf:""}:{})
       }));
       return;
     }
     const suggestion=getFormSuggestion("despesa",category,form.data);
     const fixedObservation=getFixedExpenseObservation(category,form.data);
+    const leavingProLabore=isProLaboreCategory(form.categoria)&&!isProLaboreCategory(category);
     setForm(f=>({...f,categoria:category,nome:category,
       ...(!formValueTouched&&suggestion?{valor:suggestionToInput(suggestion.amount)}:{}),
-      ...(fixedObservation?{descricao:fixedObservation}:(!formDescriptionTouched&&suggestion?{descricao:suggestion.description||""}:{})),
-      ...(isProLaboreCategory(category)&&f.beneficiarioNome?{descricao:proLaboreObservation(f.data,f.beneficiarioNome)}:{}),
+      ...(fixedObservation?{descricao:fixedObservation}:(
+        isProLaboreCategory(category)&&f.beneficiarioNome
+          ? {descricao:proLaboreObservation(f.data,f.beneficiarioNome)}
+          : (leavingProLabore?{descricao:""}:(!formDescriptionTouched&&suggestion?{descricao:suggestion.description||""}:{}))
+      )),
+      ...(leavingProLabore?{beneficiarioNome:"",beneficiarioCpf:""}:{}),
     }));
     setFormSuggestion(suggestion);
   };
@@ -501,7 +511,7 @@ const handleSubmit=async()=>{
     }
     const valor=parseBRL(form.valor); if(valor<=0){notify("Valor inválido.","err");return;}
     const normalizedData = normalizeDateOnly(form.data); if(!normalizedData){notify("Data inválida.","err");return;}
-    const fixedObservation=!editId&&formTipo==="despesa"?getFixedExpenseObservation(form.categoria,normalizedData):null;
+    const fixedObservation=formTipo==="despesa"?getFixedExpenseObservation(form.categoria,normalizedData):null;
     const savedDescription=fixedObservation||form.descricao;
     const isProLaboreLaunch=formTipo==="despesa"&&isProLaboreCategory(form.categoria);
     const tx={id:editId||cryptoId(),tipo:formTipo,valor,data:normalizedData,nome:form.nome||form.categoria||(formTipo==="distribuicao"?"Distribuição de Lucros":""),cnpj:form.cnpj,telefone:form.telefone,cep:form.cep,endereco:form.endereco,email:form.email,especialidade:form.especialidade,dente:form.dente,categoria:form.categoria,descricao:savedDescription,notaGerada:form.notaGerada,numeroNota:form.notaGerada?form.numeroNota:"",dataEmissao:form.notaGerada?(normalizeDateOnly(form.dataEmissao)||""):"",taxaISS:form.notaGerada?form.taxaISS:"",informadoContab:form.notaGerada?form.informadoContab:false,
