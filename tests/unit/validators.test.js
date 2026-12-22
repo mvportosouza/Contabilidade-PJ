@@ -1,9 +1,25 @@
 import { describe, expect, it } from 'vitest'
-import { BACKUP_VERSION, isValidCpf, normalizeBackup, normalizeDateOnly, normalizeMonthKey, normalizeSocio, validateBackup } from '../../lib/validators'
+import { BACKUP_VERSION, formatCnpj, isValidCnpj, isValidCpf, normalizeBackup, normalizeCnpj, normalizeDateOnly, normalizeEmpresa, normalizeMonthKey, normalizeSocio, validateBackup } from '../../lib/validators'
 
 describe('validação e backup',()=>{
  it('normaliza datas sem deslocamento',()=>{ expect(normalizeDateOnly('2026-08-18')).toBe('2026-08-18'); expect(normalizeDateOnly('2026-02-30')).toBeNull(); expect(normalizeDateOnly('2026-8-18')).toBeNull() })
  it('valida competência YYYY-MM',()=>{ expect(normalizeMonthKey('2026-08')).toBe('2026-08'); expect(normalizeMonthKey('2026-13')).toBeNull(); expect(normalizeMonthKey('08-2026')).toBeNull() })
+ it('valida CNPJ numérico e alfanumérico e formata os 14 caracteres',()=>{
+   expect(isValidCnpj('11.222.333/0001-81')).toBe(true);
+   expect(normalizeCnpj('12.abc.345/01de-35')).toBe('12ABC34501DE35');
+   expect(isValidCnpj('12.ABC.345/01DE-35')).toBe(true);
+   expect(formatCnpj('12ABC34501DE35')).toBe('12.ABC.345/01DE-35');
+   expect(isValidCnpj('12.ABC.345/01DE-36')).toBe(false);
+   expect(isValidCnpj('AAAAAAAAAAAAAA')).toBe(false);
+ });
+ it('normaliza os dados cadastrais da empresa e valida CNPJ e data',()=>{
+   expect(normalizeEmpresa({cnpj:'12.ABC.345/01DE-35',razaoSocial:'  Empresa   Exemplo LTDA  ',dataAbertura:'2020-03-15'})).toEqual({
+     cnpj:'12ABC34501DE35',inscricaoMunicipal:'',razaoSocial:'Empresa Exemplo LTDA',dataAbertura:'2020-03-15',
+     endereco:'',cep:'',email:'',telefone:''
+   });
+   expect(()=>normalizeEmpresa({cnpj:'12ABC34501DE36'})).toThrow(/CNPJ.*inválido/i);
+   expect(()=>normalizeEmpresa({dataAbertura:'2026-02-30'})).toThrow(/Data de Abertura inválida/i);
+ });
  it('normaliza backup legado',()=>{ const b=normalizeBackup({version:3,transactions:[{id:'old',tipo:'receita',valor:1000,data:'2026-08-18',nome:'Cliente'}],favorites:[],proLaboreMap:{'2026-08':2000},contabMap:{},irrfMap:{}}); expect(b.version).toBe(BACKUP_VERSION); expect(b.schema).toBe('contabilidade-pj-backup'); expect(b.txs[0].id).toBe('old'); expect(b.plMap['2026-08']).toBe(2000) })
  it('valida e normaliza o cadastro de sócios por nome completo e CPF',()=>{
    expect(isValidCpf('529.982.247-25')).toBe(true);
@@ -20,10 +36,14 @@ describe('validação e backup',()=>{
      txs:[],
      favs:[],
      socios:[{id:'socio-1',nome:'Maria de Souza',cpf:'52998224725'}],
+     empresa:{cnpj:'12ABC34501DE35',razaoSocial:'Empresa Exemplo LTDA'},
    });
    expect(current.socios).toEqual([{id:'socio-1',nome:'Maria de Souza',cpf:'52998224725'}]);
-   const legacy=normalizeBackup({version:7,transactions:[],favorites:[]});
+   expect(current.empresa.cnpj).toBe('12ABC34501DE35');
+   expect(current.empresa.razaoSocial).toBe('Empresa Exemplo LTDA');
+   const legacy=normalizeBackup({version:8,transactions:[],favorites:[]});
    expect(legacy.socios).toEqual([]);
+   expect(legacy.empresa).toEqual(normalizeEmpresa({}));
    expect(()=>normalizeBackup({
      version:BACKUP_VERSION,schema:'contabilidade-pj-backup',exportedAt:'2026-12-22T12:00:00.000Z',
      txs:[],favs:[],socios:[
