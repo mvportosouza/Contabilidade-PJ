@@ -356,8 +356,8 @@ function App() {
     }
     const suggestion=getFormSuggestion("despesa",category,form.data);
     setForm(f=>({...f,categoria:category,nome:category,
-      valor:suggestion?suggestionToInput(suggestion.amount):"",
-      descricao:suggestion?.description||"",
+      ...(!formValueTouched&&suggestion?{valor:suggestionToInput(suggestion.amount)}:{}),
+      ...(!formDescriptionTouched&&suggestion?{descricao:suggestion.description||""}:{}),
     }));
     setFormSuggestion(suggestion);
     setFormValueTouched(false);
@@ -442,7 +442,7 @@ const handleSubmit=async()=>{
   const delTx=async id=>{await saveTxs(txs.filter(t=>t.id!==id));notify("Removido.");};
   const applyFav=fav=>{
     if(fav.tipo==="receita") setForm(f=>({...f,nome:fav.nome,cnpj:fav.cnpj||"",telefone:fav.telefone||"",cep:fav.cep||"",endereco:fav.endereco||"",email:fav.email||"",especialidade:fav.especialidade||"",categoria:fav.categoria||""}));
-    else setForm(f=>({...f,categoria:fav.nome}));
+    else handleExpenseCategoryChange(fav.nome);
     setShowFavPick(false);
   };
 
