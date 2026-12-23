@@ -975,7 +975,7 @@ const handleSubmit=async()=>{
 
         {/* ── ESTATÍSTICA ── */}
         {tab==="anual" && (
-          <AnualTab txs={txs} plMap={effectivePlMap} irrfMap={irrfMap} year={year} C={C} fmtBRL={fmtMoney} calcIRRF={calcIRRF} calcTributacao={calcTributacao} calcINSS={calcINSS} pfOtherIncomeMap={pfOtherIncomeMap} savePfOtherIncome={savePfOtherIncome}/>
+          <AnualTab txs={txs} plMap={effectivePlMap} irrfMap={irrfMap} year={year} C={C} fmtBRL={fmtMoney} calcIRRF={calcIRRF} calcTributacao={calcTributacao} calcINSS={calcINSS} pfOtherIncomeMap={pfOtherIncomeMap} savePfOtherIncome={savePfOtherIncome} empresa={empresa} socios={socios}/>
         )}
 
         {tab==="planejamentoPF" && <PlanejamentoPF year={year} month={month} C={C} txs={txs} plMap={effectivePlMap} irrfMap={irrfMap} pfOtherIncomeMap={pfOtherIncomeMap} calcINSS={calcINSS} calcIRRF={calcIRRF} />}
@@ -987,6 +987,7 @@ const handleSubmit=async()=>{
             fmtV={fmtV}
             setDrillModal={setDrillModal} fmtBRL={fmtMoney}
             DAS={DAS} INSS={INSS} IRRF={IRRFef} CTB={CTB} PLef={PLef}
+            empresa={empresa} socios={socios}
           />
         )}
       </div>
