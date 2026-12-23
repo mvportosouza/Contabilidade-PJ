@@ -17,7 +17,7 @@ import { Modal, Card, SmLabel, CloseBtn, ChkBox } from "../AppUI";
 import { ReportButton } from "../Reports/ReportButton";
 import { calculateHighIncomeEstimate } from "../../lib/highIncome";
 
-export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributacao,calcINSS,pfOtherIncomeMap,savePfOtherIncome}){
+export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributacao,calcINSS,pfOtherIncomeMap,savePfOtherIncome,empresa,socios}){
   const MS=["Jan","Fev","Mar","Abr","Mai","Jun","Jul","Ago","Set","Out","Nov","Dez"];
   const [taxDetail,setTaxDetail]=useState(null);
   const [otherModal,setOtherModal]=useState(false);
@@ -204,7 +204,7 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
   const groupedData=withMovingAverage(active,"receita").map((d,i)=>({...d,receitaMediaMovel:d.mediaMovel,despesaMediaMovel:0,lucroMediaMovel:0})).map((d,i,arr)=>{ const w=arr.slice(Math.max(0,i-2),i+1); return {...d,despesaMediaMovel:w.reduce((s,x)=>s+x.despesa,0)/w.length,lucroMediaMovel:w.reduce((s,x)=>s+x.lucro,0)/w.length}; });
 
   return(<>
-    <ReportButton onGenerate={() => generateAnnualReportPdf({ year, rows: data })} />
+    <ReportButton onGenerate={() => generateAnnualReportPdf({ year, rows: data, empresa, socios })} />
     <p style={{margin:"0 0 14px",fontSize:10,color:C.muted,letterSpacing:2,textTransform:"uppercase"}}>Dados Anuais · {year}</p>
 
     {year===2026 && <div style={{background:"white",borderRadius:18,padding:"18px",marginBottom:14,boxShadow:"0 2px 16px rgba(0,0,0,0.06)",border:`1px solid ${highIncome.status==="sujeito"?"#F0C7C1":C.border}`}}>
