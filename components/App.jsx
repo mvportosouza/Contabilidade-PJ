@@ -220,7 +220,6 @@ function App() {
     // Só uma edição real cria override manual.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setPlIn(storedMoneyInput(PLef));
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setPlInputDirty(false);
   }, [plKey, PLef]);
 
