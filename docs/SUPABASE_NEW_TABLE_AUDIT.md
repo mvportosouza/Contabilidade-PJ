@@ -165,3 +165,16 @@ Production verification (2026-12-09):
 
 The production migration is recorded as `20261209213749_lote_03_distributed_edge_rate_limit`. Its source SQL is the repository file `supabase/migrations/20261209205522_lote_03_distributed_edge_rate_limit.sql`; the remote timestamp was generated during application and is intentionally documented as a timestamp difference. The QA project records the same migration under the repository/QA version `20261209205522`.
 
+
+
+### Accepted exception — `private.edge_rate_limits`
+
+The no-policy state on this table is an intentional backend-only security design, not a missing setup step and not a Free-plan restriction.
+
+- Keep RLS enabled and keep the table without RLS policies.
+- Do not add broad policies or direct table grants to silence the informational `rls_enabled_no_policy` advisor finding.
+- `anon`, `authenticated`, and `service_role` must have no direct `USAGE` on schema `private` and no direct table privileges.
+- The only access path is the `public.consume_edge_rate_limit(text, integer, integer)` RPC, configured as `SECURITY DEFINER` with an empty `search_path`; only `service_role` may execute it.
+- This exception was reverified in Production (`qthvrxnldlttvyspnesc`) and QA (`iuthzochhxqhqawvymvu`) on 2026-12-23.
+
+The separate Auth limitation is `auth_leaked_password_protection`: Supabase lists Leaked Password Protection as available on Pro and above, not Free. It remains disabled in both projects until an explicit plan upgrade and review. See [`SUPABASE_MIGRATION_LEDGER.md` — Section 15](./SUPABASE_MIGRATION_LEDGER.md#15-accepted-security-constraints--free-plan-and-backend-only-rate-limit-table-2026-12-23).
