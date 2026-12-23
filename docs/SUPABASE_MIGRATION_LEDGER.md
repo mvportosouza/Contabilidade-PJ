@@ -106,7 +106,7 @@ The prior baseline recorded no `TRUNCATE`, `TRIGGER`, or `REFERENCES` privileges
 
 ## 6. Production migration history vs repository
 
-The production migration history contains **19 applied entries**, verified live on 2026-12-09 after the Lote 03 production release:
+The production migration history contains **20 applied entries**, verified live on 2026-12-23 after the read-only analytics refinement:
 
 | Production version | Production migration name | Repository correspondence / current status |
 |---|---|---|
@@ -129,6 +129,7 @@ The production migration history contains **19 applied entries**, verified live 
 | `20261122142512` | `nfse_draft_preview_phase` | historical migration retained as provenance; old NFS-e automation discontinued |
 | `20261126103509` | `remove_nfse_automation_artifacts` | production-applied cleanup; matching SQL file: `supabase/migrations/20261126103509_remove_nfse_automation_artifacts.sql` |
 | `20261209213749` | `lote_03_distributed_edge_rate_limit` | Lote 03 production release; corresponding repository SQL: `supabase/migrations/20261209205522_lote_03_distributed_edge_rate_limit.sql` (Supabase generated a distinct remote timestamp) |
+| `20261221224744` | `refine_read_only_analytics_received_state` | `supabase/migrations/20261221224744_refine_read_only_analytics_received_state.sql` — original Production-applied SQL restored from PR #129; equivalent QA migration is recorded separately as `20261221224724`. |
 
 ### Cleanup migration — important operational note
 
