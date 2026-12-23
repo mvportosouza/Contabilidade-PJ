@@ -567,3 +567,7 @@ This validates the manual QA export bridge end-to-end. It does not create a nati
 ### QA/main ancestry reconciliation — 2026-12-23
 
 The `main` commit `84bbe554193488a5dc18b07f017188fc2da06621` adds the GitHub Deployments API fallback used by the Preview E2E workflow when Vercel omits its feedback URL. The QA branch already contains the same implementation from its earlier QA workflow hardening; `.github/workflows/e2e-preview.yml` is byte-identical between `main` and `qa`. This note records that the commit is integrated into QA ancestry without changing the QA workflow, Supabase target, or migration files.
+
+## QA branch lineage — 2026-12-23
+
+The QA branch has incorporated the current Production `main` history through a two-parent merge commit. Main revision: `d9d8e53f953e590fe8d4b3c1d09f594e06b768aa`. QA keeps its own Supabase project reference and QA-specific migration timestamp `20261221224724`; Production migration `20261221224744` remains exclusive to `main`.
