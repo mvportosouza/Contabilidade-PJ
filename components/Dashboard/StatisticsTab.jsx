@@ -5,7 +5,7 @@ import { getMonthlyStatistics } from "../../lib/statistics";
 import { ReportButton } from "../Reports/ReportButton";
 import { Card, SmLabel } from "../AppUI";
 
-export function StatTab({monthTxs,receitas,despesas,month,year,MONTHS,C,fmtV,setDrillModal,fmtBRL,DAS,INSS,IRRF,CTB,PLef}){
+export function StatTab({monthTxs,receitas,despesas,month,year,MONTHS,C,fmtV,setDrillModal,fmtBRL,DAS,INSS,IRRF,CTB,PLef,empresa,socios}){
   const [chartInfo,setChartInfo]=useState(null);
   const stats=getMonthlyStatistics(monthTxs);
   const recMes=stats.receitas;
@@ -18,6 +18,8 @@ export function StatTab({monthTxs,receitas,despesas,month,year,MONTHS,C,fmtV,set
       stats,
       taxes: { das: DAS, inss: INSS, irrf: IRRF, contabilidade: CTB, proLabore: PLef },
       transactions: monthTxs,
+      empresa,
+      socios,
     })} />
     <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}>
       <p style={{margin:0,fontSize:10,color:C.muted,letterSpacing:2,textTransform:"uppercase"}}>{MONTHS[month]} {year}</p>
