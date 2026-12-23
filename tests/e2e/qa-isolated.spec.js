@@ -398,7 +398,7 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     }, baselineCompanyAndPartners)
     expect(baselineQueued).toBe(true)
     await page.reload()
-    await expect.poll(async () => page.evaluate(() => {
+    await expect.poll(async () => page.evaluate(baseline => {
       const key = Object.keys(localStorage).find(k => k.startsWith('pj_app_state_cache_v3_'))
       const envelope = JSON.parse(localStorage.getItem(key) || 'null')
       return envelope?.dirty === false
