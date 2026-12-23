@@ -13,6 +13,7 @@ on:
 permissions:
   checks: write
   contents: read
+  deployments: read
   pull-requests: read
   statuses: read
 
@@ -161,6 +162,50 @@ jobs:
                   candidate = 'https://' + match[1].toLowerCase();
                   core.info('Deployment Vercel concluído para o SHA exato: ' + sha);
                   core.info('Check Vercel associado ao mesmo SHA: ' + vercelCheck.id);
+                }
+              }
+
+              // Vercel's feedback check does not always include the open-feedback URL.
+              // Fall back to the GitHub Deployment API, but accept only a successful
+              // deployment whose SHA is exactly the revision under test.
+              if (!candidate && vercelStatus?.state === 'success' && vercelCheck) {
+                const deploymentResponse = await github.rest.repos.listDeployments({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  sha,
+                  per_page: 100,
+                });
+                const deployments = deploymentResponse.data
+                  .filter(item =>
+                    item.sha === sha
+                    && item.production_environment !== true
+                    && String(item.environment || '').toLowerCase() !== 'production'
+                  )
+                  .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+
+                for (const deployment of deployments) {
+                  const statusResponse = await github.rest.repos.listDeploymentStatuses({
+                    owner: context.repo.owner,
+                    repo: context.repo.repo,
+                    deployment_id: deployment.id,
+                    per_page: 20,
+                  });
+                  const successStatus = statusResponse.data.find(item =>
+                    item.state === 'success' && item.environment_url
+                  );
+                  const deploymentUrl = successStatus?.environment_url || deployment.environment_url;
+                  if (!deploymentUrl) continue;
+
+                  try {
+                    const parsed = new URL(deploymentUrl);
+                    if (parsed.protocol !== 'https:' || !parsed.hostname.toLowerCase().endsWith('.vercel.app')) continue;
+                    candidate = parsed.origin;
+                    core.info('Preview obtido da GitHub Deployment API para o SHA exato: ' + sha);
+                    core.info('Deployment id: ' + deployment.id);
+                    break;
+                  } catch {
+                    continue;
+                  }
                 }
               }
 
