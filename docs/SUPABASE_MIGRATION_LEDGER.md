@@ -563,3 +563,7 @@ This validates the manual QA export bridge end-to-end. It does not create a nati
 - O conector Supabase disponível nesta sessão executa consultas diretamente no banco, sem exportação CSV. Consultas analíticas devem usar somente as views `analytics` e filtrar explicitamente a conta autorizada.
 - Isso permite leitura atualizada sob demanda nesta conversa; não configura uma fonte nativa persistente do Data, sincronização em segundo plano nem atualização agendada.
 - Conexões MCP personalizadas do ChatGPT não estão disponíveis no plano atual. Nenhuma credencial de banco, `service_role` ou chave privilegiada foi adicionada ao aplicativo ou a um cliente externo.
+
+### QA/main ancestry reconciliation — 2026-12-23
+
+The `main` commit `84bbe554193488a5dc18b07f017188fc2da06621` adds the GitHub Deployments API fallback used by the Preview E2E workflow when Vercel omits its feedback URL. The QA branch already contains the same implementation from its earlier QA workflow hardening; `.github/workflows/e2e-preview.yml` is byte-identical between `main` and `qa`. This note records that the commit is integrated into QA ancestry without changing the QA workflow, Supabase target, or migration files.
