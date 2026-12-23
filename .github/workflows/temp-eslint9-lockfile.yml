@@ -1,0 +1,37 @@
+name: Temporary ESLint lockfile regeneration
+
+on:
+  push:
+    branches:
+      - fix/eslint9-supported-peer-range-20261223
+
+permissions:
+  contents: write
+
+jobs:
+  regenerate-lockfile:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: true
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - name: Regenerate lockfile with the ESLint 9 peer range
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Verify ESLint 9 and corrected semver
+        run: |
+          node -e "const p=require('./package-lock.json').packages; const e=p['node_modules/eslint']?.version; const s=p['node_modules/semver']?.version; if (!e || Number(e.split('.')[0]) !== 9) throw new Error('Expected ESLint 9, found '+e); if (s !== '6.3.2') throw new Error('Expected semver 6.3.2, found '+s); console.log('ESLint',e,'semver',s)"
+      - name: Commit generated lockfile
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          if git diff --cached --quiet; then
+            echo "Lockfile already matches package.json."
+            exit 0
+          fi
+          git commit -m "chore: regenerate lockfile for ESLint 9"
+          git push
