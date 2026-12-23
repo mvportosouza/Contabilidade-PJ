@@ -154,7 +154,7 @@ The baseline consists of production schema state, production migration history, 
 
 The production cleanup verification confirmed that `public.nfse_automation_runs` and `public.consume_nfse_otp(uuid)` no longer exist. `public.app_state` remained present with 3 rows at the time of verification; `public.profiles` remained present. The Edge Function `delete-account` was confirmed ACTIVE (version 10, `verify_jwt=true`) on 2026-12-04.
 
-Security advisor: one warning remains for Leaked Password Protection in Supabase Auth. Performance advisor: no findings. Health advisor: no findings. No changes to these settings were made by the NFS-e cleanup.
+Historical advisor note for the NFS-e cleanup checkpoint: the Auth warning for Leaked Password Protection remained enabled as a known limitation. The current accepted status of Auth and the private rate-limit table is recorded in Section 15. No changes to these settings were made by the NFS-e cleanup.
 
 ---
 
@@ -381,3 +381,37 @@ Read-only `list_migrations` calls on 2026-12-10 returned:
 Production's newest remote record is `20261209213749 / lote_03_distributed_edge_rate_limit`; the corresponding repository SQL remains `20261209205522_lote_03_distributed_edge_rate_limit.sql`. The remote history matches the 19 historical/forward entries enumerated in Section 6. QA's three records remain its two bootstrap entries and the Lote 03 rate-limit migration documented in Appendix A / Section 13. The two environments remain separate and are not reconciled by rewriting records.
 
 No SQL, migration history, table, row, Auth user, Edge Function, Supabase setting, Vercel environment variable, deployment setting, or financial record was changed for this audit. This section is an append-only verification record; previous sections and historical migration records are retained unchanged.
+
+
+---
+
+## 15. Accepted security constraints — Free plan and backend-only rate-limit table (2026-12-23)
+
+This section records two reviewed, intentional conditions in both Production (`qthvrxnldlttvyspnesc`) and QA (`iuthzochhxqhqawvymvu`). Routine security-advisor remediation must not change either condition automatically.
+
+### 15.1 Leaked Password Protection — unavailable on the Free plan
+
+- Supabase Auth Leaked Password Protection remains **disabled** in Production and QA.
+- This is a **plan limitation**: Supabase documents that leaked-password protection is available on the Pro plan and above; it is not included in the Free plan. References: [Supabase Password security](https://supabase.com/docs/guides/auth/password-security) and [Supabase pricing](https://supabase.com/pricing).
+- The resulting `auth_leaked_password_protection` Security Advisor warning is expected and accepted while the projects remain on the Free plan.
+- Do not attempt to enable this setting or treat the warning as an actionable defect while the plan remains Free. Revisit it only after an explicit plan upgrade and security review.
+
+### 15.2 `private.edge_rate_limits` — RLS enabled with no policy by design
+
+- Row Level Security remains **enabled**, and the table intentionally has **no RLS policy** in either environment.
+- This is **not a Free-plan limitation**. It is an intentional least-privilege design for a backend-only table. No direct schema usage or table privileges are granted to `anon`, `authenticated`, or `service_role`.
+- The only supported access path is `public.consume_edge_rate_limit(text, integer, integer)`: a `SECURITY DEFINER` RPC with an empty `search_path`, whose EXECUTE privilege is granted only to `service_role`. The Edge Function calls this RPC after validating the caller's JWT.
+- With RLS enabled and no policy, direct row access is denied by default. The absence of a policy must not be “fixed” by adding a broad policy or direct table grants.
+- The `rls_enabled_no_policy` informational Security Advisor finding for this table is therefore expected and accepted. Reconsider only if the architecture changes through a separately reviewed security design and forward migration.
+
+### 15.3 Live verification — 2026-12-23
+
+Read-only checks against both Supabase projects confirmed:
+
+- `private.edge_rate_limits`: RLS enabled; policy count = 0.
+- No `USAGE` on schema `private` and no direct table privileges for `anon`, `authenticated`, or `service_role`.
+- `public.consume_edge_rate_limit`: SECURITY DEFINER, empty `search_path`; EXECUTE denied to `anon` and `authenticated`, allowed to `service_role`.
+- Both projects report the expected Auth warning and the informational RLS-without-policy finding. Performance and health checks completed without findings.
+- Both projects remain `ACTIVE_HEALTHY`.
+
+These are accepted, documented conditions, not open remediation tasks. Preserve them during future audits, migrations, dependency work, and automated maintenance unless an explicitly reviewed decision changes the plan or access architecture.
