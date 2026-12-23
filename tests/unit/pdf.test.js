@@ -34,7 +34,7 @@ function expectCompanyIdentity(pdfText) {
   expect(pdfText).toContain('Avenida Exemplo, 100, Centro, Aracaju/SE')
   expect(pdfText).toContain('49000-000')
   expect(pdfText).toContain('contato@exemplo.test')
-  expect(pdfText).toContain('(79) 3000-0000')
+  expect(pdfText).toContain('\\(79\\) 3000-0000')
   expect(pdfText).toContain('QUADRO SOCIETARIO')
   expect(pdfText).toContain('Pessoa Teste da Silva')
   expect(pdfText).toContain('529.982.247-25')
