@@ -134,6 +134,21 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
 
   test('exporta, importa e recupera integralmente backup fiscal criptografado', async ({ page }) => {
     const marker = `E2E QA BACKUP ${Date.now()}`
+    const backupCompany = {
+      cnpj: '11222333000181',
+      inscricaoMunicipal: 'QA-001',
+      razaoSocial: 'Clinica E2E QA Ltda',
+      dataAbertura: '2020-01-15',
+      endereco: 'Rua E2E, 100',
+      cep: '49000000',
+      email: 'e2e-qa@example.invalid',
+      telefone: '(79) 3000-0000',
+    }
+    const backupPartner = {
+      id: `${marker}-SOCIO`,
+      nome: 'Socio Teste QA',
+      cpf: '52998224725',
+    }
     const fiscal = {
       notaGerada: true,
       numeroNota: `NF-E2E-${Date.now()}`,
@@ -166,11 +181,24 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
       return Boolean(envelope?.state && Array.isArray(envelope.state.pj_tx2))
     }), { timeout: 15_000 }).toBe(true)
 
-    const seeded = await page.evaluate(({ marker, fiscal }) => {
+    const baselineCompanyAndPartners = await page.evaluate(() => {
+      const key = Object.keys(localStorage).find(k => k.startsWith('pj_app_state_cache_v3_'))
+      const envelope = key ? JSON.parse(localStorage.getItem(key) || 'null') : null
+      if (!envelope?.state) return null
+      return {
+        empresa: envelope.state.pj_empresa ?? {},
+        socios: Array.isArray(envelope.state.pj_socios) ? envelope.state.pj_socios : [],
+      }
+    })
+    expect(baselineCompanyAndPartners).toBeTruthy()
+
+    const seeded = await page.evaluate(({ marker, fiscal, backupCompany, backupPartner }) => {
       const key = Object.keys(localStorage).find(k => k.startsWith('pj_app_state_cache_v3_'))
       if (!key) return false
       const envelope = JSON.parse(localStorage.getItem(key) || 'null')
       if (!envelope?.state || !Array.isArray(envelope.state.pj_tx2)) return false
+      envelope.state.pj_empresa = backupCompany
+      envelope.state.pj_socios = [backupPartner]
       const tx = {
         id: marker, tipo: 'receita', valor: 321.45, data: '2026-12-08',
         nome: marker, cnpj: '', telefone: '', cep: '', endereco: '', email: '',
@@ -189,7 +217,7 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
         queuedAt: new Date().toISOString(),
       }))
       return true
-    }, { marker, fiscal })
+    }, { marker, fiscal, backupCompany, backupPartner })
     expect(seeded).toBe(true)
     await page.reload()
     await expect.poll(async () => page.evaluate(marker => {
@@ -235,6 +263,7 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     })
     expect(encryptedEnvelope.integrity.value).toMatch(/^[a-f0-9]{64}$/)
     expect(encryptedEnvelope.data).toBeTruthy()
+    expect(encryptedEnvelope.backupVersion).toBe(9)
 
     // Export mantém o modal de Configurações aberto. Feche-o antes de navegar.
     await page.getByRole('dialog').getByRole('button', { name: '✕' }).click()
@@ -269,6 +298,16 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
       return envelope?.state?.pj_tx2?.find(tx => tx.id === marker) || null
     }, marker)
     expect(restored).toMatchObject({ id: marker, valor: 321.45, ...fiscal })
+    const restoredCompanyAndPartners = await page.evaluate(() => {
+      const key = Object.keys(localStorage).find(k => k.startsWith('pj_app_state_cache_v3_'))
+      const envelope = JSON.parse(localStorage.getItem(key) || 'null')
+      return {
+        empresa: envelope?.state?.pj_empresa ?? null,
+        socios: envelope?.state?.pj_socios ?? [],
+      }
+    })
+    expect(restoredCompanyAndPartners.empresa).toEqual(backupCompany)
+    expect(restoredCompanyAndPartners.socios).toEqual([backupPartner])
     await expect.poll(async () => page.evaluate(marker => {
       const key = Object.keys(localStorage).find(k => k.startsWith('pj_app_state_cache_v3_'))
       const envelope = JSON.parse(localStorage.getItem(key) || 'null')
@@ -337,6 +376,36 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
         && Array.isArray(envelope?.state?.pj_tx2)
         && !envelope.state.pj_tx2.some(tx => tx.id === marker)
     }, marker), { timeout: 20_000 }).toBe(true)
+
+    // Restore only the pre-test company/partner registry so QA keeps its original synthetic fixture.
+    const baselineQueued = await page.evaluate(baseline => {
+      const key = Object.keys(localStorage).find(k => k.startsWith('pj_app_state_cache_v3_'))
+      if (!key) return false
+      const envelope = JSON.parse(localStorage.getItem(key) || 'null')
+      if (!envelope?.state) return false
+      envelope.state.pj_empresa = baseline.empresa
+      envelope.state.pj_socios = baseline.socios
+      envelope.dirty = true
+      localStorage.setItem(key, JSON.stringify(envelope))
+      const userId = key.slice('pj_app_state_cache_v3_'.length)
+      localStorage.setItem(`pj_app_state_sync_queue_v2_${userId}`, JSON.stringify({
+        version: 3,
+        state: envelope.state,
+        baseUpdatedAt: envelope.remoteUpdatedAt || null,
+        queuedAt: new Date().toISOString(),
+      }))
+      return true
+    }, baselineCompanyAndPartners)
+    expect(baselineQueued).toBe(true)
+    await page.reload()
+    await expect.poll(async () => page.evaluate(() => {
+      const key = Object.keys(localStorage).find(k => k.startsWith('pj_app_state_cache_v3_'))
+      const envelope = JSON.parse(localStorage.getItem(key) || 'null')
+      return envelope?.dirty === false
+        && JSON.stringify(envelope.state.pj_empresa ?? {}) === JSON.stringify(baselineCompanyAndPartners.empresa)
+        && JSON.stringify(envelope.state.pj_socios ?? []) === JSON.stringify(baselineCompanyAndPartners.socios)
+        && !Object.keys(localStorage).some(k => k.startsWith('pj_app_state_sync_queue_v2_'))
+    }), { timeout: 30_000 }).toBe(true)
   })
 
   test('cria lançamento offline, sincroniza ao reconectar e confirma persistência na nuvem', async ({ page, context }) => {
