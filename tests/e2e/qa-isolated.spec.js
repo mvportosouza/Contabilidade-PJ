@@ -402,10 +402,10 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
       const key = Object.keys(localStorage).find(k => k.startsWith('pj_app_state_cache_v3_'))
       const envelope = JSON.parse(localStorage.getItem(key) || 'null')
       return envelope?.dirty === false
-        && JSON.stringify(envelope.state.pj_empresa ?? {}) === JSON.stringify(baselineCompanyAndPartners.empresa)
-        && JSON.stringify(envelope.state.pj_socios ?? []) === JSON.stringify(baselineCompanyAndPartners.socios)
+        && JSON.stringify(envelope.state.pj_empresa ?? {}) === JSON.stringify(baseline.empresa)
+        && JSON.stringify(envelope.state.pj_socios ?? []) === JSON.stringify(baseline.socios)
         && !Object.keys(localStorage).some(k => k.startsWith('pj_app_state_sync_queue_v2_'))
-    }), { timeout: 30_000 }).toBe(true)
+    }, baselineCompanyAndPartners), { timeout: 30_000 }).toBe(true)
   })
 
   test('cria lançamento offline, sincroniza ao reconectar e confirma persistência na nuvem', async ({ page, context }) => {
