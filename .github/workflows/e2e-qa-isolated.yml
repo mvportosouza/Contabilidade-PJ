@@ -1,9 +1,6 @@
 name: E2E QA — conta isolada
 
 on:
-  push:
-    branches:
-      - qa
   workflow_dispatch:
     inputs:
       confirm_isolated_account:
@@ -23,14 +20,7 @@ concurrency:
 jobs:
   e2e-qa:
     name: E2E QA (escrita controlada em ambiente isolado)
-    if: >-
-      github.ref == 'refs/heads/qa' &&
-      (
-        (github.event_name == 'workflow_dispatch' &&
-         inputs.confirm_isolated_account == 'SIM — CONTA EXCLUSIVA') ||
-        (github.event_name == 'push' &&
-         contains(github.event.head_commit.message, '[e2e-qa-write-once-20261223]'))
-      )
+    if: github.ref == 'refs/heads/qa' && inputs.confirm_isolated_account == 'SIM — CONTA EXCLUSIVA'
     environment: qa
     runs-on: ubuntu-24.04
     timeout-minutes: 35
