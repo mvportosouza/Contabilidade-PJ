@@ -225,9 +225,14 @@ export function DarfReconciliation({ competence, calculation, record, onSave }) 
     ["Base do INSS", money(auditCalculation?.inssBase)],
     [`INSS (${((Number(auditCalculation?.inssRate) || 0) * 100).toFixed(2)}%)`, money(auditCalculation?.inss)],
     ["Base de cálculo do IRRF", money(auditCalculation?.irrfBase)],
-    ["Deduções aplicadas no IRRF", money(auditCalculation?.irrfDeduction)],
+    ["Deduções legais (INSS, dependentes e pensão)", money(auditCalculation?.irrfLegalDeductions)],
+    ["Desconto simplificado de referência", money(auditCalculation?.irrfSimplifiedDeduction)],
+    ["Deduções escolhidas", auditCalculation?.irrfDeductionMethod === "legal_deductions" ? "Legais" : "Simplificado"],
+    ["Dependentes considerados", String(auditCalculation?.irrfDependents ?? 0)],
+    ["Pensão alimentícia dedutível", money(auditCalculation?.irrfPension)],
+    ["Dedução da faixa da tabela", money(auditCalculation?.irrfBracketDeduction)],
     [`Alíquota da faixa do IRRF (${((Number(auditCalculation?.irrfRate) || 0) * 100).toFixed(2)}%)`, money(auditCalculation?.irrfNormalTax)],
-    ["Redução aplicada ao IRRF", money(auditCalculation?.irrfReduction)],
+    ["Redução legal do IRRF", money(auditCalculation?.irrfReduction)],
     [`IRRF (${auditCalculation?.irrfSource || "—"})`, money(auditCalculation?.irrf)],
   ];
 
