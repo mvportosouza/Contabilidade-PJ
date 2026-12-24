@@ -82,7 +82,54 @@ describe('relatorios PDF com identificacao institucional', () => {
     expect(pdfText).toContain('%PDF-1.4')
     expectCompanyIdentity(pdfText)
     expect(pdfText).toContain('RELATORIO ANUAL')
-    expect(pdfText).toContain('Pagina 1 de 9')
-    expect(pdfText).toContain('Pagina 9 de 9')
+    expect(pdfText).toContain('Pagina 1 de 10')
+    expect(pdfText).toContain('Pagina 10 de 10')
   })
+
+  it('apresenta os quatro trimestres em tabela antes dos graficos e nao inventa indicadores ausentes', async () => {
+    const monthLabels = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+    const rows = monthLabels.map((mesLabel, mesIndex) => ({
+      mesLabel,
+      mesIndex,
+      ativo: true,
+      receita: (mesIndex + 1) * 1000,
+      despesa: (mesIndex + 1) * 100,
+      pl: 200,
+      das: 50,
+      inss: 22,
+      irrf: 10,
+      distribuicao: 25,
+      lucro: (mesIndex + 1) * 900,
+      margem: 90,
+      impostos: 82,
+      mediaReceitaAcumulada: (mesIndex + 1) * 1000,
+      isMelhor: false,
+      isPior: false,
+    }));
+
+    const blob = await generateAnnualReportPdf({ year: 2026, rows, empresa, socios });
+    const pdfText = await getPdfText(blob);
+
+    const tableIndex = pdfText.indexOf('DRE GERENCIAL TRIMESTRAL');
+    const chartsIndex = pdfText.indexOf('Graficos 1-2');
+    expect(tableIndex).toBeGreaterThan(-1);
+    expect(chartsIndex).toBeGreaterThan(tableIndex);
+    expect(pdfText).toContain('1 TRI \\(JAN-MAR\\)');
+    expect(pdfText).toContain('2 TRI \\(ABR-JUN\\)');
+    expect(pdfText).toContain('3 TRI \\(JUL-SET\\)');
+    expect(pdfText).toContain('4 TRI \\(OUT-DEZ\\)');
+    expect(pdfText).toContain('TOTAL ANO');
+    expect(pdfText).toContain('R$6.000,00');
+    expect(pdfText).toContain('R$78.000,00');
+    expect(pdfText).toContain('R$4.650,00');
+    expect(pdfText).toContain('EBITDA');
+    expect(pdfText).toContain('EBIT');
+    expect(pdfText).toContain('Lucro liquido contabil');
+    expect(pdfText).toContain('Emprestimos e financiamentos');
+    expect(pdfText).toContain('N/D');
+    expect(pdfText).toContain('Resultado dos lancamentos \\(receita - despesas\\)');
+    expect(pdfText).toContain('Pagina 2 de 10');
+    expect(pdfText).toContain('Pagina 10 de 10');
+  });
+
 })
