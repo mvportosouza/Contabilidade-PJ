@@ -188,4 +188,16 @@ describe('validação e backup',()=>{
    });
    expect(b.dasPaidMap['2026-11'].paid).toBe(false);
  });
+ it('ignora metadados de conciliação DARF legados de backups v10',()=>{
+   const backup=normalizeBackup({
+     version:10,
+     schema:'contabilidade-pj-backup',
+     exportedAt:'2026-12-24T13:00:00.000Z',
+     txs:[],
+     favs:[],
+     darfReconciliationMap:{'2026-11':{guideInssAmount:593.47,guideIrrfAmount:147.68}},
+   });
+   expect(backup.version).toBe(11);
+   expect(backup).not.toHaveProperty('darfReconciliationMap');
+ });
 });
