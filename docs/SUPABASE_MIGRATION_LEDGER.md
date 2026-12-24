@@ -106,7 +106,7 @@ The prior baseline recorded no `TRUNCATE`, `TRIGGER`, or `REFERENCES` privileges
 
 ## 6. Production migration history vs repository
 
-The production migration history contains **20 applied entries**, verified live on 2026-12-23 after the read-only analytics refinement:
+The production migration history contains **23 applied entries**, verified live on 2026-12-24 after the DARF retirement migrations:
 
 | Production version | Production migration name | Repository correspondence / current status |
 |---|---|---|
@@ -130,6 +130,9 @@ The production migration history contains **20 applied entries**, verified live 
 | `20261126103509` | `remove_nfse_automation_artifacts` | production-applied cleanup; matching SQL file: `supabase/migrations/20261126103509_remove_nfse_automation_artifacts.sql` |
 | `20261209213749` | `lote_03_distributed_edge_rate_limit` | Lote 03 production release; corresponding repository SQL: `supabase/migrations/20261209205522_lote_03_distributed_edge_rate_limit.sql` (Supabase generated a distinct remote timestamp) |
 | `20261221224744` | `refine_read_only_analytics_received_state` | `supabase/migrations/20261221224744_refine_read_only_analytics_received_state.sql` — original Production-applied SQL restored from PR #129; equivalent QA migration is recorded separately as `20261221224724`. |
+| `20261224135837` | `reconcile_financial_analytics_views` | `supabase/migrations/20261224125200_reconcile_financial_analytics_views.sql` — applied to Production; Supabase generated a distinct remote timestamp. |
+| `20261224165112` | `remove_darf_document_reconciliation` | `supabase/migrations/20261224141000_remove_darf_document_reconciliation.sql` — applied to Production; Supabase generated the remote timestamp at apply time. |
+| `20261224165117` | `retire_darf_documents_bucket` | `supabase/migrations/20261224142016_retire_darf_documents_bucket.sql` — applied to Production; idempotently confirms that the four owner policies remain absent. |
 
 ### Cleanup migration — important operational note
 
@@ -418,12 +421,12 @@ These are accepted, documented conditions, not open remediation tasks. Preserve 
 
 ---
 
-## 16. Financial analytics reconciliation and private DARF evidence storage — QA only (2026-12-24)
+## 16. Financial analytics reconciliation and private DARF evidence storage — QA and Production (2026-12-24)
 
 The migration source is `supabase/migrations/20261224125200_reconcile_financial_analytics_views.sql`.
 
 - QA project `iuthzochhxqhqawvymvu`: applied successfully. Supabase recorded remote migration version `20261224135320 / reconcile_financial_analytics_views`; the remote timestamp differs from the repository filename because the migration was applied later.
-- Production project `qthvrxnldlttvyspnesc`: not applied. No production schema/view/storage change was made by this migration.
+- Production project `qthvrxnldlttvyspnesc`: applied and recorded as remote version `20261224135837 / reconcile_financial_analytics_views`; the remote timestamp differs from the repository filename. The production views `analytics.das_payments` and `analytics.monthly_inputs` were confirmed present during the DARF retirement review.
 - `analytics.das_payments` now derives cash payments from `pj_tx2` DAS expense transactions using the same payment-month-to-previous-competence convention used by the application, while preserving unmatched manual payment records.
 - `analytics.monthly_inputs` now emits one effective pro-labore row per competence. Identical calculated/manual copies are represented once and marked `calculated_equals_manual_copy`; genuine manual overrides retain the legacy `pro_labore_manual_override` source identifier.
 - QA synthetic verification returned DAS cash records with expected competence, payment month, amount, paid flag, and `record_source=transaction`. The synthetic transaction array was restored to empty after the test.
@@ -432,7 +435,7 @@ The migration source is `supabase/migrations/20261224125200_reconcile_financial_
 - Both analytics views retain `security_invoker=true` and `security_barrier=true`. Their existing column order and types were preserved; the new monthly-input diagnostic columns are appended.
 - QA post-migration read-only checks found no duplicate pro-labore competence rows. The security issue list still shows only the accepted Free-plan Leaked Password Protection warning; no new security warning was surfaced for this migration.
 
-The production deployment remains pending PR review/merge. Preserve the accepted constraints in Section 15: do not enable Leaked Password Protection on the Free plan and do not add a policy to `private.edge_rate_limits`.
+The analytics schema migration is present in Production as documented above. Preserve the accepted constraints in Section 15: do not enable Leaked Password Protection on the Free plan and do not add a policy to `private.edge_rate_limits`.
 
 ---
 
@@ -444,5 +447,5 @@ At the user's request, the documentary DARF reconciliation UI, calculation snaps
 - The historical pro-labore maps and financial transactions are intentionally preserved without value changes.
 - Backup schema advances to v11. The v10 DARF metadata key remains accepted as a legacy input but is discarded during normalization; new backups do not export this retired feature.
 - The retirement migrations are `supabase/migrations/20261224141000_remove_darf_document_reconciliation.sql` and `supabase/migrations/20261224142016_retire_darf_documents_bucket.sql`. It fails closed if any object is present, drops the four owner policies, and removes the unused app-state key. Direct SQL deletion of the bucket is blocked by Supabase Storage; the bucket remains private, empty, and without access policies pending deletion through the Storage management API/dashboard.
-- Production and QA were verified to have 0 records under `pj_darf_reconciliation` and 0 objects in `darf-documents` before cleanup. The policies are now removed in QA; production rollout follows this PR.
+- Before cleanup, Production and QA had 0 records under `pj_darf_reconciliation` and 0 objects in `darf-documents`. Production retirement migrations are recorded as `20261224165112 / remove_darf_document_reconciliation` and `20261224165117 / retire_darf_documents_bucket`; QA retirement migrations are recorded as `20261224141940` and `20261224142016` respectively. Post-migration Production verification confirmed 0 legacy state rows, 0 bucket objects, and 0 of the four DARF owner policies. QA policies were also removed.
 - Existing analytics fixes from PR #166 remain in place: `analytics.das_payments` derives payments from transactions; `analytics.monthly_inputs` deduplicates identical pro-labore map copies.
