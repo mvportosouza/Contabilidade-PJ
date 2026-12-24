@@ -193,3 +193,15 @@ The separate Auth limitation is `auth_leaked_password_protection`: Supabase list
 - [ ] Production bucket creation remains pending PR review/merge and a separate production migration rollout.
 
 The bucket stores source evidence for the per-competence DARF reconciliation workflow. Application backups include reconciliation metadata and calculation snapshots, not the private file binaries.
+
+---
+
+## 12. DARF private document bucket retired (2026-12-24)
+
+The user requested complete removal of the documentary DARF reconciliation feature. The private bucket `darf-documents` is being removed through migration `20261224141000_remove_darf_document_reconciliation.sql`.
+
+- Production and QA were confirmed to contain 0 objects in the bucket before removal.
+- The migration raises an exception rather than deleting data if any object exists.
+- All four owner-folder Storage policies are dropped.
+- The unused `pj_darf_reconciliation` app-state key is removed.
+- The previous sections document the historical creation and verification; this section supersedes their current-state status after the retirement migration is applied.
