@@ -383,7 +383,7 @@ function App() {
   /* ── Form ── */
   const getFormSuggestion=(tipo,categoria,data)=>getLaunchSuggestion({
     tipo,categoria,data,transactions:txs,effectivePlMap,plManualMap:plManual,
-    accountingPlMap:ACCOUNTING_PL_BY_MONTH,irrfMap,taxOptions,
+    accountingPlMap:ACCOUNTING_PL_BY_MONTH,taxOptions,
   });
   const suggestionToInput=value=>fmtIn(String(Math.round((Number(value)||0)*100)));
   const activeFixedObservation = formTipo === "despesa"
@@ -934,7 +934,7 @@ const handleSubmit=async()=>{
             setNotaModal={setNotaModal} dividendSummary={dividendSummary}
             contasPagar={getPreviousMonthPayables({
               txs, effectivePlMap, plManualMap:plManual, accountingPlMap:ACCOUNTING_PL_BY_MONTH,
-              ctbMap, irrfMap, year, month, calcTributacao, calcIRRF,
+              ctbMap, year, month, calcTributacao, calcIRRF,
               dasPaidMap:effectiveDasPaidMap, activityStartDate:COMPANY_ACTIVITY_START_DATE
             })}
           />
