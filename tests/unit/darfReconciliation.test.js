@@ -28,6 +28,27 @@ describe("conciliação documental do DARF", () => {
     });
   });
 
+  it("confere a soma dos componentes com o total declarado na guia", () => {
+    const result = calculateDarfReconciliation(
+      { total: 741.15 },
+      {
+        guideInssAmount: 593.47,
+        guideIrrfAmount: 147.68,
+        guideOtherCharges: 5,
+        guideOffsets: 0,
+        guideDeclaredTotal: 746.15,
+      },
+    );
+
+    expect(result).toMatchObject({
+      guideComponentsTotal: 746.15,
+      guideDeclaredTotal: 746.15,
+      guideComponentsDifference: 0,
+      guideDifference: 5,
+      status: "guide_divergence",
+    });
+  });
+
   it("identifica diferença entre o cálculo e a guia", () => {
     const result = calculateDarfReconciliation(
       { total: 741.15 },
