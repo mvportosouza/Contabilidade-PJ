@@ -53,6 +53,7 @@ function safeName(value) {
 function statusLabel(status) {
   const labels = {
     missing_guide: "Aguardando guia oficial",
+    payment_without_guide: "Pagamento informado sem guia anexada",
     guide_matches_calculation: "Guia confere com o cálculo",
     guide_divergence: "Divergência: cálculo × guia",
     payment_matches_guide: "Pagamento confere com a guia; cálculo diverge",
@@ -88,9 +89,10 @@ export function DarfReconciliation({ competence, calculation, record, onSave }) 
     setMessage("");
   }, [competence, record]);
 
+  const auditCalculation = draft.calculationSnapshot || calculation || {};
   const reconciliation = useMemo(
-    () => calculateDarfReconciliation(calculation || {}, draft),
-    [calculation, draft],
+    () => calculateDarfReconciliation(auditCalculation, draft),
+    [auditCalculation, draft],
   );
 
   const update = (name, value) => setDraft(current => ({ ...current, [name]: value }));
@@ -99,8 +101,14 @@ export function DarfReconciliation({ competence, calculation, record, onSave }) 
     setBusy(true);
     setMessage("");
     try {
-      await onSave(competence, nextDraft);
-      setMessage("Conciliação salva.");
+      const snapshot = {
+        ...nextDraft,
+        calculationSnapshot: { ...(calculation || {}) },
+        calculatedAt: new Date().toISOString(),
+      };
+      await onSave(competence, snapshot);
+      setDraft(snapshot);
+      setMessage("Conciliação salva com memória de cálculo.");
     } catch (error) {
       setMessage(error?.message || "Não foi possível salvar a conciliação.");
       throw error;
@@ -147,7 +155,12 @@ export function DarfReconciliation({ competence, calculation, record, onSave }) 
         size: file.size,
         uploadedAt: new Date().toISOString(),
       };
-      const next = { ...draft, documents: [...(draft.documents || []), document] };
+      const next = {
+        ...draft,
+        documents: [...(draft.documents || []), document],
+        calculationSnapshot: { ...(calculation || {}) },
+        calculatedAt: new Date().toISOString(),
+      };
       await onSave(competence, next);
       setDraft(next);
       setMessage("Documento anexado e registrado na conciliação.");
@@ -188,6 +201,8 @@ export function DarfReconciliation({ competence, calculation, record, onSave }) 
       const next = {
         ...draft,
         documents: (draft.documents || []).filter(item => item.id !== document.id),
+        calculationSnapshot: { ...(calculation || {}) },
+        calculatedAt: new Date().toISOString(),
       };
       await onSave(competence, next);
       setDraft(next);
@@ -200,15 +215,15 @@ export function DarfReconciliation({ competence, calculation, record, onSave }) 
   };
 
   const calculationRows = [
-    ["Pró-labore utilizado", money(calculation?.proLabore)],
-    ["Origem do pró-labore", calculation?.proLaboreSource || "—"],
-    ["Base do INSS", money(calculation?.inssBase)],
-    [`INSS (${((Number(calculation?.inssRate) || 0) * 100).toFixed(2)}%)`, money(calculation?.inss)],
-    ["Base de cálculo do IRRF", money(calculation?.irrfBase)],
-    ["Deduções aplicadas no IRRF", money(calculation?.irrfDeduction)],
-    [`Alíquota da faixa do IRRF (${((Number(calculation?.irrfRate) || 0) * 100).toFixed(2)}%)`, money(calculation?.irrfNormalTax)],
-    ["Redução aplicada ao IRRF", money(calculation?.irrfReduction)],
-    [`IRRF (${calculation?.irrfSource || "—"})`, money(calculation?.irrf)],
+    ["Pró-labore utilizado", money(auditCalculation?.proLabore)],
+    ["Origem do pró-labore", auditCalculation?.proLaboreSource || "—"],
+    ["Base do INSS", money(auditCalculation?.inssBase)],
+    [`INSS (${((Number(auditCalculation?.inssRate) || 0) * 100).toFixed(2)}%)`, money(auditCalculation?.inss)],
+    ["Base de cálculo do IRRF", money(auditCalculation?.irrfBase)],
+    ["Deduções aplicadas no IRRF", money(auditCalculation?.irrfDeduction)],
+    [`Alíquota da faixa do IRRF (${((Number(auditCalculation?.irrfRate) || 0) * 100).toFixed(2)}%)`, money(auditCalculation?.irrfNormalTax)],
+    ["Redução aplicada ao IRRF", money(auditCalculation?.irrfReduction)],
+    [`IRRF (${auditCalculation?.irrfSource || "—"})`, money(auditCalculation?.irrf)],
   ];
 
   const statusColor = reconciliation.status === "fully_reconciled"
@@ -319,7 +334,10 @@ export function DarfReconciliation({ competence, calculation, record, onSave }) 
       </label>
 
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginTop: 11 }}>
-        <span style={{ fontSize: 9, color: "#8B7F72", lineHeight: 1.4 }}>Arquivos em armazenamento privado. Links temporários expiram em 10 minutos.</span>
+        <span style={{ fontSize: 9, color: "#8B7F72", lineHeight: 1.4 }}>
+          Arquivos em armazenamento privado. Links temporários expiram em 10 minutos. O backup inclui metadados, não os arquivos binários.
+          {draft.calculatedAt ? ` Memória de cálculo salva em ${new Date(draft.calculatedAt).toLocaleString("pt-BR")}.` : ""}
+        </span>
         <button type="button" onClick={() => save()} disabled={busy} style={{ background: "linear-gradient(135deg,#0F1E35,#1A3055)", border: 0, borderRadius: 9, padding: "9px 13px", color: "#fff", fontSize: 10, fontWeight: 700, opacity: busy ? 0.6 : 1 }}>
           {busy ? "Salvando…" : "Salvar conciliação"}
         </button>
