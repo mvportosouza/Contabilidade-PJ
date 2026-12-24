@@ -201,8 +201,6 @@ export function DarfReconciliation({ competence, calculation, record, onSave }) 
     setBusy(true);
     setMessage("");
     try {
-      const { error } = await supabase.storage.from(BUCKET).remove([document.storagePath]);
-      if (error) throw error;
       const next = {
         ...draft,
         documents: (draft.documents || []).filter(item => item.id !== document.id),
@@ -211,6 +209,11 @@ export function DarfReconciliation({ competence, calculation, record, onSave }) 
       };
       await onSave(competence, next);
       setDraft(next);
+      const { error } = await supabase.storage.from(BUCKET).remove([document.storagePath]);
+      if (error) {
+        setMessage("Referência removida da conciliação, mas o arquivo permaneceu no armazenamento. A exclusão física pode ser tentada novamente.");
+        return;
+      }
       setMessage("Documento removido.");
     } catch (error) {
       setMessage(error?.message || "Não foi possível remover o documento.");
