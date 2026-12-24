@@ -94,6 +94,7 @@ describe('relatorios PDF com identificacao institucional', () => {
       ativo: true,
       receita: (mesIndex + 1) * 1000,
       despesa: (mesIndex + 1) * 100,
+      despesaExcetoDAS: (mesIndex + 1) * 80,
       pl: 200,
       das: 50,
       inss: 22,
@@ -121,7 +122,11 @@ describe('relatorios PDF com identificacao institucional', () => {
     expect(pdfText).toContain('TOTAL ANO');
     expect(pdfText).toContain('R$6.000,00');
     expect(pdfText).toContain('R$78.000,00');
-    expect(pdfText).toContain('R$4.650,00');
+    expect(pdfText).toContain('R$5.370,00');
+    expect(pdfText).toContain('Resultado gerencial apos DAS');
+    expect(pdfText).toContain('Pro-labore informado \\(mapa; informativo\\)');
+    expect(pdfText).toContain('R$600,00');
+    expect(pdfText).toContain('R$2.400,00');
     expect(pdfText).toContain('EBITDA');
     expect(pdfText).toContain('EBIT');
     expect(pdfText).toContain('Lucro liquido contabil');
