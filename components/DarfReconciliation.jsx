@@ -9,6 +9,9 @@ const MAX_DOCUMENT_BYTES = 15 * 1024 * 1024;
 const ACCEPTED_TYPES = ["application/pdf", "image/jpeg", "image/png"];
 const EMPTY_RECORD = {
   guideReference: "",
+  guideInssCode: "",
+  guideIrrfCode: "",
+  guideDeclaredTotal: "",
   guideIssueDate: "",
   guideDueDate: "",
   guideInssAmount: "",
@@ -271,16 +274,27 @@ export function DarfReconciliation({ competence, calculation, record, onSave }) 
       <p style={{ margin: "12px 0 7px", fontSize: 10, color: "#1A3055", fontWeight: 700, letterSpacing: 0.6 }}>2. VALORES DA GUIA OFICIAL</p>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
         <Field label="Número / referência da guia" name="guideReference" value={draft.guideReference} onChange={update}/>
+        <Field label="Código de receita do INSS" name="guideInssCode" value={draft.guideInssCode} onChange={update}/>
+        <Field label="Código de receita do IRRF" name="guideIrrfCode" value={draft.guideIrrfCode} onChange={update}/>
         <Field label="Emissão da guia" name="guideIssueDate" value={draft.guideIssueDate} onChange={update} type="date"/>
         <Field label="Vencimento" name="guideDueDate" value={draft.guideDueDate} onChange={update} type="date"/>
         <Field label="INSS na guia (R$)" name="guideInssAmount" value={draft.guideInssAmount} onChange={update} type="number" step="0.01"/>
         <Field label="IRRF na guia (R$)" name="guideIrrfAmount" value={draft.guideIrrfAmount} onChange={update} type="number" step="0.01"/>
         <Field label="Multa / juros / outros (R$)" name="guideOtherCharges" value={draft.guideOtherCharges} onChange={update} type="number" step="0.01"/>
         <Field label="Compensações / abatimentos (R$)" name="guideOffsets" value={draft.guideOffsets} onChange={update} type="number" step="0.01"/>
+        <Field label="Total declarado na guia (R$)" name="guideDeclaredTotal" value={draft.guideDeclaredTotal} onChange={update} type="number" step="0.01"/>
       </div>
       <div style={{ display: "flex", justifyContent: "space-between", padding: "9px 0", borderBottom: "1px solid #EEE" }}>
-        <span style={{ fontSize: 11, fontWeight: 600, color: "#444" }}>Total reconstruído da guia</span>
-        <span style={{ fontSize: 12, fontWeight: 700, color: "#0F1E35" }}>{money(reconciliation.guideTotal)}</span>
+        <span style={{ fontSize: 11, fontWeight: 600, color: "#444" }}>Soma dos componentes informados</span>
+        <span style={{ fontSize: 12, fontWeight: 700, color: "#0F1E35" }}>{money(reconciliation.guideComponentsTotal)}</span>
+      </div>
+      <div style={{ display: "flex", justifyContent: "space-between", padding: "7px 0" }}>
+        <span style={{ fontSize: 10, color: "#666" }}>Diferença entre soma e total declarado na guia</span>
+        <span style={{ fontSize: 11, fontWeight: 700, color: reconciliation.guideComponentsDifference > 0.10 ? "#B54735" : "#26734D" }}>{reconciliation.guideComponentsDifference == null ? "—" : money(reconciliation.guideComponentsDifference)}</span>
+      </div>
+      <div style={{ display: "flex", justifyContent: "space-between", padding: "9px 0", borderBottom: "1px solid #EEE" }}>
+        <span style={{ fontSize: 11, fontWeight: 600, color: "#444" }}>Total oficial da guia</span>
+        <span style={{ fontSize: 12, fontWeight: 700, color: "#0F1E35" }}>{reconciliation.hasGuide ? money(reconciliation.guideTotal) : "—"}</span>
       </div>
       <div style={{ display: "flex", justifyContent: "space-between", padding: "7px 0" }}>
         <span style={{ fontSize: 10, color: "#666" }}>Diferença absoluta para o cálculo</span>
