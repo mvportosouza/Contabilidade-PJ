@@ -81,7 +81,7 @@ describe('estatísticas anuais', () => {
       { tipo: 'receita', valor: 1000, data: '2026-01-10' },
       { tipo: 'despesa', valor: 250, data: '2026-01-20', categoria: 'Aluguel' },
       { tipo: 'despesa', valor: 150, data: '2026-02-20', categoria: 'Material odontológico' },
-    ], { '2026-01': 500 }, {}, 2026, calcIRRF, calcTributacao)
+    ], { '2026-01': 500 }, {}, 2026, calcIRRF, (txs, map, year, monthIndex, receita) => ({ das: receita > 0 ? 60 : 0 }))
     const dre = getQuarterlyManagementDre(rows)
 
     expect(dre.periods.map(period => period.label)).toEqual([
@@ -94,6 +94,6 @@ describe('estatísticas anuais', () => {
     expect(dre.rows.find(row => row.key === 'expense-category-aluguel').values).toEqual([250, 0, 0, 0, 250])
     expect(dre.rows.find(row => row.key === 'expense-category-materialodontologico').values).toEqual([150, 0, 0, 0, 150])
     expect(dre.rows.find(row => row.key === 'pro-labore').values).toEqual([500, 0, 0, 0, 500])
-    expect(dre.rows.find(row => row.key === 'managerial-result').values).toEqual([100, 0, 0, 0, 100])
+    expect(dre.rows.find(row => row.key === 'managerial-result').values).toEqual([40, 0, 0, 0, 40])
   })
 })
