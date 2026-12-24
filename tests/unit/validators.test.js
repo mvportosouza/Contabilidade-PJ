@@ -28,6 +28,52 @@ describe('validação e backup',()=>{
    expect(socio).toEqual({id:'socio-1',nome:'Maria de Souza',cpf:'52998224725'});
    expect(()=>normalizeSocio({id:'socio-2',nome:'Maria',cpf:'52998224725'})).toThrow(/nome completo/i);
  });
+ it('preserva a conciliação documental do DARF nos backups e aceita backups anteriores sem o módulo',()=>{
+   const current=normalizeBackup({
+     version:BACKUP_VERSION,
+     schema:'contabilidade-pj-backup',
+     exportedAt:'2026-12-24T12:00:00.000Z',
+     txs:[],
+     favs:[],
+     darfReconciliationMap:{
+       '2026-11':{
+         guideInssAmount:593.47,
+         guideIrrfAmount:147.68,
+         paymentDate:'2026-12-18',
+         paymentAmount:741.15,
+         calculationSnapshot:{
+           competenceKey:'2026-11',
+           proLabore:5395.17,
+           proLaboreSource:'automatic_calculation',
+           inss:593.47,
+           inssBase:5395.17,
+           inssRate:0.11,
+           irrf:147.68,
+           irrfSource:'automatic_calculation',
+           irrfBase:4787.97,
+           irrfDeduction:607.20,
+           irrfRate:0,
+           irrfBracketLimit:4664.68,
+           irrfNormalTax:147.68,
+           irrfReduction:0,
+           total:741.15,
+         },
+       },
+     },
+   });
+   expect(current.darfReconciliationMap['2026-11']).toMatchObject({
+     guideInssAmount:593.47,
+     guideIrrfAmount:147.68,
+     paymentAmount:741.15,
+     calculationSnapshot:{proLabore:5395.17,inss:593.47,irrf:147.68,total:741.15},
+   });
+   expect(normalizeBackup({version:9,transactions:[],favorites:[]}).darfReconciliationMap).toEqual({});
+   expect(()=>normalizeBackup({
+     version:BACKUP_VERSION,schema:'contabilidade-pj-backup',exportedAt:'2026-12-24T12:00:00.000Z',
+     txs:[],favs:[],darfReconciliationMap:{'2026-13':{}},
+   })).toThrow(/competência inválida/i);
+ });
+
  it('inclui sócios no backup e mantém compatibilidade com backups antigos',()=>{
    const current=normalizeBackup({
      version:BACKUP_VERSION,
