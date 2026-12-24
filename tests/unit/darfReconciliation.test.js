@@ -60,6 +60,34 @@ describe("conciliação documental do DARF", () => {
     expect(result.status).toBe("guide_divergence");
   });
 
+  it("não calcula divergência de pagamento enquanto o valor estiver em branco", () => {
+    const result = calculateDarfReconciliation(
+      { total: 741.15 },
+      {
+        guideInssAmount: 593.47,
+        guideIrrfAmount: 147.68,
+        paymentDate: "2026-12-18",
+        paymentAmount: "",
+      },
+    );
+
+    expect(result.hasPayment).toBe(false);
+    expect(result.hasPaymentDetails).toBe(true);
+    expect(result.paymentDifference).toBeNull();
+    expect(result.status).toBe("payment_incomplete");
+  });
+
+  it("não considera composição da guia completa quando falta INSS ou IRRF", () => {
+    const result = calculateDarfReconciliation(
+      { total: 741.15 },
+      { guideInssAmount: 593.47 },
+    );
+
+    expect(result.hasGuide).toBe(false);
+    expect(result.guideDifference).toBeNull();
+    expect(result.status).toBe("missing_guide");
+  });
+
   it("não classifica um lançamento de pagamento sem discriminação da guia como conciliado", () => {
     const result = calculateDarfReconciliation(
       { total: 741.15 },
