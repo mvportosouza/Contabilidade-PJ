@@ -257,4 +257,17 @@ describe('restore repetido', () => {
     expect(await storage.sGet('pj_tx2')).toEqual(state.pj_tx2)
     expect(JSON.parse(localStorage.getItem(`pj_app_state_cache_v3_${USER_ID}`)).state).toEqual(state)
   })
+
+  it('descarta dados legados da conciliação DARF ao restaurar estado', async () => {
+    const storage = await import('../../lib/storage')
+    await storage.replaceState({
+      pj_tx2: [],
+      pj_favs2: [],
+      pj_darf_reconciliation: { '2026-11': { notes: 'registro legado' } },
+    })
+
+    const persistedState = JSON.parse(localStorage.getItem(`pj_app_state_cache_v3_${USER_ID}`)).state
+    expect(persistedState).not.toHaveProperty('pj_darf_reconciliation')
+    expect(await storage.sGet('pj_darf_reconciliation')).toBeNull()
+  })
 })
