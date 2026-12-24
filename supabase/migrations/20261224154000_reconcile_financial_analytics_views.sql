@@ -137,7 +137,7 @@ das_transactions as (
       then (t.item->>'data')::date else null end as transaction_date,
     case
       when pg_input_is_valid(t.item->>'valor','numeric')
-      then (t.item->>'valor')::numeric(18,2) else 0::numeric(18,2) end as amount
+      then (t.item->>'valor')::numeric else 0::numeric end as amount
   from app_state_maps s
   cross join lateral jsonb_array_elements(s.transactions) t(item)
   where t.item->>'tipo'='despesa'
@@ -151,7 +151,7 @@ payment_groups as (
     user_id,
     (date_trunc('month',transaction_date)::date - interval '1 month')::date as competence,
     date_trunc('month',transaction_date)::date as payment_month,
-    sum(amount)::numeric(18,2) as principal_paid_amount
+    sum(amount)::numeric as principal_paid_amount
   from das_transactions
   where amount > 0
   group by user_id, date_trunc('month',transaction_date)::date
@@ -207,7 +207,7 @@ effective_rows as (
       else null
     end as payment_month,
     case when pg_input_is_valid(s.metadata->>'principalPaidAmount','numeric')
-      then (s.metadata->>'principalPaidAmount')::numeric(18,2) else null end as principal_paid_amount,
+      then (s.metadata->>'principalPaidAmount')::numeric else null end as principal_paid_amount,
     s.metadata
   from saved s
   where not exists (
@@ -223,7 +223,7 @@ select
   e.payment_month,
   e.principal_paid_amount,
   case when pg_input_is_valid(e.metadata->>'cppPartilha','numeric')
-    then (e.metadata->>'cppPartilha')::numeric(18,2) else null end as cpp_partilha,
+    then (e.metadata->>'cppPartilha')::numeric else null end as cpp_partilha,
   case when e.is_paid then 'paid' else coalesce(nullif(e.metadata->>'status',''),'pending') end as payment_status,
   case when e.principal_paid_amount is not null and e.record_key in (select record_key from derived d where d.user_id=e.user_id)
     then 'transaction'
@@ -232,7 +232,7 @@ select
   case when pg_input_is_valid(e.metadata->>'faixa','integer')
     then (e.metadata->>'faixa')::integer else null end as tax_bracket,
   case when pg_input_is_valid(e.metadata->>'aliquotaEfetiva','numeric')
-    then (e.metadata->>'aliquotaEfetiva')::numeric(10,6) else null end as effective_rate
+    then (e.metadata->>'aliquotaEfetiva')::numeric else null end as effective_rate
 from effective_rows e;
 
 comment on view analytics.monthly_inputs is
