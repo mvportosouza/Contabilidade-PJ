@@ -193,3 +193,14 @@ The separate Auth limitation is `auth_leaked_password_protection`: Supabase list
 - [ ] Production bucket creation remains pending PR review/merge and a separate production migration rollout.
 
 The bucket stores source evidence for the per-competence DARF reconciliation workflow. Application backups include reconciliation metadata and calculation snapshots, not the private file binaries.
+
+---
+
+## 11. Production rollout — DARF documentary storage (2026-12-24)
+
+- [x] Bucket `darf-documents` exists in Production project `qthvrxnldlttvyspnesc` and QA project `iuthzochhxqhqawvymvu`.
+- [x] Both buckets are private, with a 15 MiB object limit and PDF/JPEG/PNG allowlist.
+- [x] Owner-folder SELECT, INSERT, UPDATE (with USING and WITH CHECK), and DELETE policies verified in both environments.
+- [x] Production and QA object counts are 0; no user documents were created during rollout.
+- [x] The application stores DARF reconciliation metadata/calculation snapshots in app state. Document binaries remain in private Storage and are not embedded in JSON backups.
+- [x] Production rollout completed by migration `20261224135837`; QA rollout by `20261224135320`.
