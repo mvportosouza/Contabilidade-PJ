@@ -304,6 +304,7 @@ function App() {
     const next=normalizeDarfReconciliationMap({...darfReconciliationMap,[key]:record});
     setDarfReconciliationMap(next);
     await sSet("pj_darf_reconciliation",next);
+    notify("Conciliação DARF salva!", "ok");
   };
   const savePfOtherIncome=async d=>{setPfOtherIncomeMap(d);await sSet("pj_pf_outros",d);};
   const saveSaldoDia01=async d=>{setSaldoDia01Map(d);await sSet("pj_saldos",d);};
@@ -1407,6 +1408,7 @@ const handleSubmit=async()=>{
             </div>
           </Card>
           <DarfReconciliation
+            key={`${plKey}-${darfReconciliationMap[plKey]?.calculatedAt || "new"}`}
             competence={plKey}
             calculation={darfCalculation}
             record={darfReconciliationMap[plKey] || null}
