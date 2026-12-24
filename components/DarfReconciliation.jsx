@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { supabase } from "../lib/supabaseClient";
 import { calculateDarfReconciliation, DARF_DOCUMENT_TYPES } from "../lib/darfReconciliation";
 
@@ -87,21 +87,11 @@ export function DarfReconciliation({ competence, calculation, record, onSave }) 
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
 
-  const lastCompetenceRef = useRef(null);
-
-  useEffect(() => {
-    setDraft({ ...EMPTY_RECORD, ...(record || {}) });
-    if (lastCompetenceRef.current !== competence) {
-      setMessage("");
-      lastCompetenceRef.current = competence;
-    }
-  }, [competence, record]);
-
-  const auditCalculation = draft.calculationSnapshot || calculation || {};
   const reconciliation = useMemo(
-    () => calculateDarfReconciliation(auditCalculation, draft),
-    [auditCalculation, draft],
+    () => calculateDarfReconciliation(draft.calculationSnapshot || calculation || {}, draft),
+    [calculation, draft],
   );
+  const auditCalculation = draft.calculationSnapshot || calculation;
 
   const update = (name, value) => setDraft(current => ({ ...current, [name]: value }));
 
