@@ -14,6 +14,9 @@ import {
   calcTributacao,
 } from "../lib/taxes";
 import { deriveDASPaidMapFromTransactions } from "../lib/dasPayments";
+import { calculateCompetenceDarf } from "../lib/payables";
+import { normalizeDarfReconciliationMap } from "../lib/darfReconciliation";
+import { DarfReconciliation } from "./DarfReconciliation";
 import { getFixedExpenseObservation, getLaunchSuggestion } from "../lib/transactionSuggestions";
 import {
   LOGO, MONTHS, TIPOS_DESP, TIPOS_REC, ESPS, SAL_MIN, C, iSt,
@@ -60,6 +63,7 @@ function App() {
   const [empresaDraft,setEmpresaDraft]=useState(()=>createBlankEmpresa());
   const [plMap,setPlMap]=useState({});
   const [dasPaidMap,setDasPaidMap]=useState({});
+  const [darfReconciliationMap,setDarfReconciliationMap]=useState({});
   const [plInputDirty,setPlInputDirty]=useState(false);
   const [plManual,setPlManual]=useState({});
   const [ctbMap,setCtbMap]=useState({});
@@ -106,6 +110,7 @@ function App() {
       const normalizedEmpresa=normalizeEmpresa(storedEmpresa);
       const pl=await sGet("pj_pl")||{};
       const dasPaid=await sGet("pj_das_paid")||{};
+      const darfRecords=await sGet("pj_darf_reconciliation")||{};
       const pmStored=await sGet("pj_plm")||{};
       // Referências contábeis e cópias idênticas do mapa calculado não são
       // overrides manuais: limpá-las devolve o campo à atualização automática.
@@ -130,7 +135,7 @@ function App() {
         ? { ...ACCOUNTING_PL_BY_MONTH, ...pm }
         : pm;
       // Referências históricas alimentam a FS12, mas não travam o campo como manual.
-      setFavs(fv); setSocios(Array.isArray(storedSocios)?storedSocios:[]); setEmpresa(normalizedEmpresa); setEmpresaDraft(normalizedEmpresa); setCtbMap(ct); setIrrfMap(irrf); setPfOtherIncomeMap(pfOther); setSaldoDia01Map(saldoMap); setPlManual(pm); setDasPaidMap(dasPaid);
+      setFavs(fv); setSocios(Array.isArray(storedSocios)?storedSocios:[]); setEmpresa(normalizedEmpresa); setEmpresaDraft(normalizedEmpresa); setCtbMap(ct); setIrrfMap(irrf); setPfOtherIncomeMap(pfOther); setSaldoDia01Map(saldoMap); setPlManual(pm); setDasPaidMap(dasPaid); setDarfReconciliationMap(normalizeDarfReconciliationMap(darfRecords));
       const dasFromTransactions=deriveDASPaidMapFromTransactions(t,dasPaid,payrollInputs,{
         activityStartDate:COMPANY_ACTIVITY_START_DATE,
       });
@@ -239,6 +244,20 @@ function App() {
   const hasManualIRRF = Number.isFinite(manualIRRF) && manualIRRF > 0;
   const IRRFef = hasManualIRRF ? manualIRRF : IRRFauto;
 
+  const darfCalculation = calculateCompetenceDarf({
+    transactions: txs,
+    year,
+    month,
+    effectivePlMap,
+    plManualMap: plManual,
+    accountingPlMap: ACCOUNTING_PL_BY_MONTH,
+    irrfMap,
+    calcRecommendedPL,
+    calcINSS,
+    calcIRRF,
+    taxOptions,
+  });
+
   const totalObrig = DAS + INSS + CTB + IRRFef;
 
   // Saldo atual parte do saldo bancário informado no dia 01 do mês selecionado
@@ -281,6 +300,11 @@ function App() {
   const saveSocios=async d=>{const sorted=[...d].sort((a,b)=>a.nome.localeCompare(b.nome,"pt-BR",{sensitivity:"base"}));setSocios(sorted);await sSet("pj_socios",sorted);};
   const saveCtb=async d=>{setCtbMap(d);await sSet("pj_ctb",d);};
   const saveIrrf=async d=>{setIrrfMap(d);await sSet("pj_irrf",d);};
+  const saveDarfReconciliation=async(key,record)=>{
+    const next=normalizeDarfReconciliationMap({...darfReconciliationMap,[key]:record});
+    setDarfReconciliationMap(next);
+    await sSet("pj_darf_reconciliation",next);
+  };
   const savePfOtherIncome=async d=>{setPfOtherIncomeMap(d);await sSet("pj_pf_outros",d);};
   const saveSaldoDia01=async d=>{setSaldoDia01Map(d);await sSet("pj_saldos",d);};
   const commitSaldoDia01=async()=>{
@@ -773,6 +797,7 @@ const handleSubmit=async()=>{
     pfOtherIncomeMap,
     saldoMap:saldoDia01Map,
     dasPaidMap,
+    darfReconciliationMap,
     exportedAt:new Date().toISOString(),
   });
 
@@ -839,7 +864,7 @@ const handleSubmit=async()=>{
       // Strict validation happens before any write, including type checks,
       // version/schema checks, unknown-field checks and collection limits.
       const d=normalizeBackup(backupData);
-      const {txs:txData,favs:favData,socios:socioData,empresa:empresaData,plMap:plData,plManual:manualData,ctbMap:ctbData,irrfMap:irrfData,pfOtherIncomeMap:pfOtherData,saldoMap:saldoData,dasPaidMap:dasPaidData}=d;
+      const {txs:txData,favs:favData,socios:socioData,empresa:empresaData,plMap:plData,plManual:manualData,ctbMap:ctbData,irrfMap:irrfData,pfOtherIncomeMap:pfOtherData,saldoMap:saldoData,dasPaidMap:dasPaidData,darfReconciliationMap:darfData}=d;
       const payrollInputs={...ACCOUNTING_PL_BY_MONTH,...manualData};
       const dasFromTransactions=deriveDASPaidMapFromTransactions(txData,dasPaidData,payrollInputs,{
         activityStartDate:COMPANY_ACTIVITY_START_DATE,
@@ -860,6 +885,7 @@ const handleSubmit=async()=>{
         pj_pf_outros:pfOtherData,
         pj_saldos:saldoData,
         pj_das_paid:dasPaidData,
+        pj_darf_reconciliation:darfData,
       });
 
       setFavs(favData);
@@ -871,6 +897,7 @@ const handleSubmit=async()=>{
       setPfOtherIncomeMap(pfOtherData);
       setSaldoDia01Map(saldoData);
       setDasPaidMap(dasPaidData);
+      setDarfReconciliationMap(darfData);
       setPlManual(manualData);
       setTxs(txData);
       setPlMap(up);
@@ -1379,6 +1406,12 @@ const handleSubmit=async()=>{
               <p style={{margin:0,fontSize:18,fontWeight:"bold",color:C.red}}>{fmtMoney(totalObrig)}</p>
             </div>
           </Card>
+          <DarfReconciliation
+            competence={plKey}
+            calculation={darfCalculation}
+            record={darfReconciliationMap[plKey] || null}
+            onSave={saveDarfReconciliation}
+          />
         </Modal>
       )}
 
