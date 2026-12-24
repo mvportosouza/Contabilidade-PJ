@@ -132,9 +132,9 @@ describe('relatorios PDF com identificacao institucional', () => {
     expect(pdfText).toContain('R$78.000,00');
     expect(pdfText).toContain('R$4.770,00');
     expect(pdfText).toContain('Resultado gerencial apos DAS e despesas');
-    expect(pdfText).toContain('(-) Pro-labore \\(despesa\\)');
-    expect(pdfText).toContain('(-) Aluguel');
-    expect(pdfText).toContain('(-) Materiais');
+    expect(pdfText).toContain('\\(-\\) Pro-labore \\(despesa\\)');
+    expect(pdfText).toContain('\\(-\\) Aluguel');
+    expect(pdfText).toContain('\\(-\\) Materiais');
     expect(pdfText).toContain('R$480,00');
     expect(pdfText).toContain('R$600,00');
     expect(pdfText).toContain('R$2.400,00');
