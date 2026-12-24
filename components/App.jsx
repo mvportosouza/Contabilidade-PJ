@@ -14,9 +14,6 @@ import {
   calcTributacao,
 } from "../lib/taxes";
 import { deriveDASPaidMapFromTransactions } from "../lib/dasPayments";
-import { calculateCompetenceDarf } from "../lib/payables";
-import { normalizeDarfReconciliationMap } from "../lib/darfReconciliation";
-import { DarfReconciliation } from "./DarfReconciliation";
 import { getFixedExpenseObservation, getLaunchSuggestion } from "../lib/transactionSuggestions";
 import {
   LOGO, MONTHS, TIPOS_DESP, TIPOS_REC, ESPS, SAL_MIN, C, iSt,
@@ -63,7 +60,6 @@ function App() {
   const [empresaDraft,setEmpresaDraft]=useState(()=>createBlankEmpresa());
   const [plMap,setPlMap]=useState({});
   const [dasPaidMap,setDasPaidMap]=useState({});
-  const [darfReconciliationMap,setDarfReconciliationMap]=useState({});
   const [plInputDirty,setPlInputDirty]=useState(false);
   const [plManual,setPlManual]=useState({});
   const [ctbMap,setCtbMap]=useState({});
@@ -73,7 +69,6 @@ function App() {
   const [saldoDia01In,setSaldoDia01In]=useState("");
   const [plIn,setPlIn]=useState("");
   const [ctbIn,setCtbIn]=useState("");
-  const [irrfIn,setIrrfIn]=useState("");
   const [showForm,setShowForm]=useState(false);
   const [formTipo,setFormTipo]=useState("receita");
   const [editId,setEditId]=useState(null);
@@ -110,7 +105,6 @@ function App() {
       const normalizedEmpresa=normalizeEmpresa(storedEmpresa);
       const pl=await sGet("pj_pl")||{};
       const dasPaid=await sGet("pj_das_paid")||{};
-      const darfRecords=await sGet("pj_darf_reconciliation")||{};
       const pmStored=await sGet("pj_plm")||{};
       // Referências contábeis e cópias idênticas do mapa calculado não são
       // overrides manuais: limpá-las devolve o campo à atualização automática.
@@ -135,7 +129,7 @@ function App() {
         ? { ...ACCOUNTING_PL_BY_MONTH, ...pm }
         : pm;
       // Referências históricas alimentam a FS12, mas não travam o campo como manual.
-      setFavs(fv); setSocios(Array.isArray(storedSocios)?storedSocios:[]); setEmpresa(normalizedEmpresa); setEmpresaDraft(normalizedEmpresa); setCtbMap(ct); setIrrfMap(irrf); setPfOtherIncomeMap(pfOther); setSaldoDia01Map(saldoMap); setPlManual(pm); setDasPaidMap(dasPaid); setDarfReconciliationMap(normalizeDarfReconciliationMap(darfRecords));
+      setFavs(fv); setSocios(Array.isArray(storedSocios)?storedSocios:[]); setEmpresa(normalizedEmpresa); setEmpresaDraft(normalizedEmpresa); setCtbMap(ct); setIrrfMap(irrf); setPfOtherIncomeMap(pfOther); setSaldoDia01Map(saldoMap); setPlManual(pm); setDasPaidMap(dasPaid);
       const dasFromTransactions=deriveDASPaidMapFromTransactions(t,dasPaid,payrollInputs,{
         activityStartDate:COMPANY_ACTIVITY_START_DATE,
       });
@@ -163,12 +157,6 @@ function App() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setCtbIn(storedMoneyInput(ctbMap[plKey]));
   }, [plKey, ctbMap]);
-
-  useEffect(() => {
-    // Necessário para sincronizar o campo de entrada com o mês selecionado.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setIrrfIn(storedMoneyInput(irrfMap[plKey]));
-  }, [plKey, irrfMap]);
 
   /* ── Derived ── */
   const financeMonth = calculateMonthlyFinance(txs, year, month);
@@ -238,25 +226,8 @@ function App() {
 
   const IRRFautoData = calcIRRF(PLef, { inss: INSS });
   const IRRFauto = IRRFautoData.valor;
-  // O cálculo automático de 2026 é a regra padrão. Um override manual só
-  // deve existir quando houver um valor positivo salvo pelo usuário.
-  const manualIRRF = Number(irrfMap?.[plKey]);
-  const hasManualIRRF = Number.isFinite(manualIRRF) && manualIRRF > 0;
-  const IRRFef = hasManualIRRF ? manualIRRF : IRRFauto;
-
-  const darfCalculation = calculateCompetenceDarf({
-    transactions: txs,
-    year,
-    month,
-    effectivePlMap,
-    plManualMap: plManual,
-    accountingPlMap: ACCOUNTING_PL_BY_MONTH,
-    irrfMap,
-    calcRecommendedPL,
-    calcINSS,
-    calcIRRF,
-    taxOptions,
-  });
+  // O IR é sempre calculado pelo motor a partir do pró-labore e do INSS.
+  const IRRFef = IRRFauto;
 
   const totalObrig = DAS + INSS + CTB + IRRFef;
 
@@ -299,13 +270,6 @@ function App() {
   const saveFavs=async d=>{const sorted=sortFavorites(d);setFavs(sorted);await sSet("pj_favs2",sorted);};
   const saveSocios=async d=>{const sorted=[...d].sort((a,b)=>a.nome.localeCompare(b.nome,"pt-BR",{sensitivity:"base"}));setSocios(sorted);await sSet("pj_socios",sorted);};
   const saveCtb=async d=>{setCtbMap(d);await sSet("pj_ctb",d);};
-  const saveIrrf=async d=>{setIrrfMap(d);await sSet("pj_irrf",d);};
-  const saveDarfReconciliation=async(key,record)=>{
-    const next=normalizeDarfReconciliationMap({...darfReconciliationMap,[key]:record});
-    setDarfReconciliationMap(next);
-    await sSet("pj_darf_reconciliation",next);
-    notify("Conciliação DARF salva!", "ok");
-  };
   const savePfOtherIncome=async d=>{setPfOtherIncomeMap(d);await sSet("pj_pf_outros",d);};
   const saveSaldoDia01=async d=>{setSaldoDia01Map(d);await sSet("pj_saldos",d);};
   const commitSaldoDia01=async()=>{
@@ -315,17 +279,6 @@ function App() {
     else delete next[plKey];
     await saveSaldoDia01(next);
     notify(v>0 ? "Saldo do dia 01 salvo!" : "Saldo do dia 01 removido.");
-  };
-  const commitIrrf=async()=>{
-    const v=parseBRL(irrfIn);
-    const next={...irrfMap};
-    if(v>0){
-      next[plKey]=v;
-    } else {
-      // Campo vazio/zero remove o override e devolve o cálculo automático.
-      delete next[plKey];
-    }
-    await saveIrrf(next);
   };
 
   const notify=(msg,type="ok")=>{setToast({msg,type});setTimeout(()=>setToast(null),2800);};
@@ -430,7 +383,7 @@ function App() {
   /* ── Form ── */
   const getFormSuggestion=(tipo,categoria,data)=>getLaunchSuggestion({
     tipo,categoria,data,transactions:txs,effectivePlMap,plManualMap:plManual,
-    accountingPlMap:ACCOUNTING_PL_BY_MONTH,irrfMap,taxOptions,
+    accountingPlMap:ACCOUNTING_PL_BY_MONTH,taxOptions,
   });
   const suggestionToInput=value=>fmtIn(String(Math.round((Number(value)||0)*100)));
   const activeFixedObservation = formTipo === "despesa"
@@ -798,7 +751,6 @@ const handleSubmit=async()=>{
     pfOtherIncomeMap,
     saldoMap:saldoDia01Map,
     dasPaidMap,
-    darfReconciliationMap,
     exportedAt:new Date().toISOString(),
   });
 
@@ -865,7 +817,7 @@ const handleSubmit=async()=>{
       // Strict validation happens before any write, including type checks,
       // version/schema checks, unknown-field checks and collection limits.
       const d=normalizeBackup(backupData);
-      const {txs:txData,favs:favData,socios:socioData,empresa:empresaData,plMap:plData,plManual:manualData,ctbMap:ctbData,irrfMap:irrfData,pfOtherIncomeMap:pfOtherData,saldoMap:saldoData,dasPaidMap:dasPaidData,darfReconciliationMap:darfData}=d;
+      const {txs:txData,favs:favData,socios:socioData,empresa:empresaData,plMap:plData,plManual:manualData,ctbMap:ctbData,irrfMap:irrfData,pfOtherIncomeMap:pfOtherData,saldoMap:saldoData,dasPaidMap:dasPaidData}=d;
       const payrollInputs={...ACCOUNTING_PL_BY_MONTH,...manualData};
       const dasFromTransactions=deriveDASPaidMapFromTransactions(txData,dasPaidData,payrollInputs,{
         activityStartDate:COMPANY_ACTIVITY_START_DATE,
@@ -886,7 +838,6 @@ const handleSubmit=async()=>{
         pj_pf_outros:pfOtherData,
         pj_saldos:saldoData,
         pj_das_paid:dasPaidData,
-        pj_darf_reconciliation:darfData,
       });
 
       setFavs(favData);
@@ -898,7 +849,6 @@ const handleSubmit=async()=>{
       setPfOtherIncomeMap(pfOtherData);
       setSaldoDia01Map(saldoData);
       setDasPaidMap(dasPaidData);
-      setDarfReconciliationMap(darfData);
       setPlManual(manualData);
       setTxs(txData);
       setPlMap(up);
@@ -984,7 +934,7 @@ const handleSubmit=async()=>{
             setNotaModal={setNotaModal} dividendSummary={dividendSummary}
             contasPagar={getPreviousMonthPayables({
               txs, effectivePlMap, plManualMap:plManual, accountingPlMap:ACCOUNTING_PL_BY_MONTH,
-              ctbMap, irrfMap, year, month, calcTributacao, calcIRRF,
+              ctbMap, year, month, calcTributacao, calcIRRF,
               dasPaidMap:effectiveDasPaidMap, activityStartDate:COMPANY_ACTIVITY_START_DATE
             })}
           />
@@ -1392,13 +1342,12 @@ const handleSubmit=async()=>{
             </div>
             <Div/>
             <div style={{paddingBottom:14}}>
-              <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:8}}>
-                <div><p style={{margin:0,fontSize:13,fontWeight:"600",color:C.text}}>IRRF PF</p><p style={{margin:"2px 0 0",fontSize:11,color:C.muted}}>Tabela progressiva 2026 · base: pró-labore − INSS</p></div>
-                <p style={{margin:0,fontSize:14,fontWeight:"bold",color:"#C0392B"}}>{fmtMoney(IRRFef)}</p>
-              </div>
-              <MoneyIn value={irrfIn||fmtIn(String(Math.round(IRRFef*100)))} onChange={setIrrfIn} onBlur={commitIrrf} placeholder={fmtIn(String(Math.round(IRRFauto*100)))}/>
-              <div style={{background:"#FFF5F5",borderRadius:10,padding:"8px 12px",marginTop:8}}>
-                <p style={{margin:0,fontSize:11,color:"#C0392B",lineHeight:1.6}}>🔒 Tabela 2026 + Lei 15.270/25 · isento até R$ 5.000 · redutor R$ 5.000–7.350 · acima R$ 7.350 tabela normal<br/>Sugestão: {fmtMoney(IRRFauto)}</p>
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10}}>
+                <div>
+                  <p style={{margin:0,fontSize:13,fontWeight:"600",color:C.text}}>IR (IRRF PF) 🔒</p>
+                  <p style={{margin:"2px 0 0",fontSize:11,color:C.muted}}>Cálculo automático sobre pró-labore menos INSS</p>
+                </div>
+                <p style={{margin:0,fontSize:16,fontWeight:"bold",color:"#C0392B"}}>{fmtMoney(IRRFef)}</p>
               </div>
             </div>
             <Div/>
@@ -1407,13 +1356,6 @@ const handleSubmit=async()=>{
               <p style={{margin:0,fontSize:18,fontWeight:"bold",color:C.red}}>{fmtMoney(totalObrig)}</p>
             </div>
           </Card>
-          <DarfReconciliation
-            key={`${plKey}-${darfReconciliationMap[plKey]?.calculatedAt || "new"}`}
-            competence={plKey}
-            calculation={darfCalculation}
-            record={darfReconciliationMap[plKey] || null}
-            onSave={saveDarfReconciliation}
-          />
         </Modal>
       )}
 

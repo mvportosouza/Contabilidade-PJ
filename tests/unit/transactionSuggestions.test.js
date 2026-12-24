@@ -20,7 +20,7 @@ describe("getLaunchSuggestion", () => {
     expect(suggestion.amount).toBeGreaterThan(0);
   });
 
-  it("suggests a combined DARF from the previous month's pró-labore", () => {
+  it("suggests combined INSS + IR using automatic values, ignoring legacy IR overrides", () => {
     const suggestion = getLaunchSuggestion({
       tipo: "despesa",
       categoria: "DARF (INSS + IRRF PF)",
@@ -34,7 +34,7 @@ describe("getLaunchSuggestion", () => {
 
     expect(suggestion.kind).toBe("darf");
     expect(suggestion.competenceKey).toBe("2026-11");
-    expect(suggestion.amount).toBe(670);
+    expect(suggestion.amount).toBe(550);
     expect(suggestion.description).toBe("Referente ao mês de Novembro 2026");
   });
 
