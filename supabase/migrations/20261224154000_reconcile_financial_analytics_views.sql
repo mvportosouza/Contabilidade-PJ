@@ -223,7 +223,7 @@ select
   e.payment_month,
   e.principal_paid_amount,
   case when pg_input_is_valid(e.metadata->>'cppPartilha','numeric')
-    then (e.metadata->>'cppPartilha')::numeric(10,6) else null end as cpp_partilha,
+    then (e.metadata->>'cppPartilha')::numeric(18,2) else null end as cpp_partilha,
   case when e.is_paid then 'paid' else coalesce(nullif(e.metadata->>'status',''),'pending') end as payment_status,
   case when e.principal_paid_amount is not null and e.record_key in (select record_key from derived d where d.user_id=e.user_id)
     then 'transaction'
