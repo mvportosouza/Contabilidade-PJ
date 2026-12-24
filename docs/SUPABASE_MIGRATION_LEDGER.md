@@ -433,3 +433,16 @@ The migration source is `supabase/migrations/20261224125200_reconcile_financial_
 - QA post-migration read-only checks found no duplicate pro-labore competence rows. The security issue list still shows only the accepted Free-plan Leaked Password Protection warning; no new security warning was surfaced for this migration.
 
 The production deployment remains pending PR review/merge. Preserve the accepted constraints in Section 15: do not enable Leaked Password Protection on the Free plan and do not add a policy to `private.edge_rate_limits`.
+
+---
+
+## 18. Retirement of DARF documentary reconciliation (2026-12-24)
+
+At the user's request, the documentary DARF reconciliation UI, calculation snapshot, metadata model, and private document bucket were retired.
+
+- The application now displays only automatically calculated INSS and IR (IRRF PF) in the Taxation panel; the IR value is read-only and uses the existing tax engine.
+- The historical pro-labore maps and financial transactions are intentionally preserved without value changes.
+- Backup schema advances to v11. The v10 DARF metadata key remains accepted as a legacy input but is discarded during normalization; new backups do not export this retired feature.
+- The retirement migration is `supabase/migrations/20261224141000_remove_darf_document_reconciliation.sql`. It fails closed if any object is present in `darf-documents`, drops the four owner policies, removes the empty bucket, and removes the unused app-state key.
+- Production and QA were verified to have 0 records under `pj_darf_reconciliation` and 0 objects in `darf-documents` before cleanup.
+- Existing analytics fixes from PR #166 remain in place: `analytics.das_payments` derives payments from transactions; `analytics.monthly_inputs` deduplicates identical pro-labore map copies.
