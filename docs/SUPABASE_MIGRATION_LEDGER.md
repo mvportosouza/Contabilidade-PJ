@@ -433,3 +433,22 @@ The migration source is `supabase/migrations/20261224125200_reconcile_financial_
 - QA post-migration read-only checks found no duplicate pro-labore competence rows. The security issue list still shows only the accepted Free-plan Leaked Password Protection warning; no new security warning was surfaced for this migration.
 
 The production deployment remains pending PR review/merge. Preserve the accepted constraints in Section 15: do not enable Leaked Password Protection on the Free plan and do not add a policy to `private.edge_rate_limits`.
+
+---
+
+## 17. Production rollout — financial analytics reconciliation and DARF evidence storage (2026-12-24)
+
+The migration source is `supabase/migrations/20261224125200_reconcile_financial_analytics_views.sql`, merged through PR #166 (squash commit `3267adae4742ce57a7a3925a585f5eeee007f145`).
+
+- Production project `qthvrxnldlttvyspnesc`: applied successfully. Supabase recorded remote migration version `20261224135837 / reconcile_financial_analytics_views`.
+- QA project `iuthzochhxqhqawvymvu`: applied successfully earlier as remote version `20261224135320`.
+- Both `analytics.monthly_inputs` and `analytics.das_payments` retain `security_invoker=true` and `security_barrier=true`.
+- Production read-only verification: 8 raw DAS expense transactions produced 8 rows in `analytics.das_payments`, all with `record_source='transaction'`; there were no unmatched manual rows because all saved/derived keys were represented by actual transactions.
+- Production read-only verification: 9 effective pro-labore monthly inputs and 0 duplicate user/competence pairs.
+- Private bucket `darf-documents` exists in Production with `public=false`, a 15 MiB limit, and a PDF/JPEG/PNG allowlist. Four owner-folder policies (SELECT, INSERT, UPDATE, DELETE) were verified. Object count remains 0; no files were uploaded during rollout.
+- QA synthetic checks for DAS derivation and identical pro-labore map reconciliation passed; all synthetic records/maps were removed after verification.
+- GitHub PR #166 passed test/build, dependency audits, migration governance, CodeQL and both E2E Preview checks before merge.
+- Vercel Production deployment for the merge commit is `READY`; the deployed URL returned HTTP 200.
+- No financial transaction, receipt status, distribution, pró-labore transaction, or company financial amount was changed by this structural migration.
+
+The accepted security constraints in Section 15 remain unchanged: Leaked Password Protection stays disabled on the Free plan, and `private.edge_rate_limits` remains RLS-enabled without an RLS policy.
