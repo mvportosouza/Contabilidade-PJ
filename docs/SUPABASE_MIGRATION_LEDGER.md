@@ -415,3 +415,21 @@ Read-only checks against both Supabase projects confirmed:
 - Both projects remain `ACTIVE_HEALTHY`.
 
 These are accepted, documented conditions, not open remediation tasks. Preserve them during future audits, migrations, dependency work, and automated maintenance unless an explicitly reviewed decision changes the plan or access architecture.
+
+---
+
+## 16. Financial analytics reconciliation and private DARF evidence storage — QA only (2026-12-24)
+
+The migration source is `supabase/migrations/20261224125200_reconcile_financial_analytics_views.sql`.
+
+- QA project `iuthzochhxqhqawvymvu`: applied successfully. Supabase recorded remote migration version `20261224135320 / reconcile_financial_analytics_views`; the remote timestamp differs from the repository filename because the migration was applied later.
+- Production project `qthvrxnldlttvyspnesc`: not applied. No production schema/view/storage change was made by this migration.
+- `analytics.das_payments` now derives cash payments from `pj_tx2` DAS expense transactions using the same payment-month-to-previous-competence convention used by the application, while preserving unmatched manual payment records.
+- `analytics.monthly_inputs` now emits one effective pro-labore row per competence. Identical calculated/manual copies are represented once and marked `calculated_equals_manual_copy`; genuine manual overrides retain the legacy `pro_labore_manual_override` source identifier.
+- QA synthetic verification returned DAS cash records with expected competence, payment month, amount, paid flag, and `record_source=transaction`. The synthetic transaction array was restored to empty after the test.
+- QA synthetic verification seeded identical calculated/manual pro-labore values for April–July 2026. The view returned four rows (not eight) and marked all four as identical copies. The temporary manual map was reset to its prior empty state.
+- Private Storage bucket `darf-documents` was created with a 15 MiB object limit and PDF/JPEG/PNG allowlist. Four policies scope select, insert, update, and delete to the authenticated user's first-level folder. No document objects were created during verification.
+- Both analytics views retain `security_invoker=true` and `security_barrier=true`. Their existing column order and types were preserved; the new monthly-input diagnostic columns are appended.
+- QA post-migration read-only checks found no duplicate pro-labore competence rows. The security issue list still shows only the accepted Free-plan Leaked Password Protection warning; no new security warning was surfaced for this migration.
+
+The production deployment remains pending PR review/merge. Preserve the accepted constraints in Section 15: do not enable Leaked Password Protection on the Free plan and do not add a policy to `private.edge_rate_limits`.
