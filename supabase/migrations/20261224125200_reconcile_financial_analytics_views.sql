@@ -234,8 +234,7 @@ select
   case when not e.is_derived and pg_input_is_valid(e.metadata->>'cppPartilha','numeric')
     then (e.metadata->>'cppPartilha')::numeric else null end as cpp_partilha,
   case when e.is_paid then 'paid' else coalesce(nullif(e.metadata->>'status',''),'pending') end as payment_status,
-  case when e.principal_paid_amount is not null and e.record_key in (select record_key from derived d where d.user_id=e.user_id)
-    then 'transaction'
+  case when e.is_derived then 'transaction'
     else coalesce(nullif(e.metadata->>'source',''),'manual') end as record_source,
   case when not e.is_derived then nullif(e.metadata->>'anexo','') else null end as tax_annex,
   case when not e.is_derived and pg_input_is_valid(e.metadata->>'faixa','integer')
