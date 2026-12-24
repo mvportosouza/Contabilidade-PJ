@@ -87,7 +87,7 @@ export function DarfReconciliation({ competence, calculation, record, onSave }) 
   useEffect(() => {
     setDraft({ ...EMPTY_RECORD, ...(record || {}) });
     setMessage("");
-  }, [competence, record]);
+  }, [competence]);
 
   const auditCalculation = draft.calculationSnapshot || calculation || {};
   const reconciliation = useMemo(
@@ -254,7 +254,7 @@ export function DarfReconciliation({ competence, calculation, record, onSave }) 
         ))}
         <div style={{ display: "flex", justifyContent: "space-between", paddingTop: 8 }}>
           <span style={{ fontSize: 11, fontWeight: 700, color: "#0F1E35" }}>DARF calculado</span>
-          <span style={{ fontSize: 13, fontWeight: 700, color: "#0F1E35" }}>{money(calculation?.total)}</span>
+          <span style={{ fontSize: 13, fontWeight: 700, color: "#0F1E35" }}>{money(auditCalculation?.total)}</span>
         </div>
       </div>
 
@@ -274,7 +274,7 @@ export function DarfReconciliation({ competence, calculation, record, onSave }) 
       </div>
       <div style={{ display: "flex", justifyContent: "space-between", padding: "7px 0" }}>
         <span style={{ fontSize: 10, color: "#666" }}>Diferença absoluta para o cálculo</span>
-        <span style={{ fontSize: 11, fontWeight: 700, color: reconciliation.guideDifference > 0.10 ? "#B54735" : "#26734D" }}>{money(reconciliation.guideDifference)}</span>
+        <span style={{ fontSize: 11, fontWeight: 700, color: reconciliation.hasGuide && reconciliation.guideDifference > 0.10 ? "#B54735" : "#26734D" }}>{reconciliation.hasGuide ? money(reconciliation.guideDifference) : "—"}</span>
       </div>
 
       <p style={{ margin: "12px 0 7px", fontSize: 10, color: "#1A3055", fontWeight: 700, letterSpacing: 0.6 }}>3. PAGAMENTO EFETIVO</p>
@@ -287,7 +287,7 @@ export function DarfReconciliation({ competence, calculation, record, onSave }) 
       </div>
       <div style={{ display: "flex", justifyContent: "space-between", padding: "7px 0" }}>
         <span style={{ fontSize: 10, color: "#666" }}>Diferença absoluta para o valor da guia</span>
-        <span style={{ fontSize: 11, fontWeight: 700, color: reconciliation.paymentDifference > 0.10 ? "#B54735" : "#26734D" }}>{money(reconciliation.paymentDifference)}</span>
+        <span style={{ fontSize: 11, fontWeight: 700, color: reconciliation.hasPayment && reconciliation.hasGuide && reconciliation.paymentDifference > 0.10 ? "#B54735" : "#26734D" }}>{reconciliation.hasPayment && reconciliation.hasGuide ? money(reconciliation.paymentDifference) : "—"}</span>
       </div>
 
       <p style={{ margin: "12px 0 7px", fontSize: 10, color: "#1A3055", fontWeight: 700, letterSpacing: 0.6 }}>4. DOCUMENTOS COMPROBATÓRIOS</p>
