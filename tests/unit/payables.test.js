@@ -54,8 +54,17 @@ describe("DARF por competência no Contas a Pagar", () => {
     expect(result).toMatchObject({
       competenceKey: "2026-11",
       proLabore: 5395.17,
+      proLaboreSource: "automatic_calculation",
       inss: 593.47,
+      inssBase: 5395.17,
+      inssRate: 0.11,
       irrf: 147.68,
+      irrfSource: "automatic_calculation",
+      irrfBase: expect.any(Number),
+      irrfDeduction: expect.any(Number),
+      irrfRate: expect.any(Number),
+      irrfNormalTax: expect.any(Number),
+      irrfReduction: expect.any(Number),
       total: 741.15,
     });
   });
