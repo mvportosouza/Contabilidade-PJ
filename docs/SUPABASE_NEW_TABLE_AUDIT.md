@@ -198,7 +198,7 @@ The bucket stores source evidence for the per-competence DARF reconciliation wor
 
 ## 12. DARF private document bucket retired (2026-12-24)
 
-The user requested complete removal of the documentary DARF reconciliation feature. Migration `20261224141000_remove_darf_document_reconciliation.sql` retires its access policies and removes its app-state key.
+The user requested complete removal of the documentary DARF reconciliation feature. Migrations `20261224141000_remove_darf_document_reconciliation.sql` and `20261224170000_retire_darf_documents_bucket.sql` retire its access policies and remove its app-state key.
 
 - Production and QA were confirmed to contain 0 objects in the bucket before removal.
 - The migration raises an exception if any object exists; production and QA both had zero objects.
