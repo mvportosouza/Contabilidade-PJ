@@ -46,11 +46,17 @@ resolved_pl as (
   select
     user_id,
     to_date(period_key || '-01','YYYY-MM-DD') as competence,
-    'pro_labore'::text as input_name,
     case
-      when manual_amount is not null and calculated_amount is not null
-        and manual_amount <> calculated_amount then manual_amount
-      else coalesce(calculated_amount,manual_amount,0)
+      when manual_amount is not null
+        and (calculated_amount is null or manual_amount <> calculated_amount)
+        then 'pro_labore_manual_override'::text
+      else 'pro_labore_calculated_map'::text
+    end as input_name,
+    case
+      when manual_amount is not null
+        and (calculated_amount is null or manual_amount <> calculated_amount)
+        then manual_amount
+      else calculated_amount
     end::numeric(18,2) as amount,
     calculated_amount,
     manual_amount,
@@ -63,6 +69,7 @@ resolved_pl as (
     (manual_amount is not null and calculated_amount is not null
       and manual_amount = calculated_amount) as manual_matches_calculated
   from pl_values
+  where calculated_amount is not null or manual_amount is not null
 ),
 other_inputs as (
   select
@@ -236,7 +243,7 @@ select
 from effective_rows e;
 
 comment on view analytics.monthly_inputs is
-  'Monthly input projection with one effective pro_labore row per competence. Identical calculated/manual copies are represented once and identified with manual_matches_calculated.';
+  'Monthly input projection with one effective pro_labore row per competence. Existing input_name values are preserved; identical calculated/manual copies are represented once and identified with manual_matches_calculated.';
 comment on view analytics.das_payments is
   'DAS payment events derived from expense transactions using the app month-to-previous-competence rule, with unmatched explicit manual records retained.';
 
