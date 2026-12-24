@@ -142,7 +142,7 @@ das_transactions as (
   cross join lateral jsonb_array_elements(s.transactions) t(item)
   where t.item->>'tipo'='despesa'
     and jsonb_typeof(t.item)='object'
-    and upper(regexp_replace(coalesce(t.item->>'categoria','') || ' ' || coalesce(t.item->>'nome',''),'[^A-Za-zÀ-ÿ]','','g')) ~ '(^| )DAS($| )'
+    and (upper(trim(coalesce(t.item->>'categoria','')))='DAS' or upper(trim(coalesce(t.item->>'nome','')))='DAS')
     and pg_input_is_valid(t.item->>'data','date')
     and pg_input_is_valid(t.item->>'valor','numeric')
 ),
