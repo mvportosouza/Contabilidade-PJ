@@ -132,7 +132,7 @@ saved as (
     e.value as metadata
   from app_state_maps s
   cross join lateral jsonb_each(s.saved_map) e
-  where split_part(e.key,'#',1) ~ '^[0-9]{4}-(0[1-9]|1[0-2])
+  where split_part(e.key,'#',1) ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'
 ),
 das_transactions as (
   select
