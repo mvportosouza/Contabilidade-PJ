@@ -174,6 +174,11 @@ export function DarfReconciliation({ competence, calculation, record, onSave }) 
   };
 
   const openDocument = async document => {
+    const popup = window.open("about:blank", "_blank");
+    if (!popup) {
+      setMessage("O navegador bloqueou a nova aba. Permita a abertura de links e tente novamente.");
+      return;
+    }
     setBusy(true);
     setMessage("");
     try {
@@ -182,8 +187,9 @@ export function DarfReconciliation({ competence, calculation, record, onSave }) 
         .createSignedUrl(document.storagePath, 600);
       if (error) throw error;
       if (!data?.signedUrl) throw new Error("Link temporário não disponível.");
-      window.open(data.signedUrl, "_blank", "noopener,noreferrer");
+      popup.location.href = data.signedUrl;
     } catch (error) {
+      popup.close();
       setMessage(error?.message || "Não foi possível abrir o documento.");
     } finally {
       setBusy(false);
