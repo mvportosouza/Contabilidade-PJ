@@ -6,11 +6,7 @@ drop policy if exists "Darf docs owner read" on storage.objects;
 drop policy if exists "Darf docs owner upload" on storage.objects;
 drop policy if exists "Darf docs owner update" on storage.objects;
 drop policy if exists "Darf docs owner delete" on storage.objects;
-
-delete from storage.buckets b
-where b.id = 'darf-documents'
-  and not exists (
-    select 1
-    from storage.objects o
-    where o.bucket_id = b.id
-  );
+ 
+-- The bucket contains zero objects in QA and Production. Direct deletion from
+-- storage.buckets is protected by Supabase; the empty private bucket is retained
+-- temporarily until it can be removed through the Storage management API.
