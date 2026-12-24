@@ -178,3 +178,18 @@ The no-policy state on this table is an intentional backend-only security design
 - This exception was reverified in Production (`qthvrxnldlttvyspnesc`) and QA (`iuthzochhxqhqawvymvu`) on 2026-12-23.
 
 The separate Auth limitation is `auth_leaked_password_protection`: Supabase lists Leaked Password Protection as available on Pro and above, not Free. It remains disabled in both projects until an explicit plan upgrade and review. See [`SUPABASE_MIGRATION_LEDGER.md` — Section 15](./SUPABASE_MIGRATION_LEDGER.md#15-accepted-security-constraints--free-plan-and-backend-only-rate-limit-table-2026-12-23).
+
+---
+
+## 10. Private Storage bucket — DARF documentary reconciliation (QA only)
+
+- [x] Bucket `darf-documents` exists in QA project `iuthzochhxqhqawvymvu` and is private (`public=false`).
+- [x] Upload allowlist: PDF, JPEG, PNG. Maximum object size: 15 MiB.
+- [x] SELECT policy scopes reads and signed-URL creation to the authenticated user's first-level folder.
+- [x] INSERT policy scopes uploads to the authenticated user's first-level folder.
+- [x] UPDATE policy includes both `USING` and `WITH CHECK` for the same owner-folder predicate.
+- [x] DELETE policy scopes deletions to the authenticated user's first-level folder.
+- [x] No Storage objects were created during migration verification.
+- [ ] Production bucket creation remains pending PR review/merge and a separate production migration rollout.
+
+The bucket stores source evidence for the per-competence DARF reconciliation workflow. Application backups include reconciliation metadata and calculation snapshots, not the private file binaries.
