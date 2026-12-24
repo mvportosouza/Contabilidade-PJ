@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { generateAnnualReportPdf } from "../../lib/pdf";
-import { getAnnualStatistics } from "../../lib/statistics";
+import { getAnnualStatistics, getQuarterlyManagementDre } from "../../lib/statistics";
 import {
   ResponsiveContainer,
   Bar,
@@ -25,6 +25,7 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
   const [otherDraft,setOtherDraft]=useState({descricao:"",valor:"",irrf:"",irrfExclusive:"",incluirBase:true,tributavel:true});
   const data=getAnnualStatistics(txs,plMap,irrfMap,year,calcIRRF,calcTributacao)
     .map((row,i)=>({...row,mes:MS[i]}));
+  const quarterlyDre = getQuarterlyManagementDre(data);
 
   const otherKey=String(year);
   const otherIncome=pfOtherIncomeMap?.[otherKey] || {descricao:"",valor:0,irrf:0,irrfExclusive:0,incluirBase:true,tributavel:true};
@@ -203,9 +204,66 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
 
   const groupedData=withMovingAverage(active,"receita").map((d,i)=>({...d,receitaMediaMovel:d.mediaMovel,despesaMediaMovel:0,lucroMediaMovel:0})).map((d,i,arr)=>{ const w=arr.slice(Math.max(0,i-2),i+1); return {...d,despesaMediaMovel:w.reduce((s,x)=>s+x.despesa,0)/w.length,lucroMediaMovel:w.reduce((s,x)=>s+x.lucro,0)/w.length}; });
 
+  const renderQuarterlyDre=()=>(
+    <div style={{background:"white",borderRadius:18,padding:"18px",marginBottom:14,boxShadow:"0 2px 16px rgba(0,0,0,0.06)",border:"1px solid " + C.border}}>
+      <div style={{marginBottom:12}}>
+        <p style={{margin:0,fontSize:10,color:C.muted,letterSpacing:2,textTransform:"uppercase"}}>DRE gerencial trimestral</p>
+        <p style={{margin:"5px 0 0",fontSize:11,color:C.muted}}>Comparativo de janeiro a dezembro de {year}, com total anual.</p>
+      </div>
+      <div style={{overflowX:"auto",WebkitOverflowScrolling:"touch"}}>
+        <table style={{borderCollapse:"collapse",width:"100%",minWidth:730,fontSize:10}}>
+          <thead>
+            <tr style={{background:C.navyMid,color:"white"}}>
+              <th style={{textAlign:"left",padding:"10px 8px",minWidth:240,fontSize:9}}>INDICADOR</th>
+              {quarterlyDre.periods.map(period=>(
+                <th key={period.key} style={{textAlign:"right",padding:"10px 7px",whiteSpace:"nowrap",fontSize:9}}>{period.label}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {quarterlyDre.rows.map((row,index)=>{
+              const background=row.section
+                ? C.navyLight
+                : row.kind==="total"
+                  ? "#E8EEF5"
+                  : row.kind==="subtotal"
+                    ? "#F7F5F0"
+                    : index%2===0
+                      ? "white"
+                      : "#FCFBF8";
+              if(row.section){
+                return <tr key={row.key}><td colSpan={quarterlyDre.periods.length+1} style={{padding:"9px 8px",background, color:C.navyMid,fontWeight:"bold",fontSize:9,letterSpacing:0.3,borderBottom:"1px solid " + C.border}}>{row.label}</td></tr>;
+              }
+              return (
+                <tr key={row.key} style={{background,borderBottom:"1px solid " + C.border}}>
+                  <td style={{padding:"8px",color:row.unavailable?C.muted:C.text,fontWeight:row.kind==="total"||row.kind==="subtotal"?"bold":"normal",lineHeight:1.35}}>
+                    {row.label}
+                  </td>
+                  {quarterlyDre.periods.map((period,i)=>(
+                    <td key={period.key} style={{padding:"8px 7px",textAlign:"right",whiteSpace:"nowrap",color:row.unavailable?C.muted:row.kind==="total"?C.navyMid:C.text,fontWeight:row.kind==="total"||row.kind==="subtotal"?"bold":"normal"}}>
+                      {row.unavailable?"N/D":fmtBRL(row.values[i]||0)}
+                    </td>
+                  ))}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p style={{margin:"11px 0 0",fontSize:10,color:C.muted,lineHeight:1.5}}>
+        O pró-labore entra como despesa uma única vez: prevalece o lançamento identificado como pró-labore; na ausência dele, usa-se o mapa mensal. O DAS é deduzido por competência e excluído das categorias de despesas. INSS/IRRF são informativos; distribuição de lucros não é despesa.
+      </p>
+      <p style={{margin:"5px 0 0",fontSize:9,color:C.muted,lineHeight:1.45}}>
+        As categorias reproduzem os lançamentos cadastrados. Como o aplicativo ainda não separa custos diretos de despesas administrativas/financeiras, este demonstrativo é gerencial e não substitui uma DRE contábil.
+      </p>
+    </div>
+  );
+
+
   return(<>
     <ReportButton onGenerate={() => generateAnnualReportPdf({ year, rows: data, empresa, socios })} />
     <p style={{margin:"0 0 14px",fontSize:10,color:C.muted,letterSpacing:2,textTransform:"uppercase"}}>Dados Anuais · {year}</p>
+    {renderQuarterlyDre()}
 
     {year===2026 && <div style={{background:"white",borderRadius:18,padding:"18px",marginBottom:14,boxShadow:"0 2px 16px rgba(0,0,0,0.06)",border:`1px solid ${highIncome.status==="sujeito"?"#F0C7C1":C.border}`}}>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:10,marginBottom:14}}>
