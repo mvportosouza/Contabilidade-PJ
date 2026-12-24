@@ -241,7 +241,7 @@ export function DarfReconciliation({ competence, calculation, record, onSave }) 
 
   const statusColor = reconciliation.status === "fully_reconciled"
     ? "#26734D"
-    : reconciliation.status.includes("divergence")
+    : ["guide_divergence", "payment_divergence", "payment_matches_guide"].includes(reconciliation.status)
       ? "#B54735"
       : "#8A6A28";
 
