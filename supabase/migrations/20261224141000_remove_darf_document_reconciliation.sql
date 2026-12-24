@@ -19,11 +19,8 @@ drop policy if exists "Darf docs owner upload" on storage.objects;
 drop policy if exists "Darf docs owner update" on storage.objects;
 drop policy if exists "Darf docs owner delete" on storage.objects;
 
-delete from storage.buckets
-where id = 'darf-documents'
-  and not exists (
-    select 1 from storage.objects where bucket_id = 'darf-documents'
-  );
+-- Supabase protects direct bucket deletion in SQL. The bucket is left empty,
+-- private and without owner policies; physical deletion must use the Storage API.
 
 update public.app_state
 set state = state - 'pj_darf_reconciliation',
