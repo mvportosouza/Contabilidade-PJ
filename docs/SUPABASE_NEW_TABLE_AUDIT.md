@@ -198,10 +198,11 @@ The bucket stores source evidence for the per-competence DARF reconciliation wor
 
 ## 12. DARF private document bucket retired (2026-12-24)
 
-The user requested complete removal of the documentary DARF reconciliation feature. The private bucket `darf-documents` is being removed through migration `20261224141000_remove_darf_document_reconciliation.sql`.
+The user requested complete removal of the documentary DARF reconciliation feature. Migration `20261224141000_remove_darf_document_reconciliation.sql` retires its access policies and removes its app-state key.
 
 - Production and QA were confirmed to contain 0 objects in the bucket before removal.
-- The migration raises an exception rather than deleting data if any object exists.
-- All four owner-folder Storage policies are dropped.
+- The migration raises an exception if any object exists; production and QA both had zero objects.
+- All four owner-folder Storage policies are dropped, leaving the bucket private and inaccessible to authenticated clients through RLS.
 - The unused `pj_darf_reconciliation` app-state key is removed.
+- Supabase blocked direct SQL deletion of the bucket. It remains an empty private bucket with no owner policies and is not referenced by the application. Physical deletion requires the Storage API/dashboard.
 - The previous sections document the historical creation and verification; this section supersedes their current-state status after the retirement migration is applied.
