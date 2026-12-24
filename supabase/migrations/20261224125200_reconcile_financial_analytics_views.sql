@@ -198,7 +198,8 @@ effective_rows as (
     true as is_paid,
     payment_month,
     principal_paid_amount,
-    metadata
+    metadata,
+    true as is_derived
   from derived
   union all
   select
@@ -215,7 +216,8 @@ effective_rows as (
     end as payment_month,
     case when pg_input_is_valid(s.metadata->>'principalPaidAmount','numeric')
       then (s.metadata->>'principalPaidAmount')::numeric else null end as principal_paid_amount,
-    s.metadata
+    s.metadata,
+    false as is_derived
   from saved s
   where not exists (
     select 1 from derived d
@@ -229,23 +231,23 @@ select
   e.is_paid,
   e.payment_month,
   e.principal_paid_amount,
-  case when pg_input_is_valid(e.metadata->>'cppPartilha','numeric')
+  case when not e.is_derived and pg_input_is_valid(e.metadata->>'cppPartilha','numeric')
     then (e.metadata->>'cppPartilha')::numeric else null end as cpp_partilha,
   case when e.is_paid then 'paid' else coalesce(nullif(e.metadata->>'status',''),'pending') end as payment_status,
   case when e.principal_paid_amount is not null and e.record_key in (select record_key from derived d where d.user_id=e.user_id)
     then 'transaction'
     else coalesce(nullif(e.metadata->>'source',''),'manual') end as record_source,
-  nullif(e.metadata->>'anexo','') as tax_annex,
-  case when pg_input_is_valid(e.metadata->>'faixa','integer')
+  case when not e.is_derived then nullif(e.metadata->>'anexo','') else null end as tax_annex,
+  case when not e.is_derived and pg_input_is_valid(e.metadata->>'faixa','integer')
     then (e.metadata->>'faixa')::integer else null end as tax_bracket,
-  case when pg_input_is_valid(e.metadata->>'aliquotaEfetiva','numeric')
+  case when not e.is_derived and pg_input_is_valid(e.metadata->>'aliquotaEfetiva','numeric')
     then (e.metadata->>'aliquotaEfetiva')::numeric else null end as effective_rate
 from effective_rows e;
 
 comment on view analytics.monthly_inputs is
   'Monthly input projection with one effective pro_labore row per competence. Existing input_name values are preserved; identical calculated/manual copies are represented once and identified with manual_matches_calculated.';
 comment on view analytics.das_payments is
-  'DAS payment events derived from expense transactions using the app month-to-previous-competence rule, with unmatched explicit manual records retained.';
+  'DAS cash payments derived from expense transactions using the app month-to-previous-competence rule, with unmatched explicit manual records retained. Tax-calculation metadata is exposed only for manual records; transaction-derived rows leave it null rather than reuse stale manual estimates.';
 
 -- Private object storage for supporting documents attached to DARF reconciliations.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
