@@ -591,7 +591,8 @@ const handleSubmit=async()=>{
 
   const saveFavoriteEdit = async () => {
     if (!favoriteEdit) return;
-    const name = normalizeExpenseCategory(String(favoriteEdit.nome || "").trim());
+    const rawName = String(favoriteEdit.nome || "").trim();
+    const name = favoriteEdit.tipo === "despesa" ? normalizeExpenseCategory(rawName) : rawName;
     if (!name) { notify("Informe o nome do Favorito.","err"); return; }
     const duplicate = favs.find(f => f.id !== favoriteEdit.id && f.tipo === favoriteEdit.tipo && String(f.nome || "").trim().localeCompare(name,"pt-BR",{sensitivity:"base"}) === 0);
     if (duplicate) { notify("Já existe um Favorito com esse nome.","err"); return; }
