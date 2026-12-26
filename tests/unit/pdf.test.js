@@ -252,7 +252,7 @@ describe('relatorios PDF com identificacao institucional', () => {
     expect(pdfText).toContain('Clinica Registro 01');
     expect(pdfText).toContain('Clinica Registro 32');
     expect(pdfText).toContain('Pagina 1 de ');
-    expect(pdfText).toMatch(/Pagina 2 de \\d+/);
+    expect(pdfText).toMatch(/Pagina 2 de \d+/);
   });
 
 
