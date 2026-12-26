@@ -51,6 +51,14 @@ O aplicativo não sobrescreve silenciosamente uma versão mais nova da nuvem. Em
 - A proteção contra senhas vazadas depende do recurso disponível no plano do Supabase; no plano gratuito utilizado neste projeto, esse recurso não é ativado.
 - A API de observabilidade aplica um limite local por IP, com janela curta e hash SHA-256 do endereço. O limite é best-effort por instância serverless; não substitui um rate limit global compartilhado.
 
+## Visibilidade do repositório e planos gratuitos
+
+O repositório GitHub é **intencionalmente público**. Essa é uma decisão arquitetural aprovada para preservar Rulesets e uso gratuito dos runners padrão do GitHub Actions no plano Free, além de manter a integração Vercel Hobby sem as restrições adicionais aplicáveis a repositórios privados. Não alterar para privado nem tratar a visibilidade pública como pendência de segurança sem solicitação explícita e análise prévia de impacto/custos.
+
+A publicação do código não torna os dados financeiros públicos: a segurança dos dados depende de Supabase Auth, RLS, políticas por usuário e armazenamento de segredos fora do repositório. Nunca versionar chaves `service_role`, senhas, tokens ou credenciais.
+
+A decisão detalhada, incluindo as ressalvas de Rulesets, Actions e Vercel Hobby, está em `docs/PLATFORM_FREE_LIMITS_AND_COMPATIBILITY.md`.
+
 ## PWA e funcionamento offline
 
 O Service Worker:
