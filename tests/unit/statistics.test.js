@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   getAnnualStatistics,
+  getAnnualExpenseComposition,
   getQuarterlyManagementDre,
 } from '../../lib/statistics'
 
@@ -92,7 +93,6 @@ describe('estatísticas anuais', () => {
   })
 
   it('consolida composição de custos por categoria e agrupa categorias excedentes', async () => {
-    const { getAnnualExpenseComposition } = await import('../../lib/statistics')
     const composition = getAnnualExpenseComposition([
       { despesasPorCategoria: { Aluguel: 300, Materiais: 200, Contabilidade: 100 } },
       { despesasPorCategoria: { Aluguel: 50, Materiais: 30, Energia: 20 } },
