@@ -183,7 +183,7 @@ The separate Auth limitation is `auth_leaked_password_protection`: Supabase list
 
 ## 10. Histórico — Storage DARF antes da aposentadoria (2026-12-24)
 
-Esta seção é exclusivamente histórica. Ela registra a configuração original criada para a conciliação documental DARF; não descreve o estado atual. As policies e a funcionalidade foram aposentadas na Seção 12. O bucket físico ainda aguarda exclusão pelo Storage API/Dashboard, conforme a Seção 19 do `SUPABASE_MIGRATION_LEDGER.md`.
+Esta seção é exclusivamente histórica. Ela registra a configuração original criada para a conciliação documental DARF; não descreve o estado atual. As policies e a funcionalidade foram aposentadas na Seção 12. A exclusão física foi concluída em Production e QA em 2026-12-26, conforme a Seção 19 do `SUPABASE_MIGRATION_LEDGER.md`.
 
 - O bucket `darf-documents` foi criado privado, com allowlist PDF/JPEG/PNG e limite de 15 MiB.
 - As quatro policies originais limitavam SELECT, INSERT, UPDATE e DELETE à pasta de primeiro nível do usuário autenticado.
@@ -200,5 +200,21 @@ The user requested complete removal of the documentary DARF reconciliation featu
 - The migration raises an exception if any object exists; production and QA both had zero objects.
 - All four owner-folder Storage policies are dropped, leaving the bucket private and inaccessible to authenticated clients through RLS.
 - The unused `pj_darf_reconciliation` app-state key is removed.
-- A exclusão SQL direta permanece bloqueada pelo trigger de proteção do Supabase. Na verificação de 2026-12-26, o bucket ainda existe em Production e QA, privado, sem objetos (incluindo versões), sem policies e com versionamento desativado. A exclusão física continua pendente pelo Storage API/Dashboard; ver a Seção 19 do `SUPABASE_MIGRATION_LEDGER.md`.
+- A exclusão SQL direta permanece bloqueada pelo trigger de proteção do Supabase. Na verificação inicial de 2026-12-26, antes da remoção física, o bucket ainda existia em Production e QA, privado e vazio. Após a exclusão pelo Dashboard, a verificação pós-remoção confirmou ausência do bucket, de objetos e de policies nos dois projetos; ver a Seção 19 do `SUPABASE_MIGRATION_LEDGER.md`.
 - The previous sections document the historical creation and verification; this section supersedes their current-state status after the retirement migration is applied.
+
+
+---
+
+## 13. Physical removal confirmed in Production and QA (2026-12-26)
+
+After the user removed the legacy bucket through the Supabase Dashboard, read-only verification confirmed:
+
+- Production project (`qthvrxnldlttvyspnesc`): no `darf-documents` row in `storage.buckets`.
+- QA project (`iuthzochhxqhqawvymvu`): no `darf-documents` row in `storage.buckets`.
+- Both projects: zero remaining rows in `storage.objects` for the bucket id.
+- Both projects: zero Storage object policies referencing `darf-documents`.
+- Both projects remained `ACTIVE_HEALTHY`.
+- No SQL deletion or mutation of Supabase Storage internal tables was performed.
+
+The physical bucket removal is complete. Historical migration files and creation records remain immutable and are retained for auditability.
