@@ -124,15 +124,15 @@ describe('relatorios PDF com identificacao institucional', () => {
     expect(tableIndex).toBeGreaterThan(-1);
     expect(chartsIndex).toBeGreaterThan(tableIndex);
 
-    const chartTitles = ["Receita total","Despesas totais","Custos operacionais","Composicao dos custos operacionais","Custos operacionais / Receita (%)","Margem gerencial (%)","Carga tributaria estimada / Receita (%)","Lucro liquido","Impostos pagos","Pro-labore","INSS","IRRF PF","Distribuicao de lucros","Margem liquida","Receita media mensal","Evolucao mes a mes"];
+    const chartTitles = ["Receita total","Despesas totais","Custos operacionais","Composicao dos custos operacionais","Custos operacionais / Receita \\(%)\\)","Margem gerencial \\(%)\\)","Carga tributaria estimada / Receita \\(%)\\)","Lucro liquido","Impostos pagos","Pro-labore","INSS","IRRF PF","Distribuicao de lucros","Margem liquida","Receita media mensal","Evolucao mes a mes"];
     const chartTitleIndexes = chartTitles.map(title => pdfText.indexOf(title, chartsIndex));
     expect(chartTitleIndexes.every(index => index > chartsIndex)).toBe(true);
     expect(chartTitleIndexes).toEqual([...chartTitleIndexes].sort((a, b) => a - b));
     expect(pdfText).toContain('Custos operacionais');
     expect(pdfText).toContain('Composicao dos custos operacionais');
-    expect(pdfText).toContain('Custos operacionais / Receita (%)');
-    expect(pdfText).toContain('Margem gerencial (%)');
-    expect(pdfText).toContain('Carga tributaria estimada / Receita (%)');
+    expect(pdfText).toContain('Custos operacionais / Receita \\(%)\\)');
+    expect(pdfText).toContain('Margem gerencial \\(%)\\)');
+    expect(pdfText).toContain('Carga tributaria estimada / Receita \\(%)\\)');
     expect(pdfText).not.toContain('Melhor resultado mensal');
     expect(pdfText).not.toContain('Pior resultado mensal');
     expect(pdfText).toContain('1 TRI \\(JAN-MAR\\)');
