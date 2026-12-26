@@ -191,7 +191,10 @@ test.describe('E2E produção — somente leitura', () => {
     await transactionsTab.click()
     const launchesPdfButton = page.getByRole('button', { name: 'Gerar PDF' })
     await expect(launchesPdfButton).toBeVisible()
-    await expect(page.getByText('Receitas', { exact: true })).toHaveCount(0)
+    const filtersButton = page.getByRole('button', { name: /Filtros/ })
+    const filtersBox = await filtersButton.boundingBox()
+    const launchesButtonBox = await launchesPdfButton.boundingBox()
+    expect(launchesButtonBox.y).toBeGreaterThan(filtersBox.y + filtersBox.height)
     const launchesDownloadPromise = page.waitForEvent('download', { timeout: 20_000 })
     await launchesPdfButton.click()
     const launchesDownload = await launchesDownloadPromise
