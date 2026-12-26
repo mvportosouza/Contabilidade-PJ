@@ -41,9 +41,17 @@ A API de observabilidade usa um rate limit em memória por instância, baseado n
 
 O repositório estava público no último inventário da auditoria de 2026-12-26. A troca de visibilidade é uma configuração administrativa da conta/repositório, não uma mudança de código; confirmar e executar diretamente em GitHub > Settings > General > Danger Zone > Change repository visibility. Não tentar contornar essa configuração por commit ou automação de build.
 
-## Storage legado DARF
+## Storage legado DARF — exclusão física concluída (2026-12-26)
 
-O bucket darf-documents permanece privado, vazio e sem policies nos dois projetos. A aplicação não o utiliza. A exclusão física deve ser feita pela interface/API de Storage quando a ação estiver disponível; não recriar policies nem tentar apagar diretamente via SQL. A condição de vazio e privado é a proteção atual.
+A funcionalidade documental de conciliação DARF foi removida da aplicação. O bucket físico `darf-documents` foi excluído pelo Supabase Dashboard em Production (`qthvrxnldlttvyspnesc`) e QA (`iuthzochhxqhqawvymvu`).
+
+A verificação read-only posterior confirmou nos dois projetos:
+- Nenhum registro `darf-documents` em `storage.buckets`.
+- Zero objetos correspondentes em `storage.objects`.
+- Nenhuma policy de Storage referenciando o bucket.
+- Ambos os projetos permaneceram `ACTIVE_HEALTHY`.
+
+As migrations históricas de criação e aposentadoria permanecem imutáveis para auditoria. A aplicação não possui uso funcional do bucket e não há ação administrativa pendente para essa remoção. Nenhum `DELETE` SQL foi executado nas tabelas internas do Storage e as proteções nativas do Supabase foram preservadas.
 
 ## Aprovação obrigatória de PR
 
