@@ -82,8 +82,8 @@ describe('relatorios PDF com identificacao institucional', () => {
     expect(pdfText).toContain('%PDF-1.4')
     expectCompanyIdentity(pdfText)
     expect(pdfText).toContain('RELATORIO ANUAL')
-    expect(pdfText).toContain('Pagina 1 de 9')
-    expect(pdfText).toContain('Pagina 9 de 9')
+    expect(pdfText).toContain('Pagina 1 de 11')
+    expect(pdfText).toContain('Pagina 11 de 11')
   })
 
   it('apresenta os quatro trimestres em tabela antes dos graficos e nao inventa indicadores ausentes', async () => {
@@ -123,7 +123,16 @@ describe('relatorios PDF com identificacao institucional', () => {
     const chartsIndex = pdfText.indexOf('Graficos 1-2');
     expect(tableIndex).toBeGreaterThan(-1);
     expect(chartsIndex).toBeGreaterThan(tableIndex);
+
+    const chartTitles = ["Receita total","Despesas totais","Custos operacionais","Composicao dos custos operacionais","Custos operacionais / Receita (%)","Margem gerencial (%)","Carga tributaria estimada / Receita (%)","Lucro liquido","Impostos pagos","Pro-labore","INSS","IRRF PF","Distribuicao de lucros","Margem liquida","Receita media mensal","Evolucao mes a mes"];
+    const chartTitleIndexes = chartTitles.map(title => pdfText.indexOf(title, chartsIndex));
+    expect(chartTitleIndexes.every(index => index > chartsIndex)).toBe(true);
+    expect(chartTitleIndexes).toEqual([...chartTitleIndexes].sort((a, b) => a - b));
     expect(pdfText).toContain('Custos operacionais');
+    expect(pdfText).toContain('Composicao dos custos operacionais');
+    expect(pdfText).toContain('Custos operacionais / Receita (%)');
+    expect(pdfText).toContain('Margem gerencial (%)');
+    expect(pdfText).toContain('Carga tributaria estimada / Receita (%)');
     expect(pdfText).not.toContain('Melhor resultado mensal');
     expect(pdfText).not.toContain('Pior resultado mensal');
     expect(pdfText).toContain('1 TRI \\(JAN-MAR\\)');
@@ -149,8 +158,8 @@ describe('relatorios PDF com identificacao institucional', () => {
     expect(pdfText).toContain('Emprestimos e financiamentos');
     expect(pdfText).toContain('N/D');
     expect(pdfText).toContain('Resultado dos lancamentos \\(receita - despesas\\)');
-    expect(pdfText).toContain('Pagina 2 de 9');
-    expect(pdfText).toContain('Pagina 9 de 9');
+    expect(pdfText).toContain('Pagina 2 de 11');
+    expect(pdfText).toContain('Pagina 11 de 11');
   });
 
 })
