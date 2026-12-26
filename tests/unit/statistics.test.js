@@ -92,6 +92,22 @@ describe('estatísticas anuais', () => {
     expect(rows[1].cargaTributariaSobreReceita).toBe(0)
   })
 
+  it('agrupa lançamentos legados Conta e Conta Bancária na mesma categoria da DRE e dos gráficos', () => {
+    const rows = getAnnualStatistics([
+      { tipo: 'despesa', valor: 168.50, data: '2026-12-15', nome: 'Conta', categoria: 'Conta' },
+      { tipo: 'despesa', valor: 195, data: '2026-12-16', nome: 'Conta Bancária', categoria: 'Conta Bancária' },
+    ], {}, {}, 2026, calcIRRF, calcTributacao)
+
+    expect(rows[11].despesasPorCategoria).toEqual({ 'Conta Bancária': 363.50 })
+    const composition = getAnnualExpenseComposition(rows)
+    expect(composition).toEqual([{ categoria: 'Conta Bancária', valor: 363.50 }])
+
+    const dre = getQuarterlyManagementDre(rows)
+    expect(dre.rows.filter(row => row.key.startsWith('expense-category-')).map(row => row.label)).toEqual([
+      '(-) Conta Bancária',
+    ])
+  })
+
   it('consolida composição de custos por categoria e agrupa categorias excedentes', () => {
     const composition = getAnnualExpenseComposition([
       { despesasPorCategoria: { Aluguel: 300, Materiais: 200, Contabilidade: 100 } },

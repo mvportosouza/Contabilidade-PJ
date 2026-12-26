@@ -187,6 +187,16 @@ test.describe('E2E produção — somente leitura', () => {
       await expect(tab).toBeVisible()
     }
 
+    const transactionsTab = nav.getByText('Lançamentos', { exact: true }).locator('..')
+    await transactionsTab.click()
+    await page.getByRole('button', { name: /Despesa/ }).first().click()
+    const expenseDialog = page.getByRole('dialog')
+    const expenseCategorySelect = expenseDialog.locator('select').first()
+    const expenseCategoryOptions = await expenseCategorySelect.locator('option').allTextContents()
+    expect(expenseCategoryOptions).toContain('Conta Bancária')
+    expect(expenseCategoryOptions).not.toContain('Conta')
+    await expenseDialog.getByRole('button', { name: '✕' }).click()
+
     const annualTab = nav.getByText('Dados Anuais', { exact: true }).locator('..')
     await annualTab.click()
     const chartExplanationLabels = await page.locator('button[aria-label^="Explicação de "]').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label')))
