@@ -227,8 +227,9 @@ describe('relatorios PDF com identificacao institucional', () => {
     expect(pdfText).toContain('Descricao: Cesta conta Bradesco');
     expect(pdfText).toContain('Numero NF: Pendente');
     expect(pdfText).toContain('Clinica Antiga');
-    expect(pdfText.indexOf('Odonto House')).toBeLessThan(pdfText.indexOf('Conta Bancaria'));
-    expect(pdfText.indexOf('Conta Bancaria')).toBeLessThan(pdfText.indexOf('Clinica Antiga'));
+    expect(pdfText.indexOf('Conta Bancaria')).toBeLessThan(pdfText.indexOf('Odonto House'));
+    expect(pdfText.indexOf('Odonto House')).toBeLessThan(pdfText.indexOf('Clinica NF Pendente'));
+    expect(pdfText.indexOf('Clinica NF Pendente')).toBeLessThan(pdfText.indexOf('Clinica Antiga'));
     expectCompanyIdentity(pdfText);
   });
 
