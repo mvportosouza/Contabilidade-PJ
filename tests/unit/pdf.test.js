@@ -131,6 +131,12 @@ describe('relatorios PDF com identificacao institucional', () => {
     const chartTitleIndexes = chartTitles.map(title => searchablePdfText.indexOf(title, chartsIndex));
     expect(chartTitleIndexes.every(index => index > chartsIndex)).toBe(true);
     expect(chartTitleIndexes).toEqual([...chartTitleIndexes].sort((a, b) => a - b));
+
+    // Os gráficos anuais têm 12 meses; os rótulos compactos precisam preservar
+    // valores individuais que não coincidem com os marcadores do eixo Y.
+    const revenueChartText = searchablePdfText.slice(chartTitleIndexes[0], chartTitleIndexes[1]);
+    expect(revenueChartText).toContain('(R$2.0k) Tj');
+    expect(revenueChartText).toContain('(R$10.0k) Tj');
     expect(pdfText).toContain('Custos operacionais');
     expect(pdfText).toContain('Composicao dos custos operacionais');
     expect(searchablePdfText).toContain('Custos operacionais / Receita (%)');
