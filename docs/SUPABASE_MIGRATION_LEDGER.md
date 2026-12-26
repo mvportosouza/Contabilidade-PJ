@@ -446,33 +446,29 @@ At the user's request, the documentary DARF reconciliation UI, calculation snaps
 - The application now displays only automatically calculated INSS and IR (IRRF PF) in the Taxation panel; the IR value is read-only and uses the existing tax engine.
 - The historical pro-labore maps and financial transactions are intentionally preserved without value changes.
 - Backup schema advances to v11. The v10 DARF metadata key remains accepted as a legacy input but is discarded during normalization; new backups do not export this retired feature.
-- The retirement migrations are `supabase/migrations/20261224141000_remove_darf_document_reconciliation.sql` and `supabase/migrations/20261224142016_retire_darf_documents_bucket.sql`. It fails closed if any object is present, drops the four owner policies, and removes the unused app-state key. Direct SQL deletion of the bucket is blocked by Supabase Storage; the bucket remains private, empty, and without access policies pending deletion through the Storage management API/dashboard.
+- The retirement migrations are `supabase/migrations/20261224141000_remove_darf_document_reconciliation.sql` and `supabase/migrations/20261224142016_retire_darf_documents_bucket.sql`. They fail closed if any object is present, drop the four owner policies, and remove the unused app-state key. At the time of migration (2026-12-24), physical bucket deletion was still pending; the bucket was subsequently deleted from Production and QA on 2026-12-26, as recorded in Section 19.
 - Before cleanup, Production and QA had 0 records under `pj_darf_reconciliation` and 0 objects in `darf-documents`. Production retirement migrations are recorded as `20261224165112 / remove_darf_document_reconciliation` and `20261224165117 / retire_darf_documents_bucket`; QA retirement migrations are recorded as `20261224141940` and `20261224142016` respectively. Post-migration Production verification confirmed 0 legacy state rows, 0 bucket objects, and 0 of the four DARF owner policies. QA policies were also removed.
 - Existing analytics fixes from PR #166 remain in place: `analytics.das_payments` derives payments from transactions; `analytics.monthly_inputs` deduplicates identical pro-labore map copies.
 
 
 ---
 
-## 19. Verificação final e exclusão física pendente do bucket DARF (2026-12-26)
+## 19. Exclusão física concluída e verificação pós-remoção do bucket DARF (2026-12-26)
 
-Nova verificação read-only dos projetos Production (`qthvrxnldlttvyspnesc`) e QA (`iuthzochhxqhqawvymvu`) confirmou que o bucket legado `darf-documents` ainda existe nos dois ambientes, mas está inerte e vazio.
+Após o usuário confirmar a exclusão pelo Supabase Dashboard, foram realizadas verificações read-only nos projetos Production (`qthvrxnldlttvyspnesc`) e QA (`iuthzochhxqhqawvymvu`). Ambas confirmaram a ausência do registro do bucket `darf-documents`.
 
-| Propriedade | Production | QA |
+| Verificação pós-exclusão | Production | QA |
 |---|---:|---:|
-| `public` | false | false |
-| `versioning_status` | DISABLED | DISABLED |
-| Objetos em `storage.objects` | 0 | 0 |
-| Versões arquivadas (`archived_at`) | 0 | 0 |
-| Delete markers | 0 | 0 |
-| Policies de objeto que referenciam o bucket | 0 | 0 |
-| `lifecycle_configuration` | null | null |
+| Registro em `storage.buckets` com id `darf-documents` | Ausente | Ausente |
+| Linhas em `storage.objects` com `bucket_id='darf-documents'` | 0 | 0 |
+| Policies em `storage.objects` que referenciam `darf-documents` | 0 | 0 |
+| Status do projeto | ACTIVE_HEALTHY | ACTIVE_HEALTHY |
 
+- A exclusão física foi concluída pelo Dashboard/Storage API, não por SQL.
 - Busca no repositório não encontrou uso do bucket em código ativo. As referências restantes são migrations históricas e documentação.
-- As migrations `20261224141000_remove_darf_document_reconciliation.sql` e `20261224142016_retire_darf_documents_bucket.sql` continuam preservadas e imutáveis. Não foi criada migration adicional.
-- O trigger `storage.protect_delete()` bloqueia exclusão SQL direta e informa que a operação deve usar Storage API. Não remover/desabilitar o trigger, não manipular `storage.allow_delete_query` e não executar `DELETE` em `storage.buckets`.
-- A operação suportada para concluir é `supabase.storage.deleteBucket('darf-documents')` em contexto administrativo seguro ou **Delete bucket** pelo Dashboard do projeto.
-- A integração de gerenciamento usada nesta sessão não expõe a operação Storage `deleteBucket`; portanto, a exclusão física não foi executada nem deve ser considerada concluída.
-- Dashboards: [Production Storage](https://supabase.com/dashboard/project/qthvrxnldlttvyspnesc/storage/buckets) · [QA Storage](https://supabase.com/dashboard/project/iuthzochhxqhqawvymvu/storage/buckets). API: [Supabase deleteBucket](https://supabase.com/docs/reference/javascript/file-buckets-deletebucket).
-- Depois de executar a exclusão em cada ambiente, fazer SELECT read-only em `storage.buckets` e confirmar ausência do registro antes de marcar esta pendência como concluída.
+- As migrations `20261224141000_remove_darf_document_reconciliation.sql` e `20261224142016_retire_darf_documents_bucket.sql` permanecem preservadas e imutáveis. Não foi criada migration adicional.
+- O trigger `storage.protect_delete()` e as proteções nativas do Storage foram preservados; não houve manipulação de `storage.allow_delete_query` ou exclusão direta de linhas das tabelas internas.
+- Não há objeto ou policy órfã referente ao bucket nos dois projetos.
+- Não foi solicitada a exclusão de nenhum outro bucket.
 
-Nenhum dado financeiro, schema de aplicação, migration, policy, segredo ou configuração de plano foi alterado nesta verificação.
+Nenhum dado financeiro, schema de aplicação, migration, policy de aplicação, segredo ou configuração de plano foi alterado na remoção/verificação. A limpeza física do bucket DARF está **concluída em Production e QA**.
