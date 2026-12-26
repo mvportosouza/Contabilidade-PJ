@@ -181,18 +181,14 @@ The separate Auth limitation is `auth_leaked_password_protection`: Supabase list
 
 ---
 
-## 10. Private Storage bucket — DARF documentary reconciliation (QA only)
+## 10. Histórico — Storage DARF antes da aposentadoria (2026-12-24)
 
-- [x] Bucket `darf-documents` exists in QA project `iuthzochhxqhqawvymvu` and is private (`public=false`).
-- [x] Upload allowlist: PDF, JPEG, PNG. Maximum object size: 15 MiB.
-- [x] SELECT policy scopes reads and signed-URL creation to the authenticated user's first-level folder.
-- [x] INSERT policy scopes uploads to the authenticated user's first-level folder.
-- [x] UPDATE policy includes both `USING` and `WITH CHECK` for the same owner-folder predicate.
-- [x] DELETE policy scopes deletions to the authenticated user's first-level folder.
-- [x] No Storage objects were created during migration verification.
-- [ ] Production bucket creation remains pending PR review/merge and a separate production migration rollout.
+Esta seção é exclusivamente histórica. Ela registra a configuração original criada para a conciliação documental DARF; não descreve o estado atual. As policies e a funcionalidade foram aposentadas na Seção 12. O bucket físico ainda aguarda exclusão pelo Storage API/Dashboard, conforme a Seção 19 do `SUPABASE_MIGRATION_LEDGER.md`.
 
-The bucket stores source evidence for the per-competence DARF reconciliation workflow. Application backups include reconciliation metadata and calculation snapshots, not the private file binaries.
+- O bucket `darf-documents` foi criado privado, com allowlist PDF/JPEG/PNG e limite de 15 MiB.
+- As quatro policies originais limitavam SELECT, INSERT, UPDATE e DELETE à pasta de primeiro nível do usuário autenticado.
+- Nenhum arquivo foi criado durante a verificação inicial.
+- Esta configuração não deve ser recriada nem utilizada pela aplicação atual.
 
 ---
 
@@ -204,5 +200,5 @@ The user requested complete removal of the documentary DARF reconciliation featu
 - The migration raises an exception if any object exists; production and QA both had zero objects.
 - All four owner-folder Storage policies are dropped, leaving the bucket private and inaccessible to authenticated clients through RLS.
 - The unused `pj_darf_reconciliation` app-state key is removed.
-- Supabase blocked direct SQL deletion of the bucket. It remains an empty private bucket with no owner policies and is not referenced by the application. Physical deletion requires the Storage API/dashboard.
+- A exclusão SQL direta permanece bloqueada pelo trigger de proteção do Supabase. Na verificação de 2026-12-26, o bucket ainda existe em Production e QA, privado, sem objetos (incluindo versões), sem policies e com versionamento desativado. A exclusão física continua pendente pelo Storage API/Dashboard; ver a Seção 19 do `SUPABASE_MIGRATION_LEDGER.md`.
 - The previous sections document the historical creation and verification; this section supersedes their current-state status after the retirement migration is applied.
