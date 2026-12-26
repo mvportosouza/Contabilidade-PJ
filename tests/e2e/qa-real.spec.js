@@ -192,6 +192,12 @@ test.describe('E2E produção — somente leitura', () => {
     const chartExplanationLabels = await page.locator('button[aria-label^="Explicação de "]').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label')))
     expect(chartExplanationLabels).toEqual(["Explicação de Receita total","Explicação de Despesas totais","Explicação de Custos operacionais","Explicação de Composição dos custos operacionais","Explicação de Custos operacionais / Receita (%)","Explicação de Margem gerencial (%)","Explicação de Carga tributária estimada / Receita (%)","Explicação de Lucro líquido","Explicação de Impostos pagos","Explicação de Pró-labore","Explicação de INSS","Explicação de IRRF PF","Explicação de Distribuição de lucros","Explicação de Margem líquida","Explicação de Receita média mensal","Explicação de Evolução mês a mês"])
 
+    const compositionChart = page.getByTestId('annual-expense-composition-chart')
+    await expect(compositionChart).toBeVisible()
+    const compositionTitleBox = await compositionChart.getByTestId('annual-expense-composition-title').boundingBox()
+    const compositionTotalBox = await compositionChart.getByTestId('annual-expense-composition-total-value').boundingBox()
+    expect(compositionTotalBox.y).toBeGreaterThanOrEqual(compositionTitleBox.y + compositionTitleBox.height)
+
     const planningTab = nav.getByText('Planejamento PF', { exact: true }).locator('..')
     await planningTab.click()
     await expect(page.getByPlaceholder('Pesquisar despesa...')).toBeVisible()
