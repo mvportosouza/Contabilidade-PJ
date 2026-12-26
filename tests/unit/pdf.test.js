@@ -72,6 +72,37 @@ describe('relatorios PDF com identificacao institucional', () => {
     expect(pdfText).toContain('Pagina 3 de 3')
   })
 
+  it('inclui todas as clinicas no grafico mensal e pagina quando ultrapassa doze', async () => {
+    const transactions = Array.from({ length: 13 }, (_, index) => ({
+      id: `clinic-${index + 1}`,
+      tipo: 'receita',
+      valor: (index + 1) * 100,
+      nome: `Clinica ${index + 1}`,
+      especialidade: index % 3 === 0 ? 'Endodontia' : index % 3 === 1 ? 'Ortodontia' : '',
+      data: `2026-01-${String(index + 1).padStart(2, '0')}`,
+    }));
+    const receitaTotal = transactions.reduce((sum, transaction) => sum + transaction.valor, 0);
+    const blob = await generateMonthlyReportPdf({
+      year: 2026,
+      month: 0,
+      monthLabel: 'Janeiro',
+      stats: { receitaTotal, despesaTotal: 0, resultado: receitaTotal },
+      transactions,
+      empresa,
+      socios,
+    });
+
+    const pdfText = await getPdfText(blob);
+    const searchablePdfText = pdfText.replace(/\\([()])/g, '$1');
+    for (let index = 1; index <= 13; index += 1) {
+      expect(searchablePdfText).toContain(`Clinica ${index}`);
+    }
+    expect(searchablePdfText).toContain('Endodontia');
+    expect(searchablePdfText).toContain('Ortodontia');
+    expect(searchablePdfText).toContain('Outros');
+    expect(pdfText).toContain('Pagina 4 de 4');
+  });
+
   it('inclui os dados cadastrados da empresa e dos socios no relatorio anual', async () => {
     const blob = await generateAnnualReportPdf({
       year: 2026,
