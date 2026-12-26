@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { calcRecommendedPL } from "../../lib/taxes";
 import { getFixedExpenseObservation, getLaunchSuggestion } from "../../lib/transactionSuggestions";
 
 describe("getLaunchSuggestion", () => {
@@ -62,6 +63,59 @@ describe("getLaunchSuggestion", () => {
     expect(suggestion.kind).toBe("pro-labore");
     expect(suggestion.amount).toBe(6500);
     expect(suggestion.description).toBe("Pró-labore referente a Dezembro 2026");
+  });
+
+
+  it("recalculates automatic pró-labore instead of reusing a stale current-month map value", () => {
+    const transactions = [
+      { tipo: "receita", data: "2026-04-15", valor: 3500 },
+      { tipo: "receita", data: "2026-05-15", valor: 17408 },
+      { tipo: "receita", data: "2026-06-15", valor: 21012.90 },
+      { tipo: "receita", data: "2026-07-15", valor: 22450 },
+      { tipo: "receita", data: "2026-08-15", valor: 23500 },
+      { tipo: "receita", data: "2026-09-15", valor: 22000 },
+      { tipo: "receita", data: "2026-10-15", valor: 23000 },
+      { tipo: "receita", data: "2026-11-15", valor: 22387.35 },
+      { tipo: "receita", data: "2026-12-15", valor: 23025 },
+    ];
+    const effectivePlMap = {
+      "2026-04": 1621,
+      "2026-05": 4233.24,
+      "2026-06": 5883.61,
+      "2026-07": 6266.40,
+      "2026-08": 6368.88,
+      "2026-09": 6250.44,
+      "2026-10": 8140.72,
+      "2026-11": 6000,
+      // Simulates the stale value previously produced by cascadePL.
+      "2026-12": 5994.58,
+    };
+    const taxOptions = {
+      activityStartDate: "2026-04-01",
+      dasPaidMap: {},
+    };
+    const dashboardValue = calcRecommendedPL(
+      transactions,
+      effectivePlMap,
+      2026,
+      11,
+      taxOptions,
+    );
+
+    const suggestion = getLaunchSuggestion({
+      tipo: "despesa",
+      categoria: "Pró-Labore",
+      data: "2026-12-26",
+      transactions,
+      effectivePlMap,
+      plManualMap: {},
+      accountingPlMap: {},
+      taxOptions,
+    });
+
+    expect(suggestion.kind).toBe("pro-labore");
+    expect(suggestion.amount).toBe(dashboardValue);
+    expect(suggestion.amount).not.toBe(5994.58);
   });
 
   it("uses the payment month itself for pró-labore, not the previous month", () => {
