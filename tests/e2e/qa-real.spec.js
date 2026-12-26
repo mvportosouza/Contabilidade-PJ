@@ -192,9 +192,19 @@ test.describe('E2E produção — somente leitura', () => {
     await page.getByRole('button', { name: /Despesa/ }).first().click()
     const expenseDialog = page.getByRole('dialog')
     const expenseCategorySelect = expenseDialog.locator('select').first()
-    const expenseCategoryOptions = await expenseCategorySelect.locator('option').allTextContents()
+    const expenseCategoryOptions = (await expenseCategorySelect.locator('option').allTextContents())
+      .filter(option => option !== 'Selecione...')
     expect(expenseCategoryOptions).toContain('Conta Bancária')
     expect(expenseCategoryOptions).not.toContain('Conta')
+
+    await expenseDialog.getByRole('button', { name: /Favs/ }).click()
+    const expenseFavoritesDialog = page.getByRole('dialog').last()
+    const favoriteOptions = (await expenseFavoritesDialog.locator('button').allTextContents())
+      .map(option => option.trim())
+    expect(favoriteOptions).toEqual(expenseCategoryOptions)
+
+    await expenseFavoritesDialog.getByRole('button', { name: 'Material' }).click()
+    await expect(expenseCategorySelect).toHaveValue('Material')
     await expenseDialog.getByRole('button', { name: '✕' }).click()
 
     const annualTab = nav.getByText('Dados Anuais', { exact: true }).locator('..')

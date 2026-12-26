@@ -880,7 +880,21 @@ const handleSubmit=async()=>{
     }
   };
 
-  const favsAtt=sortFavorites(formTipo==="receita"?favs.filter(f=>f.tipo==="receita"):favs.filter(f=>f.tipo==="despesa"));
+  const favsAtt=formTipo==="receita"
+    ? sortFavorites(favs.filter(f=>f.tipo==="receita"))
+    : TIPOS_DESP.map(category=>{
+        const savedFavorite=favs.find(f=>
+          f.tipo==="despesa"
+          && (normalizeExpenseCategory(f.categoria||f.nome)===category
+            || normalizeExpenseCategory(f.nome)===category)
+        );
+        return savedFavorite||{
+          id:`expense-category-${category}`,
+          tipo:"despesa",
+          nome:category,
+          categoria:category,
+        };
+      });
   const fmtMoney=v=>hideVal?"R$ ···":fmtBRL(v);
   const fmtV=fmtMoney;
   const openTaxation=()=>setShowTaxation(true);
@@ -1203,7 +1217,7 @@ const handleSubmit=async()=>{
       {/* Fav Picker */}
       {showFavPick && (
         <Modal onClose={()=>setShowFavPick(false)}>
-          <p style={{margin:"0 0 14px",fontWeight:"600",color:C.navy,fontSize:15}}>Selecionar Favorito</p>
+          <p style={{margin:"0 0 14px",fontWeight:"600",color:C.navy,fontSize:15}}>{formTipo==="despesa"?"Selecionar Tipo de Despesa":"Selecionar Favorito"}</p>
           {favsAtt.map(fav=>(
             <button key={fav.id} onClick={()=>applyFav(fav)} style={{display:"block",width:"100%",background:"white",border:`1px solid ${C.border}`,borderRadius:14,padding:"14px 16px",marginBottom:8,textAlign:"left",cursor:"pointer",fontFamily:"inherit"}}>
               <p style={{margin:0,fontSize:14,fontWeight:"600",color:C.text}}>{fav.nome}</p>
