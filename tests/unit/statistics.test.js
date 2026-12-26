@@ -92,7 +92,7 @@ describe('estatísticas anuais', () => {
     expect(rows[1].cargaTributariaSobreReceita).toBe(0)
   })
 
-  it('consolida composição de custos por categoria e agrupa categorias excedentes', async () => {
+  it('consolida composição de custos por categoria e agrupa categorias excedentes', () => {
     const composition = getAnnualExpenseComposition([
       { despesasPorCategoria: { Aluguel: 300, Materiais: 200, Contabilidade: 100 } },
       { despesasPorCategoria: { Aluguel: 50, Materiais: 30, Energia: 20 } },
