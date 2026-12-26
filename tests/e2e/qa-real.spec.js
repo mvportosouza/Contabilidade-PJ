@@ -210,7 +210,7 @@ test.describe('E2E produção — somente leitura', () => {
     await readDownloadedPdf(monthlyCount)
 
     await filtersButton.click()
-    await page.locator('select').first().selectOption('todos')
+    await page.getByRole('combobox', { name: 'Período' }).selectOption('todos')
     const allPeriodsCount = Number(await page.getByTestId('launches-filtered-count').getAttribute('data-count'))
     expect(allPeriodsCount).toBeGreaterThanOrEqual(monthlyCount)
     await readDownloadedPdf(allPeriodsCount)
