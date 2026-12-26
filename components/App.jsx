@@ -33,6 +33,7 @@ import { AnualTab } from "./Dashboard/AnnualTab";
 import { PlanejamentoPF } from "./Dashboard/PlanejamentoPF";
 import { TxCard } from "./Transactions/TransactionCard";
 import { supabase } from "../lib/supabaseClient";
+import { generateTransactionsReportPdf } from "../lib/pdf";
 
 function isProLaboreCategory(category) {
   const normalized = String(category || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -961,11 +962,12 @@ const handleSubmit=async()=>{
         {/* ── LANÇAMENTOS ── */}
         {tab==="lancamentos" && (
           <LancTab
-            monthTxs={monthTxs} allTxs={txs} receitas={receitas} despesas={despesas} resultado={resultado}
+            monthTxs={monthTxs} allTxs={txs}
             month={month} year={year} MONTHS={MONTHS} C={C} fmtBRL={fmtMoney}
             saldoDia01In={saldoDia01In} setSaldoDia01In={setSaldoDia01In} commitSaldoDia01={commitSaldoDia01}
             openNew={openNew} openEdit={openEdit} delTx={delTx}
             dividendSummary={dividendSummary}
+            onGeneratePdf={() => generateTransactionsReportPdf({ transactions: txs, empresa, socios })}
           />
         )}
 
