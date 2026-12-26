@@ -473,6 +473,7 @@ This appendix records the independent QA database changes. These migrations and 
 | `20261220124635` | `fix_das_payment_analytics_keys` | `supabase/migrations/20261220124635_fix_das_payment_analytics_keys.sql` |
 | `20261221010556` | `export_authenticated_analytics_bundle` | `supabase/migrations/20261221010556_export_authenticated_analytics_bundle.sql` |
 | `20261221224724` | `refine_read_only_analytics_received_state` | `supabase/migrations/20261221224724_refine_read_only_analytics_received_state.sql` |
+| `20261224135320` | `reconcile_financial_analytics_views` | `supabase/migrations/20261224125200_reconcile_financial_analytics_views.sql` (remote timestamp differs) |
 
 The Production counterpart remains `20261221224744` and is recorded only in Section 6. Keep these two migration ledgers separate. The QA `supabase/config.toml` must continue to target `iuthzochhxqhqawvymvu`; Production `main` continues to target `qthvrxnldlttvyspnesc`.
 
