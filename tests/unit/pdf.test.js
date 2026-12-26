@@ -82,8 +82,8 @@ describe('relatorios PDF com identificacao institucional', () => {
     expect(pdfText).toContain('%PDF-1.4')
     expectCompanyIdentity(pdfText)
     expect(pdfText).toContain('RELATORIO ANUAL')
-    expect(pdfText).toContain('Pagina 1 de 10')
-    expect(pdfText).toContain('Pagina 10 de 10')
+    expect(pdfText).toContain('Pagina 1 de 9')
+    expect(pdfText).toContain('Pagina 9 de 9')
   })
 
   it('apresenta os quatro trimestres em tabela antes dos graficos e nao inventa indicadores ausentes', async () => {
@@ -123,6 +123,9 @@ describe('relatorios PDF com identificacao institucional', () => {
     const chartsIndex = pdfText.indexOf('Graficos 1-2');
     expect(tableIndex).toBeGreaterThan(-1);
     expect(chartsIndex).toBeGreaterThan(tableIndex);
+    expect(pdfText).toContain('Custos operacionais');
+    expect(pdfText).not.toContain('Melhor resultado mensal');
+    expect(pdfText).not.toContain('Pior resultado mensal');
     expect(pdfText).toContain('1 TRI \\(JAN-MAR\\)');
     expect(pdfText).toContain('2 TRI \\(ABR-JUN\\)');
     expect(pdfText).toContain('3 TRI \\(JUL-SET\\)');
@@ -146,8 +149,8 @@ describe('relatorios PDF com identificacao institucional', () => {
     expect(pdfText).toContain('Emprestimos e financiamentos');
     expect(pdfText).toContain('N/D');
     expect(pdfText).toContain('Resultado dos lancamentos \\(receita - despesas\\)');
-    expect(pdfText).toContain('Pagina 2 de 10');
-    expect(pdfText).toContain('Pagina 10 de 10');
+    expect(pdfText).toContain('Pagina 2 de 9');
+    expect(pdfText).toContain('Pagina 9 de 9');
   });
 
 })
