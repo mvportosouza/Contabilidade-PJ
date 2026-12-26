@@ -94,13 +94,19 @@ describe('relatorios PDF com identificacao institucional', () => {
 
     const pdfText = await getPdfText(blob);
     const searchablePdfText = pdfText.replace(/\\([()])/g, '$1');
+    const chartStart = searchablePdfText.indexOf('(Receita por Clinica) Tj');
+    const transactionDetailStart = searchablePdfText.indexOf('(DETALHAMENTO DOS LANCAMENTOS) Tj');
+    expect(chartStart).toBeGreaterThan(-1);
+    expect(transactionDetailStart).toBeGreaterThan(chartStart);
+    const clinicChartText = searchablePdfText.slice(chartStart, transactionDetailStart);
     for (let index = 1; index <= 13; index += 1) {
-      expect(searchablePdfText).toContain(`Clinica ${index}`);
+      expect(clinicChartText).toContain(`(Clinica ${index}) Tj`);
     }
-    expect(searchablePdfText).toContain('Endodontia');
-    expect(searchablePdfText).toContain('Ortodontia');
-    expect(searchablePdfText).toContain('Outros');
-    expect(pdfText).toContain('Pagina 4 de 4');
+    expect(clinicChartText).toContain('(Endodontia) Tj');
+    expect(clinicChartText).toContain('(Ortodontia) Tj');
+    expect(clinicChartText).toContain('(Outros) Tj');
+    expect(pdfText).toContain('Pagina 4 de 5');
+    expect(pdfText).toContain('Pagina 5 de 5');
   });
 
   it('inclui os dados cadastrados da empresa e dos socios no relatorio anual', async () => {
