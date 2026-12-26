@@ -37,9 +37,38 @@ A política atual em `next.config.js` mantém `script-src 'self' 'unsafe-inline'
 
 A API de observabilidade usa um rate limit em memória por instância, baseado no IP informado pela Vercel e armazenado somente como hash SHA-256. É uma proteção best-effort contra rajadas e não é um limite global distribuído porque uma solução compartilhada persistente exigiria infraestrutura adicional. A implementação não depende de Redis, Upstash, Vercel Pro, Supabase Pro ou outro serviço pago.
 
-## Repositório GitHub
+## Visibilidade pública do repositório — decisão arquitetural intencional
 
-O repositório estava público no último inventário da auditoria de 2026-12-26. A troca de visibilidade é uma configuração administrativa da conta/repositório, não uma mudança de código; confirmar e executar diretamente em GitHub > Settings > General > Danger Zone > Change repository visibility. Não tentar contornar essa configuração por commit ou automação de build.
+**Estado aprovado: manter `mvportosouza/Contabilidade-PJ` público. Esta configuração não é uma pendência de segurança nem um item de correção.**
+
+A visibilidade pública foi escolhida deliberadamente para manter o fluxo atual do Contabilidade-PJ nos planos gratuitos, sem contratar GitHub Pro/Team, Vercel Pro ou outro plano.
+
+### Motivos da decisão
+
+1. **GitHub Rulesets:** no GitHub Free, rulesets de branch e tag estão disponíveis em repositórios públicos. Para aplicar rulesets em repositórios privados, a documentação do GitHub exige GitHub Pro, Team ou Enterprise. Os rulesets existentes de `main` e `qa` fazem parte da governança atual e devem continuar ativos sem upgrade.
+2. **GitHub Actions:** o uso de runners GitHub-hosted padrão em repositórios públicos é gratuito. Em repositórios privados, o uso consome a franquia de compute incluída no plano e pode gerar cobrança quando ela é excedida. O projeto executa CI, testes unitários, build, auditoria, CodeQL e E2E; manter o repositório público evita que esses runners padrão consumam a franquia privada.
+3. **Vercel Hobby:** a integração Git e os deployments automáticos fazem parte do fluxo Hobby. Há uma diferença importante: um repositório privado pessoal pode funcionar no Hobby quando o autor do commit é o proprietário da conta Hobby; repositórios privados pertencentes a uma organização GitHub não podem fazer deployment em um projeto Hobby. Manter o repositório público evita esse conjunto adicional de restrições e reduz o risco de bloquear Preview/Production quando o autor do commit mudar.
+
+Fontes oficiais consultadas em 26/12/2026:
+- GitHub — disponibilidade de Rulesets: https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets
+- GitHub — cobrança e uso do Actions: https://docs.github.com/en/actions/concepts/billing-and-usage
+- Vercel — integração Git e restrições de repositórios privados no Hobby: https://vercel.com/docs/git
+
+### Limites de segurança associados ao repositório público
+
+A visibilidade pública torna o código-fonte, os workflows e a documentação publicamente legíveis. Por isso:
+- Nunca versionar `service_role`, senhas de banco, tokens pessoais, chaves privadas, segredos de CI ou credenciais de produção.
+- Manter segredos exclusivamente nos ambientes criptografados do provedor correspondente (GitHub Secrets, variáveis protegidas da Vercel ou secrets do Supabase Edge Functions).
+- Somente a publishable key do Supabase e configurações explicitamente destinadas ao cliente podem aparecer em variáveis `NEXT_PUBLIC_*`.
+- Não tratar a visibilidade do repositório como mecanismo de autorização dos dados. A proteção dos dados financeiros continua dependendo de Supabase Auth, RLS, políticas por usuário e funções backend-only.
+- Em auditorias, confirmar que não houve inclusão de segredos no código ou no histórico e verificar RLS; não inferir que o banco ficou público apenas porque o repositório é público.
+
+### Regra para auditorias e mudanças futuras
+
+- **Não listar o repositório público como achado, vulnerabilidade ou pendência.** É uma decisão aceita e documentada.
+- Não recomendar mudança para privado como hardening genérico.
+- Qualquer reconsideração precisa de solicitação explícita do responsável e de uma análise prévia de impacto que cubra Rulesets, franquia de Actions, autoria dos commits, integração Vercel Hobby, Preview/Production e custos. Nenhuma troca de visibilidade deve ser feita automaticamente ou sem autorização explícita.
+- A restrição de permanecer em planos gratuitos prevalece: não contratar plano ou serviço pago para preservar a visibilidade privada.
 
 ## Storage legado DARF
 
