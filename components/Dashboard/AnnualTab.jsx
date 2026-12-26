@@ -22,6 +22,7 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
   const [taxDetail,setTaxDetail]=useState(null);
   const [otherModal,setOtherModal]=useState(false);
   const [chartInfo,setChartInfo]=useState(null);
+  const [dreExpanded,setDreExpanded]=useState(false);
   const [otherDraft,setOtherDraft]=useState({descricao:"",valor:"",irrf:"",irrfExclusive:"",incluirBase:true,tributavel:true});
   const data=getAnnualStatistics(txs,plMap,irrfMap,year,calcIRRF,calcTributacao)
     .map((row,i)=>({...row,mes:MS[i]}));
@@ -206,10 +207,18 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
 
   const renderQuarterlyDre=()=>(
     <div style={{background:"white",borderRadius:18,padding:"18px",marginBottom:14,boxShadow:"0 2px 16px rgba(0,0,0,0.06)",border:"1px solid " + C.border}}>
-      <div style={{marginBottom:12}}>
-        <p style={{margin:0,fontSize:10,color:C.muted,letterSpacing:2,textTransform:"uppercase"}}>DRE gerencial trimestral</p>
-        <p style={{margin:"5px 0 0",fontSize:11,color:C.muted}}>Comparativo de janeiro a dezembro de {year}, com total anual.</p>
-      </div>
+      <button
+        type="button"
+        aria-expanded={dreExpanded}
+        aria-controls={`dre-gerencial-content-${year}`}
+        onClick={()=>setDreExpanded(expanded=>!expanded)}
+        style={{width:"100%",display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,margin:0,padding:0,border:0,background:"transparent",textAlign:"left",fontFamily:"inherit",cursor:"pointer"}}
+      >
+        <span style={{fontSize:10,color:C.muted,letterSpacing:2,textTransform:"uppercase"}}>DRE gerencial trimestral</span>
+        <span style={{fontSize:11,color:C.navyMid,fontWeight:"bold",whiteSpace:"nowrap"}}>{dreExpanded?"Recolher −":"Expandir +"}</span>
+      </button>
+      <p style={{margin:"5px 0 12px",fontSize:11,color:C.muted}}>Comparativo de janeiro a dezembro de {year}, com total anual.</p>
+      {dreExpanded && <div id={`dre-gerencial-content-${year}`}>
       <div style={{overflowX:"auto",WebkitOverflowScrolling:"touch"}}>
         <table style={{borderCollapse:"collapse",width:"100%",minWidth:730,fontSize:10}}>
           <thead>
@@ -256,6 +265,7 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
       <p style={{margin:"5px 0 0",fontSize:9,color:C.muted,lineHeight:1.45}}>
         As categorias reproduzem os lançamentos cadastrados. Como o aplicativo ainda não separa custos diretos de despesas administrativas/financeiras, este demonstrativo é gerencial e não substitui uma DRE contábil.
       </p>
+      </div>}
     </div>
   );
 
@@ -263,8 +273,6 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
   return(<>
     <ReportButton onGenerate={() => generateAnnualReportPdf({ year, rows: data, empresa, socios })} />
     <p style={{margin:"0 0 14px",fontSize:10,color:C.muted,letterSpacing:2,textTransform:"uppercase"}}>Dados Anuais · {year}</p>
-    {renderQuarterlyDre()}
-
     {year===2026 && <div style={{background:"white",borderRadius:18,padding:"18px",marginBottom:14,boxShadow:"0 2px 16px rgba(0,0,0,0.06)",border:`1px solid ${highIncome.status==="sujeito"?"#F0C7C1":C.border}`}}>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:10,marginBottom:14}}>
         <div>
@@ -317,6 +325,7 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
       {highIncome.status==="proximo" && <div style={{background:"#FFF8E8",borderRadius:11,padding:"9px 11px",marginTop:10,fontSize:10,color:"#8A641F",lineHeight:1.45}}>Faltam {fmtBRL(highIncome.thresholdRemaining)} para alcançar R$ 600.000 no cenário informado.</div>}
       <p style={{margin:"10px 0 0",fontSize:9,color:"#999",lineHeight:1.45}}>Este cálculo é uma estimativa gerencial e não substitui o cálculo oficial do IRPF.</p>
     </div>}
+    {renderQuarterlyDre()}
     {charts.map(renderChart)}
     <div style={{background:"white",borderRadius:18,padding:"18px",marginBottom:12,boxShadow:"0 2px 16px rgba(0,0,0,0.06)"}}>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:12}}>
