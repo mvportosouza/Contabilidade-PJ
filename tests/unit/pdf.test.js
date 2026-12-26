@@ -4,6 +4,7 @@ import {
   generateMonthlyReportPdf,
   generateTransactionsReportPdf,
 } from '../../lib/pdf'
+import { filterLaunchTransactions } from '../../lib/transactionFilters'
 
 const empresa = {
   razaoSocial: 'Clinica Exemplo Odontologia Ltda',
@@ -217,7 +218,8 @@ describe('relatorios PDF com identificacao institucional', () => {
 
     const pdfText = await getPdfText(blob);
     expect(pdfText).toContain('RELATORIO COMPLETO DE LANCAMENTOS');
-    expect(pdfText).toContain('Nome da clinica / lancamento');
+    expect(pdfText).toContain('Nome da clinica:');
+    expect(pdfText).not.toContain('/ lancamento');
     expect(pdfText).toContain('Especialidade: Ortodontia');
     expect(pdfText).toContain('Unidade dentaria: Dente 16');
     expect(pdfText).toContain('Data pagamento: 24/12/2026');
@@ -254,6 +256,51 @@ describe('relatorios PDF com identificacao institucional', () => {
     expect(pdfText).toContain('Clinica Registro 32');
     expect(pdfText).toContain('Pagina 1 de ');
     expect(pdfText).toMatch(/Pagina 2 de \d+/);
+  });
+
+
+
+  it('gera somente os lancamentos recebidos apos a aplicacao dos filtros da tela', async () => {
+    const allTransactions = [
+      {
+        id: 'filtered-only',
+        tipo: 'receita',
+        valor: 300,
+        nome: 'Clinica Selecionada',
+        especialidade: 'Endodontia',
+        data: '2026-12-26',
+        numeroNota: 'NF-FILTRO-01',
+        notaGerada: true,
+        dataEmissao: '2026-12-27',
+      },
+      {
+        id: 'outside-filter',
+        tipo: 'receita',
+        valor: 470,
+        nome: 'Clinica Fora do Filtro',
+        especialidade: 'Ortodontia',
+        data: '2026-11-15',
+        numeroNota: 'NF-FILTRO-02',
+        notaGerada: true,
+        dataEmissao: '2026-11-16',
+      },
+    ];
+    const search = 'Clinica Selecionada';
+    const selectedTransactions = filterLaunchTransactions(allTransactions, {
+      period: 'todos',
+      kind: 'todos',
+      search,
+      month: 11,
+      year: 2026,
+    });
+
+    const blob = await generateTransactionsReportPdf({ transactions: selectedTransactions, empresa, socios });
+    const pdfText = await getPdfText(blob);
+
+    expect(pdfText).toContain('TOTAL DE LANCAMENTOS: 1');
+    expect(pdfText).toContain('Clinica Selecionada');
+    expect(pdfText).toContain('NF-FILTRO-01');
+    expect(pdfText).not.toContain('Clinica Fora do Filtro');
   });
 
 

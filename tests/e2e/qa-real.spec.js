@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { test, expect } from '@playwright/test'
 
 const email = process.env.E2E_EMAIL
@@ -195,10 +196,37 @@ test.describe('E2E produção — somente leitura', () => {
     const filtersBox = await filtersButton.boundingBox()
     const launchesButtonBox = await launchesPdfButton.boundingBox()
     expect(launchesButtonBox.y).toBeGreaterThan(filtersBox.y + filtersBox.height)
-    const launchesDownloadPromise = page.waitForEvent('download', { timeout: 20_000 })
-    await launchesPdfButton.click()
-    const launchesDownload = await launchesDownloadPromise
-    expect(launchesDownload.suggestedFilename()).toBe('contabilidade-pj-lancamentos.pdf')
+    const readDownloadedPdf = async expectedCount => {
+      const downloadPromise = page.waitForEvent('download', { timeout: 20_000 })
+      await launchesPdfButton.click()
+      const download = await downloadPromise
+      expect(download.suggestedFilename()).toBe('contabilidade-pj-lancamentos.pdf')
+      const pdfPath = await download.path()
+      const pdfText = (await readFile(pdfPath)).toString('latin1')
+      expect(pdfText).toContain(`TOTAL DE LANCAMENTOS: ${expectedCount}`)
+    }
+
+    const monthlyCount = Number(await page.getByTestId('launches-filtered-count').getAttribute('data-count'))
+    await readDownloadedPdf(monthlyCount)
+
+    await filtersButton.click()
+    await page.getByRole('combobox', { name: 'Período' }).selectOption('todos')
+    const allPeriodsCount = Number(await page.getByTestId('launches-filtered-count').getAttribute('data-count'))
+    expect(allPeriodsCount).toBeGreaterThanOrEqual(monthlyCount)
+    await readDownloadedPdf(allPeriodsCount)
+
+    if (allPeriodsCount > 0) {
+      const firstTransactionCard = page.locator('[data-testid="transaction-card"]').first()
+      await expect(firstTransactionCard).toBeVisible()
+      const selectedClinicName = (await firstTransactionCard.locator('p').first().innerText()).trim()
+      await page.getByRole('textbox', { name: 'Pesquisar Lançamento' }).fill(selectedClinicName)
+      const filteredCount = Number(await page.getByTestId('launches-filtered-count').getAttribute('data-count'))
+      expect(filteredCount).toBeGreaterThan(0)
+      await expect(page.locator('[data-testid="transaction-card"]')).toHaveCount(filteredCount)
+      await readDownloadedPdf(filteredCount)
+    } else {
+      expect(await page.locator('[data-testid="transaction-card"]').count()).toBe(0)
+    }
 
     await page.getByRole('button', { name: /Despesa/ }).first().click()
     const expenseDialog = page.getByRole('dialog')
