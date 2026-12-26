@@ -43,8 +43,13 @@ begin
 end;
 $function$;
 
-revoke all on function public.rls_auto_enable()
-  from public, anon, authenticated, service_role;
+revoke execute on function public.rls_auto_enable()
+  from public, anon, authenticated;
+
+-- Match Production: the backend service role retains EXECUTE on this
+-- event-trigger function; browser roles remain explicitly denied.
+grant execute on function public.rls_auto_enable()
+  to service_role;
 
 do $migration$
 begin
