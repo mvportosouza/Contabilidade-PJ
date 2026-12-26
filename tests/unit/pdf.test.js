@@ -119,13 +119,14 @@ describe('relatorios PDF com identificacao institucional', () => {
     const blob = await generateAnnualReportPdf({ year: 2026, rows, empresa, socios });
     const pdfText = await getPdfText(blob);
 
-    const tableIndex = pdfText.indexOf('DRE GERENCIAL TRIMESTRAL');
-    const chartsIndex = pdfText.indexOf('Graficos 1-2');
+    const searchablePdfText = pdfText.replace(/\\([()])/g, '$1');
+    const tableIndex = searchablePdfText.indexOf('DRE GERENCIAL TRIMESTRAL');
+    const chartsIndex = searchablePdfText.indexOf('Graficos 1-2');
     expect(tableIndex).toBeGreaterThan(-1);
     expect(chartsIndex).toBeGreaterThan(tableIndex);
 
-    const chartTitles = ["Receita total","Despesas totais","Custos operacionais","Composicao dos custos operacionais","Custos operacionais / Receita \\(%)\\)","Margem gerencial \\(%)\\)","Carga tributaria estimada / Receita \\(%)\\)","Lucro liquido","Impostos pagos","Pro-labore","INSS","IRRF PF","Distribuicao de lucros","Margem liquida","Receita media mensal","Evolucao mes a mes"];
-    const chartTitleIndexes = chartTitles.map(title => pdfText.indexOf(title, chartsIndex));
+    const chartTitles = ["Receita total","Despesas totais","Custos operacionais","Composicao dos custos operacionais","Custos operacionais / Receita (%)","Margem gerencial (%)","Carga tributaria estimada / Receita (%)","Lucro liquido","Impostos pagos","Pro-labore","INSS","IRRF PF","Distribuicao de lucros","Margem liquida","Receita media mensal","Evolucao mes a mes"];
+    const chartTitleIndexes = chartTitles.map(title => searchablePdfText.indexOf(title, chartsIndex));
     expect(chartTitleIndexes.every(index => index > chartsIndex)).toBe(true);
     expect(chartTitleIndexes).toEqual([...chartTitleIndexes].sort((a, b) => a - b));
     expect(pdfText).toContain('Custos operacionais');
