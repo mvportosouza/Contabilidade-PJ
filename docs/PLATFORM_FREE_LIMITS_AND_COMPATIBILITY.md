@@ -70,9 +70,42 @@ A visibilidade pública torna o código-fonte, os workflows e a documentação p
 - Qualquer reconsideração precisa de solicitação explícita do responsável e de uma análise prévia de impacto que cubra Rulesets, franquia de Actions, autoria dos commits, integração Vercel Hobby, Preview/Production e custos. Nenhuma troca de visibilidade deve ser feita automaticamente ou sem autorização explícita.
 - A restrição de permanecer em planos gratuitos prevalece: não contratar plano ou serviço pago para preservar a visibilidade privada.
 
-## Storage legado DARF
+## Storage legado DARF — remoção física pendente
 
-O bucket darf-documents permanece privado, vazio e sem policies nos dois projetos. A aplicação não o utiliza. A exclusão física deve ser feita pela interface/API de Storage quando a ação estiver disponível; não recriar policies nem tentar apagar diretamente via SQL. A condição de vazio e privado é a proteção atual.
+A funcionalidade documental de conciliação DARF foi removida da aplicação. O identificador `darf-documents` não é usado por código ativo; as referências restantes são históricas, nas migrations que criaram/aposentaram o recurso e na documentação de auditoria.
+
+### Verificação atual (2026-12-26)
+
+Os projetos Production (`qthvrxnldlttvyspnesc`) e QA (`iuthzochhxqhqawvymvu`) ainda contêm o registro do bucket, mas ambos apresentam o mesmo estado:
+
+| Propriedade | Production | QA |
+|---|---:|---:|
+| Bucket existe | Sim | Sim |
+| Público | Não | Não |
+| Objetos | 0 | 0 |
+| Versões arquivadas | 0 | 0 |
+| Delete markers | 0 | 0 |
+| Policies específicas em `storage.objects` | 0 | 0 |
+| Versionamento | DISABLED | DISABLED |
+| Lifecycle configurado | Não | Não |
+
+A aplicação não possui referências ativas ao bucket. As migrations de aposentadoria removeram as quatro policies antigas e os metadados de conciliação.
+
+### Procedimento obrigatório para concluir a remoção
+
+- Fazer a exclusão pelo **Supabase Storage API** (`supabase.storage.deleteBucket('darf-documents')`) em contexto administrativo seguro, ou pela ação **Delete bucket** do Dashboard.
+- Repetir separadamente em Production e QA, conferindo o project ref antes de confirmar.
+- A API de Storage exige que o bucket esteja vazio. Os dois ambientes foram verificados com zero linhas, zero versões e versionamento desativado; portanto, não é necessário esvaziar ou apagar objetos.
+- Nunca executar `DELETE FROM storage.buckets`, alterar o trigger `storage.protect_delete()` ou definir manualmente `storage.allow_delete_query`. O bloqueio é uma proteção intencional do Supabase para impedir inconsistências entre metadados e armazenamento.
+- Após a exclusão, confirmar que `storage.buckets` não contém mais `darf-documents` em cada projeto e atualizar a Seção 19 do migration ledger.
+
+A integração de gerenciamento disponível para esta manutenção não expõe a operação de exclusão física do Storage bucket. Até a ação administrativa via Dashboard/API, o estado permanece privado, sem objetos e sem policies; a exclusão física fica explicitamente pendente, não presumida como concluída.
+
+Dashboards diretos:
+- [Production — Storage Buckets](https://supabase.com/dashboard/project/qthvrxnldlttvyspnesc/storage/buckets)
+- [QA — Storage Buckets](https://supabase.com/dashboard/project/iuthzochhxqhqawvymvu/storage/buckets)
+
+Referência oficial: [Supabase JavaScript — deleteBucket()](https://supabase.com/docs/reference/javascript/file-buckets-deletebucket).
 
 ## Aprovação obrigatória de PR
 
