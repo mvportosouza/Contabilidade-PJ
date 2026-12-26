@@ -128,7 +128,6 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
   const renderChart=(ch)=>{
     if(ch.type==="category"){
       const total=categoryComposition.reduce((sum,item)=>sum+item.valor,0);
-      const maxCategoryValue=Math.max(0,...categoryComposition.map(item=>item.valor));
       return (
         <div key={ch.key} data-testid="annual-expense-composition-chart" style={{background:"white",borderRadius:18,padding:"18px",marginBottom:12,boxShadow:"0 2px 16px rgba(0,0,0,0.06)"}}>
           <div style={{display:"grid",gap:11,marginBottom:16}}>
@@ -150,12 +149,15 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
             ? <p style={{margin:"20px 0",fontSize:12,color:C.muted,textAlign:"center"}}>Nenhum custo operacional registrado no período.</p>
             : <div style={{display:"grid",gap:15}}>
                 {categoryComposition.map((item,index)=>{
-                  const share=maxCategoryValue>0?(item.valor/maxCategoryValue)*100:0;
+                  const share=total>0?(item.valor/total)*100:0;
                   return (
                     <div key={item.categoria} data-testid="annual-expense-composition-item" style={{display:"grid",gap:7}}>
-                      <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",gap:10}}>
-                        <span style={{minWidth:0,fontSize:12,fontWeight:600,color:C.text,lineHeight:1.3,overflowWrap:"anywhere"}}>{item.categoria}</span>
-                        <span style={{flexShrink:0,fontSize:12,fontWeight:700,color:C.navyMid,fontVariantNumeric:"tabular-nums",whiteSpace:"nowrap"}}>{fmtBRL(item.valor)}</span>
+                      <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:10}}>
+                        <span style={{minWidth:0,fontSize:12,fontWeight:600,color:C.text,lineHeight:1.35,overflowWrap:"anywhere"}}>{item.categoria}</span>
+                        <div style={{flexShrink:0,textAlign:"right",display:"grid",gap:2}}>
+                          <strong style={{fontSize:12,lineHeight:1.2,color:C.navyMid,fontVariantNumeric:"tabular-nums",whiteSpace:"nowrap"}}>{fmtBRL(item.valor)}</strong>
+                          <span style={{fontSize:9,color:C.muted,fontVariantNumeric:"tabular-nums"}}>{share.toFixed(1)}% do total</span>
+                        </div>
                       </div>
                       <div role="img" aria-label={`${item.categoria}: ${share.toFixed(1)}% do maior custo`} style={{height:8,background:"#F0ECE5",borderRadius:999,overflow:"hidden"}}>
                         <div style={{width:`${share}%`,height:"100%",background:ch.color,borderRadius:999,minWidth:item.valor>0?4:0}}/>
