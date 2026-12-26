@@ -967,7 +967,7 @@ const handleSubmit=async()=>{
             saldoDia01In={saldoDia01In} setSaldoDia01In={setSaldoDia01In} commitSaldoDia01={commitSaldoDia01}
             openNew={openNew} openEdit={openEdit} delTx={delTx}
             dividendSummary={dividendSummary}
-            onGeneratePdf={() => generateTransactionsReportPdf({ transactions: txs, empresa, socios })}
+            onGeneratePdf={filteredTransactions => generateTransactionsReportPdf({ transactions: filteredTransactions, empresa, socios })}
           />
         )}
 
