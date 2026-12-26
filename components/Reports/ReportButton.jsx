@@ -1,7 +1,7 @@
 import { logger } from "../../lib/logger";
 import { useState } from "react";
 import { openPdfBlob } from "../../lib/pdf";
-export function ReportButton({label="Gerar Relatório (PDF)", onGenerate}) {
+export function ReportButton({label="Gerar Relatório (PDF)", onGenerate, filename="contabilidade-pj-relatorio.pdf"}) {
   const [busy,setBusy]=useState(false);
   const handleGenerate = async () => {
     if (busy) return;
@@ -12,7 +12,7 @@ export function ReportButton({label="Gerar Relatório (PDF)", onGenerate}) {
       if (!(blob instanceof Blob) || blob.type !== "application/pdf" || blob.size < 100) {
         throw new Error("O relatório PDF não foi gerado corretamente.");
       }
-      await openPdfBlob(blob);
+      await openPdfBlob(blob, filename);
     } catch (err) {
       logger.error('api.report_generation_failed', { category: 'api', operation: 'generate_report', code: err?.code, status: err?.status });
       if (typeof window !== "undefined") {

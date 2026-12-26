@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   generateAnnualReportPdf,
   generateMonthlyReportPdf,
+  generateTransactionsReportPdf,
 } from '../../lib/pdf'
 
 const empresa = {
@@ -162,5 +163,98 @@ describe('relatorios PDF com identificacao institucional', () => {
     expect(pdfText).toContain('Pagina 2 de 11');
     expect(pdfText).toContain('Pagina 11 de 11');
   });
+
+
+  it('gera relatorio completo com dados da clinica, especialidade, dente, pagamento e nota fiscal', async () => {
+    const blob = await generateTransactionsReportPdf({
+      transactions: [
+        {
+          id: 'older',
+          tipo: 'receita',
+          valor: 180,
+          nome: 'Clinica Antiga',
+          especialidade: 'Endodontia',
+          dente: '36',
+          data: '2026-01-05',
+          notaGerada: true,
+          numeroNota: 'NF-2026-001',
+          dataEmissao: '2026-01-06',
+        },
+        {
+          id: 'newest',
+          tipo: 'receita',
+          valor: 1488,
+          nome: 'Odonto House',
+          especialidade: 'Ortodontia',
+          dente: '16',
+          data: '2026-12-24',
+          notaGerada: true,
+          numeroNota: 'NF-2026-063',
+          dataEmissao: '2026-12-25',
+        },
+        {
+          id: 'expense',
+          tipo: 'despesa',
+          valor: 168.50,
+          nome: 'Conta Bancária',
+          categoria: 'Conta Bancária',
+          descricao: 'Cesta conta Bradesco',
+          data: '2026-12-25',
+        },
+        {
+          id: 'pending',
+          tipo: 'receita',
+          valor: 350,
+          nome: 'Clinica NF Pendente',
+          especialidade: 'Endodontia',
+          data: '2026-12-23',
+          notaGerada: false,
+        },
+      ],
+      empresa,
+      socios,
+    });
+
+    const pdfText = await getPdfText(blob);
+    expect(pdfText).toContain('RELATORIO COMPLETO DE LANCAMENTOS');
+    expect(pdfText).toContain('Nome da clinica / lancamento');
+    expect(pdfText).toContain('Especialidade: Ortodontia');
+    expect(pdfText).toContain('Unidade dentaria: Dente 16');
+    expect(pdfText).toContain('Data pagamento: 24/12/2026');
+    expect(pdfText).toContain('Numero NF: NF-2026-063');
+    expect(pdfText).toContain('Emissao: 25/12/2026');
+    expect(pdfText).toContain('Conta Bancaria');
+    expect(pdfText).toContain('Descricao: Cesta conta Bradesco');
+    expect(pdfText).toContain('Numero NF: Pendente');
+    expect(pdfText).toContain('Clinica Antiga');
+    expect(pdfText.indexOf('Conta Bancaria')).toBeLessThan(pdfText.indexOf('Odonto House'));
+    expect(pdfText.indexOf('Odonto House')).toBeLessThan(pdfText.indexOf('Clinica NF Pendente'));
+    expect(pdfText.indexOf('Clinica NF Pendente')).toBeLessThan(pdfText.indexOf('Clinica Antiga'));
+    expectCompanyIdentity(pdfText);
+  });
+
+  it('mantem todos os lancamentos no PDF quando o relatorio precisa de varias paginas', async () => {
+    const transactions = Array.from({ length: 32 }, (_, index) => ({
+      id: `transaction-${index + 1}`,
+      tipo: 'receita',
+      valor: 100 + index,
+      nome: `Clinica Registro ${String(index + 1).padStart(2, '0')}`,
+      especialidade: index % 2 === 0 ? 'Endodontia' : 'Ortodontia',
+      dente: String(11 + index),
+      data: `2026-12-${String(26 - (index % 26)).padStart(2, '0')}`,
+      notaGerada: true,
+      numeroNota: `NF-2026-${String(index + 1).padStart(3, '0')}`,
+      dataEmissao: '2026-12-27',
+    }));
+
+    const blob = await generateTransactionsReportPdf({ transactions, empresa, socios });
+    const pdfText = await getPdfText(blob);
+    expect(pdfText).toContain('TOTAL DE LANCAMENTOS: 32');
+    expect(pdfText).toContain('Clinica Registro 01');
+    expect(pdfText).toContain('Clinica Registro 32');
+    expect(pdfText).toContain('Pagina 1 de ');
+    expect(pdfText).toMatch(/Pagina 2 de \d+/);
+  });
+
 
 })

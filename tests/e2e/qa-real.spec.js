@@ -189,6 +189,17 @@ test.describe('E2E produção — somente leitura', () => {
 
     const transactionsTab = nav.getByText('Lançamentos', { exact: true }).locator('..')
     await transactionsTab.click()
+    const launchesPdfButton = page.getByRole('button', { name: 'Gerar PDF' })
+    await expect(launchesPdfButton).toBeVisible()
+    const filtersButton = page.getByRole('button', { name: /Filtros/ })
+    const filtersBox = await filtersButton.boundingBox()
+    const launchesButtonBox = await launchesPdfButton.boundingBox()
+    expect(launchesButtonBox.y).toBeGreaterThan(filtersBox.y + filtersBox.height)
+    const launchesDownloadPromise = page.waitForEvent('download', { timeout: 20_000 })
+    await launchesPdfButton.click()
+    const launchesDownload = await launchesDownloadPromise
+    expect(launchesDownload.suggestedFilename()).toBe('contabilidade-pj-lancamentos.pdf')
+
     await page.getByRole('button', { name: /Despesa/ }).first().click()
     const expenseDialog = page.getByRole('dialog')
     const expenseCategorySelect = expenseDialog.locator('select').first()
