@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { generateAnnualReportPdf } from "../../lib/pdf";
-import { getAnnualStatistics, getQuarterlyManagementDre } from "../../lib/statistics";
+import { getAnnualStatistics, getAnnualExpenseComposition, getQuarterlyManagementDre } from "../../lib/statistics";
 import {
   ResponsiveContainer,
+  BarChart,
   Bar,
   XAxis,
   YAxis,
@@ -76,6 +77,7 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
   const pct=v=>`${Number(v||0).toFixed(1)}%`;
   const tooltipStyle={borderRadius:10,border:"none",boxShadow:"0 4px 12px rgba(0,0,0,0.12)",fontSize:12};
   const active=data.filter(d=>d.ativo);
+  const categoryComposition=getAnnualExpenseComposition(active,8);
 
   const withMovingAverage=(rows,key)=>{
     let values=[];
@@ -89,6 +91,10 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
     receita:"Soma das receitas registradas em cada mês do ano selecionado. O total exibido corresponde à soma dos meses considerados; a média é o total dividido pela quantidade de meses ativos.",
     despesa:"Soma das despesas registradas em cada mês do ano selecionado. O total considera os lançamentos classificados como despesa; a média considera os meses ativos.",
     despesaOperacional:"Soma das despesas operacionais por mês, excluindo DAS, pró-labore e retenções de INSS/IRRF. O total e a média consideram os meses com dados.",
+    composicaoCustos:"Distribuição anual dos custos operacionais por categoria, ordenada do maior para o menor. Categorias seguem a classificação atual da DRE; o excedente é agrupado em Outras categorias.",
+    custosOperacionaisSobreReceita:"Percentual da receita mensal consumido pelas despesas operacionais. Exclui DAS, pró-labore e retenções de INSS/IRRF.",
+    margemGerencial:"Resultado gerencial após DAS, custos operacionais e pró-labore, dividido pela receita. Não é lucro líquido contábil.",
+    cargaTributariaSobreReceita:"DAS calculado mais INSS e IRRF PF registrado ou estimado, dividido pela receita. Indicador gerencial estimado; não representa necessariamente o total efetivamente pago.",
     lucro:"Resultado mensal calculado como receitas menos despesas. O total anual soma os resultados dos meses considerados; pode variar conforme a classificação dos lançamentos.",
     impostos:"Soma dos tributos registrados/calculados para o mês: DAS, INSS e IRRF PF conforme os dados disponíveis. Toque numa barra para ver a composição daquele mês.",
     pl:"Soma dos valores de pró-labore informados para os meses do ano selecionado.",
@@ -105,6 +111,10 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
     {label:"Receita total",key:"receita",color:C.navyMid,format:"money"},
     {label:"Despesas totais",key:"despesa",color:C.red,format:"money"},
     {label:"Custos operacionais",key:"despesaOperacional",color:"#B87916",format:"money"},
+    {label:"Composição dos custos operacionais",key:"composicaoCustos",color:"#B87916",format:"money",type:"category"},
+    {label:"Custos operacionais / Receita (%)",key:"custosOperacionaisSobreReceita",color:"#B87916",format:"percent",ratioNumerator:"despesaOperacional"},
+    {label:"Margem gerencial (%)",key:"margemGerencial",color:"#2E7D32",format:"percent",ratioNumerator:"resultadoDRE"},
+    {label:"Carga tributária estimada / Receita (%)",key:"cargaTributariaSobreReceita",color:"#C0392B",format:"percent",ratioNumerator:"impostos"},
     {label:"Lucro líquido",key:"lucro",color:"#2E7D32",format:"money"},
     {label:"Impostos pagos",key:"impostos",color:"#C0392B",format:"money",clickTax:true},
     {label:"Pró-labore",key:"pl",color:C.gold,format:"money"},
@@ -117,6 +127,29 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
   ];
 
   const renderChart=(ch)=>{
+    if(ch.type==="category"){
+      const total=categoryComposition.reduce((sum,item)=>sum+item.valor,0);
+      return (
+        <div key={ch.key} style={{background:"white",borderRadius:18,padding:"18px",marginBottom:12,boxShadow:"0 2px 16px rgba(0,0,0,0.06)"}}>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:12}}>
+            <button type="button" onClick={()=>setChartInfo({title:ch.label,description:chartExplanations[ch.key]})} aria-label={`Explicação de ${ch.label}`} style={{margin:0,padding:0,border:0,background:"transparent",fontSize:10,color:C.muted,letterSpacing:2,textTransform:"uppercase",textAlign:"left",cursor:"pointer",fontFamily:"inherit",textDecoration:"underline",textUnderlineOffset:3}}>{ch.label} ⓘ</button>
+            <div style={{textAlign:"right"}}><p style={{margin:0,fontSize:14,fontWeight:"bold",color:ch.color}}>{fmtBRL(total)}</p><p style={{margin:"2px 0 0",fontSize:10,color:C.muted}}>Total anual</p></div>
+          </div>
+          {categoryComposition.length===0
+            ? <p style={{margin:"20px 0",fontSize:12,color:C.muted,textAlign:"center"}}>Nenhum custo operacional registrado no período.</p>
+            : <ResponsiveContainer width="100%" height={Math.max(190,categoryComposition.length*31+42)}>
+                <BarChart data={categoryComposition} layout="vertical" margin={{top:6,right:12,left:0,bottom:0}}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#F0EBE3" horizontal={false}/>
+                  <XAxis type="number" tick={{fontSize:9,fill:C.muted}} tickFormatter={fmtK} axisLine={false} tickLine={false}/>
+                  <YAxis type="category" dataKey="categoria" width={124} tick={{fontSize:9,fill:C.muted}} axisLine={false} tickLine={false} interval={0}/>
+                  <Tooltip formatter={value=>fmtBRL(value)} contentStyle={tooltipStyle} labelStyle={{color:C.text,fontWeight:"600"}}/>
+                  <Bar dataKey="valor" fill={ch.color} radius={[0,4,4,0]} maxBarSize={22}/>
+                </BarChart>
+              </ResponsiveContainer>
+          }
+        </div>
+      );
+    }
     let chartData=active;
     if(ch.key==="evolucao") chartData=active.map((d,i)=>({...d,evolucao:i===0?0:d.receita-active[i-1].receita}));
     chartData=withMovingAverage(chartData,ch.key);
@@ -124,9 +157,11 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
     const total=ch.key==="evolucao"
       ? chartData.reduce((s,d)=>s+d.evolucao,0)
       : chartData.reduce((s,d)=>s+Number(d[ch.key]||0),0);
-    const avg=ch.format==="percent"
-      ? chartData.length?chartData.reduce((s,d)=>s+Number(d[ch.key]||0),0)/chartData.length:0
-      : ch.key==="mediaReceitaAcumulada"
+    const avg=ch.ratioNumerator
+      ? (active.reduce((sum,row)=>sum+Number(row[ch.ratioNumerator]||0),0) / Math.max(0,active.reduce((sum,row)=>sum+Number(row.receita||0),0))) * 100
+      : ch.format==="percent"
+        ? chartData.length?chartData.reduce((s,d)=>s+Number(d[ch.key]||0),0)/chartData.length:0
+        : ch.key==="mediaReceitaAcumulada"
         ? (active[active.length-1]?.mediaReceitaAcumulada || 0)
         : chartData.length?total/chartData.length:0;
     const headlineValue=ch.key==="mediaReceitaAcumulada"
@@ -145,6 +180,7 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
             </p>
             {ch.format!=="percent" && ch.key!=="evolucao" && ch.key!=="mediaReceitaAcumulada" && <p style={{margin:"2px 0 0",fontSize:10,color:C.muted}}>Média: {fmtBRL(avg)}/mês</p>}
             {ch.key==="mediaReceitaAcumulada" && <p style={{margin:"2px 0 0",fontSize:10,color:C.muted}}>Média acumulada até o mês</p>}
+            {ch.ratioNumerator && <p style={{margin:"2px 0 0",fontSize:10,color:C.muted}}>Percentual ponderado sobre a receita anual</p>}
             {ch.key==="evolucao" && <p style={{margin:"2px 0 0",fontSize:10,color:C.muted}}>Variação acumulada</p>}
           </div>
         </div>
