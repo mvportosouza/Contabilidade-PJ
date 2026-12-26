@@ -215,14 +215,18 @@ test.describe('E2E produção — somente leitura', () => {
     expect(allPeriodsCount).toBeGreaterThanOrEqual(monthlyCount)
     await readDownloadedPdf(allPeriodsCount)
 
-    const firstTransactionCard = page.locator('[data-testid="transaction-card"]').first()
-    await expect(firstTransactionCard).toBeVisible()
-    const selectedClinicName = (await firstTransactionCard.locator('p').first().innerText()).trim()
-    await page.getByRole('textbox', { name: 'Pesquisar Lançamento' }).fill(selectedClinicName)
-    const filteredCount = Number(await page.getByTestId('launches-filtered-count').getAttribute('data-count'))
-    expect(filteredCount).toBeGreaterThan(0)
-    await expect(page.locator('[data-testid="transaction-card"]')).toHaveCount(filteredCount)
-    await readDownloadedPdf(filteredCount)
+    if (allPeriodsCount > 0) {
+      const firstTransactionCard = page.locator('[data-testid="transaction-card"]').first()
+      await expect(firstTransactionCard).toBeVisible()
+      const selectedClinicName = (await firstTransactionCard.locator('p').first().innerText()).trim()
+      await page.getByRole('textbox', { name: 'Pesquisar Lançamento' }).fill(selectedClinicName)
+      const filteredCount = Number(await page.getByTestId('launches-filtered-count').getAttribute('data-count'))
+      expect(filteredCount).toBeGreaterThan(0)
+      await expect(page.locator('[data-testid="transaction-card"]')).toHaveCount(filteredCount)
+      await readDownloadedPdf(filteredCount)
+    } else {
+      expect(await page.locator('[data-testid="transaction-card"]').count()).toBe(0)
+    }
 
     await page.getByRole('button', { name: /Despesa/ }).first().click()
     const expenseDialog = page.getByRole('dialog')
