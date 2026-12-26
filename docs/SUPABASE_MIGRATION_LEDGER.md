@@ -242,7 +242,6 @@ The QA project's remote migration ledger contains 11 applied entries. The list b
 | `20261220124635` | `fix_das_payment_analytics_keys` | `supabase/migrations/20261220124635_fix_das_payment_analytics_keys.sql` |
 | `20261221010556` | `export_authenticated_analytics_bundle` | `supabase/migrations/20261221010556_export_authenticated_analytics_bundle.sql` |
 | `20261221224724` | `refine_read_only_analytics_received_state` | `supabase/migrations/20261221224724_refine_read_only_analytics_received_state.sql` |
-| `20261224135320` | `reconcile_financial_analytics_views` | `supabase/migrations/20261224125200_reconcile_financial_analytics_views.sql` |
 | `20261224135320` | `reconcile_financial_analytics_views` | `supabase/migrations/20261224125200_reconcile_financial_analytics_views.sql` (remote timestamp differs) |
 | `20261224141940` | `remove_darf_document_reconciliation` | `supabase/migrations/20261224141000_remove_darf_document_reconciliation.sql` (remote timestamp differs) |
 | `20261224142016` | `retire_darf_documents_bucket` | `supabase/migrations/20261224142016_retire_darf_documents_bucket.sql` |
