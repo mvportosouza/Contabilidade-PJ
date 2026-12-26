@@ -189,9 +189,16 @@ test.describe('E2E produção — somente leitura', () => {
 
     const annualTab = nav.getByText('Dados Anuais', { exact: true }).locator('..')
     await annualTab.click()
-    await expect(page.getByRole('button', { name: 'Explicação de Custos operacionais' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Explicação de Melhor mês' })).toHaveCount(0)
-    await expect(page.getByRole('button', { name: 'Explicação de Pior mês' })).toHaveCount(0)
+    const chartExplanationLabels = await page.locator('button[aria-label^="Explicação de "]').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label')))
+    expect(chartExplanationLabels).toEqual(["Explicação de Receita total","Explicação de Despesas totais","Explicação de Custos operacionais","Explicação de Composição dos custos operacionais","Explicação de Custos operacionais / Receita (%)","Explicação de Margem gerencial (%)","Explicação de Carga tributária estimada / Receita (%)","Explicação de Lucro líquido","Explicação de Impostos pagos","Explicação de Pró-labore","Explicação de INSS","Explicação de IRRF PF","Explicação de Distribuição de lucros","Explicação de Margem líquida","Explicação de Receita média mensal","Explicação de Evolução mês a mês"])
+
+    const planningTab = nav.getByText('Planejamento PF', { exact: true }).locator('..')
+    await planningTab.click()
+    await expect(page.getByPlaceholder('Pesquisar despesa...')).toBeVisible()
+    await page.getByRole('button', { name: 'Visão anual' }).click()
+    await expect(page.getByTestId('pf-expenses-panel')).toHaveAttribute('data-loaded', 'true', { timeout: 15_000 })
+    const paymentDates = await page.getByTestId('pf-expense-row').evaluateAll(rows => rows.map(row => row.getAttribute('data-payment-date')).filter(Boolean))
+    expect(paymentDates).toEqual([...paymentDates].sort((a, b) => b.localeCompare(a)))
   })
 
   test('configurações — opções existentes permanecem acessíveis', async ({ page }) => {
