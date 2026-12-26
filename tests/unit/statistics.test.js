@@ -76,6 +76,35 @@ describe('estatísticas anuais', () => {
     expect(rows[0].resultadoDRE).toBe(440)
   })
 
+
+  it('calcula custos sobre receita, margem gerencial e carga tributária estimada', () => {
+    const rows = getAnnualStatistics([
+      { tipo: 'receita', valor: 1000, data: '2026-01-10' },
+      { tipo: 'despesa', valor: 250, data: '2026-01-20', categoria: 'Aluguel' },
+    ], { '2026-01': 500 }, {}, 2026, calcIRRF, calcTributacao)
+
+    expect(rows[0].custosOperacionaisSobreReceita).toBe(25)
+    expect(rows[0].margemGerencial).toBe(19)
+    expect(rows[0].cargaTributariaSobreReceita).toBe(12.5)
+    expect(rows[1].custosOperacionaisSobreReceita).toBe(0)
+    expect(rows[1].margemGerencial).toBe(0)
+    expect(rows[1].cargaTributariaSobreReceita).toBe(0)
+  })
+
+  it('consolida composição de custos por categoria e agrupa categorias excedentes', async () => {
+    const { getAnnualExpenseComposition } = await import('../../lib/statistics')
+    const composition = getAnnualExpenseComposition([
+      { despesasPorCategoria: { Aluguel: 300, Materiais: 200, Contabilidade: 100 } },
+      { despesasPorCategoria: { Aluguel: 50, Materiais: 30, Energia: 20 } },
+    ], 3)
+
+    expect(composition).toEqual([
+      { categoria: 'Aluguel', valor: 350 },
+      { categoria: 'Materiais', valor: 230 },
+      { categoria: 'Outras categorias', valor: 120 },
+    ])
+  })
+
   it('monta os quatro trimestres e o total anual com categorias detalhadas', () => {
     const rows = getAnnualStatistics([
       { tipo: 'receita', valor: 1000, data: '2026-01-10' },
