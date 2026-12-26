@@ -260,7 +260,7 @@ describe('relatorios PDF com identificacao institucional', () => {
 
 
   it('gera somente os lancamentos recebidos apos a aplicacao dos filtros da tela', async () => {
-    const selectedTransactions = [
+    const allTransactions = [
       {
         id: 'filtered-only',
         tipo: 'receita',
@@ -272,7 +272,20 @@ describe('relatorios PDF com identificacao institucional', () => {
         notaGerada: true,
         dataEmissao: '2026-12-27',
       },
+      {
+        id: 'outside-filter',
+        tipo: 'receita',
+        valor: 470,
+        nome: 'Clinica Fora do Filtro',
+        especialidade: 'Ortodontia',
+        data: '2026-11-15',
+        numeroNota: 'NF-FILTRO-02',
+        notaGerada: true,
+        dataEmissao: '2026-11-16',
+      },
     ];
+    const search = 'Clinica Selecionada';
+    const selectedTransactions = allTransactions.filter(transaction => transaction.nome.includes(search));
 
     const blob = await generateTransactionsReportPdf({ transactions: selectedTransactions, empresa, socios });
     const pdfText = await getPdfText(blob);
