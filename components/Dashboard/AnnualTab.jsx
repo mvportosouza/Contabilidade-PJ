@@ -11,7 +11,6 @@ import {
   ComposedChart,
   Line,
   Tooltip,
-  Cell,
 } from "recharts";
 import { Modal, Card, SmLabel, CloseBtn, ChkBox } from "../AppUI";
 import { ReportButton } from "../Reports/ReportButton";
@@ -77,8 +76,6 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
   const pct=v=>`${Number(v||0).toFixed(1)}%`;
   const tooltipStyle={borderRadius:10,border:"none",boxShadow:"0 4px 12px rgba(0,0,0,0.12)",fontSize:12};
   const active=data.filter(d=>d.ativo);
-  const best=active.length?active.reduce((a,b)=>b.lucro>a.lucro?b:a):null;
-  const worst=active.length?active.reduce((a,b)=>b.lucro<a.lucro?b:a):null;
 
   const withMovingAverage=(rows,key)=>{
     let values=[];
@@ -91,6 +88,7 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
   const chartExplanations={
     receita:"Soma das receitas registradas em cada mês do ano selecionado. O total exibido corresponde à soma dos meses considerados; a média é o total dividido pela quantidade de meses ativos.",
     despesa:"Soma das despesas registradas em cada mês do ano selecionado. O total considera os lançamentos classificados como despesa; a média considera os meses ativos.",
+    despesaOperacional:"Soma das despesas operacionais por mês, excluindo DAS, pró-labore e retenções de INSS/IRRF. O total e a média consideram os meses com dados.",
     lucro:"Resultado mensal calculado como receitas menos despesas. O total anual soma os resultados dos meses considerados; pode variar conforme a classificação dos lançamentos.",
     impostos:"Soma dos tributos registrados/calculados para o mês: DAS, INSS e IRRF PF conforme os dados disponíveis. Toque numa barra para ver a composição daquele mês.",
     pl:"Soma dos valores de pró-labore informados para os meses do ano selecionado.",
@@ -99,8 +97,6 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
     distribuicao:"Soma das distribuições de lucros registradas no ano selecionado.",
     margem:"Margem líquida calculada pela relação entre lucro líquido e receita, expressa em percentual. É uma média dos percentuais mensais exibidos.",
     mediaReceitaAcumulada:"Média mensal acumulada das receitas até cada mês, usada para acompanhar a evolução do faturamento médio ao longo do ano.",
-    melhorMes:"Destaca o mês com maior lucro entre os meses com dados no ano selecionado.",
-    piorMes:"Destaca o mês com menor lucro entre os meses com dados no ano selecionado.",
     evolucao:"Mostra a variação da receita em relação ao mês anterior. O primeiro mês não possui mês anterior e é representado como zero.",
     combinado:"Compara receita, despesa e lucro por mês. As linhas representam médias móveis de até três meses para cada indicador."
   };
@@ -108,6 +104,7 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
   const charts=[
     {label:"Receita total",key:"receita",color:C.navyMid,format:"money"},
     {label:"Despesas totais",key:"despesa",color:C.red,format:"money"},
+    {label:"Custos operacionais",key:"despesaOperacional",color:"#B87916",format:"money"},
     {label:"Lucro líquido",key:"lucro",color:"#2E7D32",format:"money"},
     {label:"Impostos pagos",key:"impostos",color:"#C0392B",format:"money",clickTax:true},
     {label:"Pró-labore",key:"pl",color:C.gold,format:"money"},
@@ -116,16 +113,12 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
     {label:"Distribuição de lucros",key:"distribuicao",color:"#B8860B",format:"money"},
     {label:"Margem líquida",key:"margem",color:C.navyMid,format:"percent"},
     {label:"Receita média mensal",key:"mediaReceitaAcumulada",color:"#5D6D7E",format:"money"},
-    {label:"Melhor mês",key:"melhorMes",color:"#2E7D32",format:"money",highlight:"best"},
-    {label:"Pior mês",key:"piorMes",color:C.red,format:"money",highlight:"worst"},
     {label:"Evolução mês a mês",key:"evolucao",color:"#6C7A89",format:"money",evolution:true},
   ];
 
   const renderChart=(ch)=>{
     let chartData=active;
-    if(ch.key==="melhorMes") chartData=active.map(d=>({...d,melhorMes:d.isMelhor?d.lucro:0}));
-    else if(ch.key==="piorMes") chartData=active.map(d=>({...d,piorMes:d.isPior?d.lucro:0}));
-    else if(ch.key==="evolucao") chartData=active.map((d,i)=>({...d,evolucao:i===0?0:d.receita-active[i-1].receita}));
+    if(ch.key==="evolucao") chartData=active.map((d,i)=>({...d,evolucao:i===0?0:d.receita-active[i-1].receita}));
     chartData=withMovingAverage(chartData,ch.key);
 
     const total=ch.key==="evolucao"
@@ -188,16 +181,10 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
                 if(ch.clickTax && row?.mes) setTaxDetail(row);
               }}
               style={{cursor:ch.clickTax?"pointer":"default"}}
-            >
-              {(ch.highlight==="best" || ch.highlight==="worst") ? chartData.map((d,i)=>(
-                <Cell key={i} fill={d.isMelhor&&ch.highlight==="best" ? "#2E7D32" : d.isPior&&ch.highlight==="worst" ? C.red : ch.color}/>
-              )) : null}
-            </Bar>
+            />
             <Line type="monotone" dataKey="mediaMovel" stroke="#6C7A89" strokeWidth={2} dot={false} activeDot={{r:3}}/>
           </ComposedChart>
         </ResponsiveContainer>
-        {ch.key==="melhorMes" && <p style={{margin:"8px 0 0",fontSize:11,color:C.muted}}>Melhor mês: <strong>{best?.mes || "—"}</strong>{best ? ` · ${fmtBRL(best.lucro)}` : ""}</p>}
-        {ch.key==="piorMes" && <p style={{margin:"8px 0 0",fontSize:11,color:C.muted}}>Pior mês: <strong>{worst?.mes || "—"}</strong>{worst ? ` · ${fmtBRL(worst.lucro)}` : ""}</p>}
         {ch.clickTax && <p style={{margin:"8px 0 0",fontSize:10,color:"#AAA"}}>Toque em uma barra para ver DAS + INSS + IRRF PF.</p>}
       </div>
     );

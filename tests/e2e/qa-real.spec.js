@@ -186,6 +186,12 @@ test.describe('E2E produção — somente leitura', () => {
       await tab.click()
       await expect(tab).toBeVisible()
     }
+
+    const annualTab = nav.getByText('Dados Anuais', { exact: true }).locator('..')
+    await annualTab.click()
+    await expect(page.getByRole('button', { name: 'Explicação de Custos operacionais' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Explicação de Melhor mês' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Explicação de Pior mês' })).toHaveCount(0)
   })
 
   test('configurações — opções existentes permanecem acessíveis', async ({ page }) => {
