@@ -3,7 +3,6 @@ import { generateAnnualReportPdf } from "../../lib/pdf";
 import { getAnnualStatistics, getAnnualExpenseComposition, getQuarterlyManagementDre } from "../../lib/statistics";
 import {
   ResponsiveContainer,
-  BarChart,
   Bar,
   XAxis,
   YAxis,
@@ -129,23 +128,42 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
   const renderChart=(ch)=>{
     if(ch.type==="category"){
       const total=categoryComposition.reduce((sum,item)=>sum+item.valor,0);
+      const maxCategoryValue=Math.max(0,...categoryComposition.map(item=>item.valor));
       return (
-        <div key={ch.key} style={{background:"white",borderRadius:18,padding:"18px",marginBottom:12,boxShadow:"0 2px 16px rgba(0,0,0,0.06)"}}>
-          <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:12}}>
-            <button type="button" onClick={()=>setChartInfo({title:ch.label,description:chartExplanations[ch.key]})} aria-label={`Explicação de ${ch.label}`} style={{margin:0,padding:0,border:0,background:"transparent",fontSize:10,color:C.muted,letterSpacing:2,textTransform:"uppercase",textAlign:"left",cursor:"pointer",fontFamily:"inherit",textDecoration:"underline",textUnderlineOffset:3}}>{ch.label} ⓘ</button>
-            <div style={{textAlign:"right"}}><p style={{margin:0,fontSize:14,fontWeight:"bold",color:ch.color}}>{fmtBRL(total)}</p><p style={{margin:"2px 0 0",fontSize:10,color:C.muted}}>Total anual</p></div>
+        <div key={ch.key} data-testid="annual-expense-composition-chart" style={{background:"white",borderRadius:18,padding:"18px",marginBottom:12,boxShadow:"0 2px 16px rgba(0,0,0,0.06)"}}>
+          <div style={{display:"grid",gap:11,marginBottom:16}}>
+            <button
+              type="button"
+              data-testid="annual-expense-composition-title"
+              onClick={()=>setChartInfo({title:ch.label,description:chartExplanations[ch.key]})}
+              aria-label={`Explicação de ${ch.label}`}
+              style={{display:"block",width:"100%",margin:0,padding:0,border:0,background:"transparent",fontSize:10,lineHeight:1.5,color:C.muted,letterSpacing:1.6,textTransform:"uppercase",textAlign:"left",cursor:"pointer",fontFamily:"inherit",textDecoration:"underline",textUnderlineOffset:3}}
+            >
+              {ch.label} ⓘ
+            </button>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",gap:12,borderBottom:"1px solid " + C.border,paddingBottom:9}}>
+              <span style={{fontSize:11,color:C.muted}}>Total anual</span>
+              <strong data-testid="annual-expense-composition-total-value" style={{fontSize:15,lineHeight:1.2,color:ch.color,fontVariantNumeric:"tabular-nums",whiteSpace:"nowrap"}}>{fmtBRL(total)}</strong>
+            </div>
           </div>
           {categoryComposition.length===0
             ? <p style={{margin:"20px 0",fontSize:12,color:C.muted,textAlign:"center"}}>Nenhum custo operacional registrado no período.</p>
-            : <ResponsiveContainer width="100%" height={Math.max(190,categoryComposition.length*31+42)}>
-                <BarChart data={categoryComposition} layout="vertical" margin={{top:6,right:12,left:0,bottom:0}}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#F0EBE3" horizontal={false}/>
-                  <XAxis type="number" tick={{fontSize:9,fill:C.muted}} tickFormatter={fmtK} axisLine={false} tickLine={false}/>
-                  <YAxis type="category" dataKey="categoria" width={124} tick={{fontSize:9,fill:C.muted}} axisLine={false} tickLine={false} interval={0}/>
-                  <Tooltip formatter={value=>fmtBRL(value)} contentStyle={tooltipStyle} labelStyle={{color:C.text,fontWeight:"600"}}/>
-                  <Bar dataKey="valor" fill={ch.color} radius={[0,4,4,0]} maxBarSize={22}/>
-                </BarChart>
-              </ResponsiveContainer>
+            : <div style={{display:"grid",gap:15}}>
+                {categoryComposition.map((item,index)=>{
+                  const share=maxCategoryValue>0?(item.valor/maxCategoryValue)*100:0;
+                  return (
+                    <div key={item.categoria} data-testid="annual-expense-composition-item" style={{display:"grid",gap:7}}>
+                      <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",gap:10}}>
+                        <span style={{minWidth:0,fontSize:12,fontWeight:600,color:C.text,lineHeight:1.3,overflowWrap:"anywhere"}}>{item.categoria}</span>
+                        <span style={{flexShrink:0,fontSize:12,fontWeight:700,color:C.navyMid,fontVariantNumeric:"tabular-nums",whiteSpace:"nowrap"}}>{fmtBRL(item.valor)}</span>
+                      </div>
+                      <div role="img" aria-label={`${item.categoria}: ${share.toFixed(1)}% do maior custo`} style={{height:8,background:"#F0ECE5",borderRadius:999,overflow:"hidden"}}>
+                        <div style={{width:`${share}%`,height:"100%",background:ch.color,borderRadius:999,minWidth:item.valor>0?4:0}}/>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
           }
         </div>
       );
