@@ -23,11 +23,15 @@ As Edge Functions usam dependências Deno separadas do lockfile npm da aplicaç�
 
 ## PostgreSQL Production e QA
 
-Production e QA podem estar em diferentes versões de patch do PostgreSQL gerenciadas pelo Supabase. O código não deve tentar atualizar PostgreSQL por SQL, migrations ou extensões. Não alterar configuração de compute/plano para forçar alinhamento. Reavaliar a diferença no painel Supabase quando houver opção de manutenção disponível no plano Free, preservando backup e janela segura.
+No inventário de 26/12/2026, Production estava em PostgreSQL 17.6 e QA em 17.12. Ambos permanecem na major 17; a diferença é de patch e é administrada pelo Supabase.
+
+O código não deve tentar atualizar PostgreSQL por SQL, migrations ou extensões. Não alterar configuração de compute/plano para forçar alinhamento e não contratar upgrade. Reavaliar no painel Supabase quando houver uma opção de manutenção disponível no plano Free, preservando backup e janela segura.
 
 ## CSP e nonce
 
-A aplicação usa Pages Router, hidratação client-side e estilos inline de componentes. Remover unsafe-inline do CSP sem validar a geração de nonce em todas as páginas pode bloquear a hidratação, scripts do Next.js ou estilos e causar regressão visual/funcional. A troca deve ser feita em trabalho separado, com CSP de nonce por resposta, teste de navegação/login/PWA offline e validação em Preview. Até essa validação, manter a política existente e não aplicar uma substituição parcial.
+A aplicação usa Pages Router, hidratação client-side e estilos inline de componentes. O Service Worker v13 também mantém a resposta da rota raiz como shell offline. Uma CSP com nonce por resposta precisa considerar o cache desse HTML, a renderização dinâmica, `pages/_document.js` e a revalidação do shell; aplicar apenas um nonce no header pode causar mismatch de nonce em respostas armazenadas, bloqueio da hidratação ou falha offline.
+
+A política atual em `next.config.js` mantém `script-src 'self' 'unsafe-inline'` e `style-src 'self' 'unsafe-inline'`. Não remover essas diretivas até existir uma estratégia de shell offline compatível, testada em Preview com navegação, login, atualização do Service Worker, recarga e abertura offline. O hardening deve ser feito em PR separado, sem introduzir cache/serviço pago.
 
 ## Observabilidade e rate limit
 
