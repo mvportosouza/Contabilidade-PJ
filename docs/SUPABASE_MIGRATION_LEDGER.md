@@ -449,3 +449,48 @@ At the user's request, the documentary DARF reconciliation UI, calculation snaps
 - The retirement migrations are `supabase/migrations/20261224141000_remove_darf_document_reconciliation.sql` and `supabase/migrations/20261224142016_retire_darf_documents_bucket.sql`. It fails closed if any object is present, drops the four owner policies, and removes the unused app-state key. Direct SQL deletion of the bucket is blocked by Supabase Storage; the bucket remains private, empty, and without access policies pending deletion through the Storage management API/dashboard.
 - Before cleanup, Production and QA had 0 records under `pj_darf_reconciliation` and 0 objects in `darf-documents`. Production retirement migrations are recorded as `20261224165112 / remove_darf_document_reconciliation` and `20261224165117 / retire_darf_documents_bucket`; QA retirement migrations are recorded as `20261224141940` and `20261224142016` respectively. Post-migration Production verification confirmed 0 legacy state rows, 0 bucket objects, and 0 of the four DARF owner policies. QA policies were also removed.
 - Existing analytics fixes from PR #166 remain in place: `analytics.das_payments` derives payments from transactions; `analytics.monthly_inputs` deduplicates identical pro-labore map copies.
+
+---
+
+## Appendix B — QA-only analytics and authenticated export bridge (2026-12-20/21)
+
+This appendix records the independent QA database changes. These migrations and the export page are **QA-only** and must not be applied to Production without a separately reviewed release.
+
+### QA migration ledger
+
+| QA remote version | Migration name | Repository file |
+|---|---|---|
+| `20261220124511` | `create_read_only_analytics_layer` | `supabase/migrations/20261220124511_create_read_only_analytics_layer.sql` |
+| `20261220124635` | `fix_das_payment_analytics_keys` | `supabase/migrations/20261220124635_fix_das_payment_analytics_keys.sql` |
+| `20261221010556` | `export_authenticated_analytics_bundle` | `supabase/migrations/20261221010556_export_authenticated_analytics_bundle.sql` |
+| `20261221224724` | `refine_read_only_analytics_received_state` | `supabase/migrations/20261221224724_refine_read_only_analytics_received_state.sql` |
+
+The Production counterpart remains `20261221224744` and is recorded only in Section 6. Keep these two migration ledgers separate. The QA `supabase/config.toml` must continue to target `iuthzochhxqhqawvymvu`; Production `main` continues to target `qthvrxnldlttvyspnesc`.
+
+### QA analytics projection
+
+QA provides five read-only views in the `analytics` schema:
+
+- `analytics.transactions`
+- `analytics.monthly_financial_summary`
+- `analytics.monthly_inputs`
+- `analytics.das_payments`
+- `analytics.pf_other_income_annual`
+
+The views preserve the underlying `public.app_state` RLS with `security_invoker=true` and `security_barrier=true`. The schema is not added to the Data API exposed-schema list. Authenticated users receive SELECT only on the approved views; anonymous access is not granted. The projection excludes patient/client identity and free-text transaction descriptions.
+
+### Authenticated CSV export bridge — QA only
+
+The QA-only route `/analytics-export` calls `public.export_analytics_bundle()` through the already-authenticated browser session and produces five CSV downloads locally. The RPC is `SECURITY INVOKER`, requires `auth.uid()`, enables row security, filters every view by the signed-in user, removes `user_id` from output and grants EXECUTE only to `authenticated`.
+
+The export page verifies the exact QA Supabase project and blocks Production. It does not persist files in Storage, create a server-side export table, transfer Production data or create an automatic Data connector. CSVs must be uploaded manually to the Data tool when analysis is needed.
+
+### QA-only E2E coverage
+
+- `tests/unit/analytics-export.test.js` validates the five-view export contract, excludes `user_id`, rejects malformed RPC responses and checks CSV escaping.
+- `tests/e2e/qa-real.spec.js` runs the authenticated export scenario only on the QA Preview target. The read-only guard permits only the exact `POST /rest/v1/rpc/export_analytics_bundle` request on `iuthzochhxqhqawvymvu.supabase.co`; other non-read-only requests remain blocked.
+- `tests/e2e/qa-isolated.spec.js` contains the synthetic backup and offline/cloud synchronization checks. It verifies restoration of company and partner fields, encrypted backup version and server-side persistence after removing the local snapshot.
+
+### Environment safety boundary
+
+Do not copy the QA `supabase/config.toml` into `main`. Do not apply the four QA migrations to Production merely to make the histories look identical. Do not copy Production financial records into QA. Any promotion of an analytics feature from QA to Production requires a separately reviewed migration and rollout.
