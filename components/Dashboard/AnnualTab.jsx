@@ -157,8 +157,12 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
     const total=ch.key==="evolucao"
       ? chartData.reduce((s,d)=>s+d.evolucao,0)
       : chartData.reduce((s,d)=>s+Number(d[ch.key]||0),0);
+    const ratioRevenueTotal=active.reduce((sum,row)=>sum+Number(row.receita||0),0);
+    const ratioNumeratorTotal=ch.ratioNumerator
+      ? active.reduce((sum,row)=>sum+Number(row[ch.ratioNumerator]||0),0)
+      : 0;
     const avg=ch.ratioNumerator
-      ? (active.reduce((sum,row)=>sum+Number(row[ch.ratioNumerator]||0),0) / Math.max(0,active.reduce((sum,row)=>sum+Number(row.receita||0),0))) * 100
+      ? ratioRevenueTotal>0 ? (ratioNumeratorTotal/ratioRevenueTotal)*100 : 0
       : ch.format==="percent"
         ? chartData.length?chartData.reduce((s,d)=>s+Number(d[ch.key]||0),0)/chartData.length:0
         : ch.key==="mediaReceitaAcumulada"
