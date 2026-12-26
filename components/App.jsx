@@ -2,6 +2,7 @@
 import Image from "next/image";
 import { useState, useEffect, useRef, useMemo } from "react";
 import { deleteAllAppData, sGet, sSet, replaceState } from "../lib/storage";
+import { normalizeExpenseCategory, normalizeExpenseTransaction, normalizeExpenseFavorite } from "../lib/expenseCategories";
 import { updatePassword, deleteAccount } from "../lib/auth";
 import { ACCOUNTING_PL_BY_MONTH, COMPANY_ACTIVITY_START_DATE, reconcileLegacyAccountingPL, reconcileNoopManualPLOverrides } from "../lib/accounting";
 import { BACKUP_VERSION, MAX_BACKUP_BYTES, cryptoId, formatCnpj, isValidCnpj, isValidCpf, normalizeBackup, normalizeCnpj, normalizeDateOnly, normalizeEmpresa, normalizeMonthKey, normalizeSocio } from "../lib/validators";
@@ -254,7 +255,8 @@ function App() {
 
   /* ── Savers ── */
   const saveTxs=async d=>{
-    const sorted=sortTransactions(withCalculatedDividendHistory(d));
+    const normalized=d.map(normalizeExpenseTransaction);
+    const sorted=sortTransactions(withCalculatedDividendHistory(normalized));
     setTxs(sorted); await sSet("pj_tx2",sorted);
     const freshM=await sGet("pj_plm")||{};
     const payrollInputs={...ACCOUNTING_PL_BY_MONTH,...freshM};
@@ -267,7 +269,7 @@ function App() {
     });
     setPlMap(up);
   };
-  const saveFavs=async d=>{const sorted=sortFavorites(d);setFavs(sorted);await sSet("pj_favs2",sorted);};
+  const saveFavs=async d=>{const normalized=d.map(normalizeExpenseFavorite);const sorted=sortFavorites(normalized);setFavs(sorted);await sSet("pj_favs2",sorted);};
   const saveSocios=async d=>{const sorted=[...d].sort((a,b)=>a.nome.localeCompare(b.nome,"pt-BR",{sensitivity:"base"}));setSocios(sorted);await sSet("pj_socios",sorted);};
   const saveCtb=async d=>{setCtbMap(d);await sSet("pj_ctb",d);};
   const savePfOtherIncome=async d=>{setPfOtherIncomeMap(d);await sSet("pj_pf_outros",d);};
@@ -441,6 +443,7 @@ function App() {
     setShowForm(true);
   };
   const handleExpenseCategoryChange=category=>{
+    category=normalizeExpenseCategory(category);
     if(editId){
       const fixedObservation=getFixedExpenseObservation(category,form.data);
       const leavingProLabore=isProLaboreCategory(form.categoria)&&!isProLaboreCategory(category);
@@ -588,7 +591,7 @@ const handleSubmit=async()=>{
 
   const saveFavoriteEdit = async () => {
     if (!favoriteEdit) return;
-    const name = String(favoriteEdit.nome || "").trim();
+    const name = normalizeExpenseCategory(String(favoriteEdit.nome || "").trim());
     if (!name) { notify("Informe o nome do Favorito.","err"); return; }
     const duplicate = favs.find(f => f.id !== favoriteEdit.id && f.tipo === favoriteEdit.tipo && String(f.nome || "").trim().localeCompare(name,"pt-BR",{sensitivity:"base"}) === 0);
     if (duplicate) { notify("Já existe um Favorito com esse nome.","err"); return; }
