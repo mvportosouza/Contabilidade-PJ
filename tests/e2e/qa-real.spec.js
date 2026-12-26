@@ -203,9 +203,11 @@ test.describe('E2E produção — somente leitura', () => {
     await expect(taxationButton).toBeVisible({ timeout: 15_000 })
     await taxationButton.click()
     await expect(page.getByText('Tributação', { exact: true })).toBeVisible()
+    const taxationDialog = page.getByRole('dialog')
     for (const label of [/DAS\s*[—-]\s*Simples Nacional/i, /Pró-labore/i, /INSS do Sócio/i, /Contabilidade/i, /IRRF/i, /Total de Obrigações/i]) {
-      await expect(page.getByText(label).first()).toBeVisible({ timeout: 10_000 })
+      await expect(taxationDialog.getByText(label).first()).toBeVisible({ timeout: 10_000 })
     }
+    await expect(taxationDialog).not.toContainText(/DARF|concilia[cç][aã]o/i)
   })
 
   test('PDF — relatório mensal é gerado sem modificar lançamentos', async ({ page }) => {
