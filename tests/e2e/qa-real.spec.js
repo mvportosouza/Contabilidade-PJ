@@ -242,14 +242,42 @@ test.describe('E2E produção — somente leitura', () => {
     }
   })
 
-  test('PWA — shell autenticado continua acessível após perda de rede', async ({ page, context }) => {
+  test('PWA — Dados Anuais e DRE permanecem disponíveis após perda de rede', async ({ page, context }) => {
     await page.reload()
     await expect(page.getByRole('button', { name: /^Sair$/i })).toBeVisible({ timeout: 15_000 })
+
+    const annualTab = page.locator('.app-bottom-nav').getByText('Dados Anuais', { exact: true }).locator('..')
+    await annualTab.click()
+    const dreToggle = page.getByRole('button', { name: /DRE gerencial trimestral/ })
+    await expect(dreToggle).toBeVisible()
+    await expect(dreToggle).toHaveAttribute('aria-expanded', 'false')
+    await expect(page.getByText('Resultado financeiro líquido', { exact: true })).toHaveCount(0)
+
     await context.setOffline(true)
     try {
       await page.reload()
       await expect(page).toHaveTitle(/Marcus Vinícius Porto Souza LTDA/i)
       await expect(page.getByRole('button', { name: /^Sair$/i })).toBeVisible({ timeout: 15_000 })
+
+      const cachedFinancialData = await page.evaluate(() => {
+        const key = Object.keys(localStorage).find(item => item.startsWith('pj_app_state_cache_v3_'))
+        if (!key) return null
+        const envelope = JSON.parse(localStorage.getItem(key))
+        return {
+          transactionCount: envelope?.state?.pj_tx2?.length || 0,
+          payrollMonthCount: Object.keys(envelope?.state?.pj_pl || {}).length,
+        }
+      })
+      expect(cachedFinancialData).not.toBeNull()
+      expect(cachedFinancialData.transactionCount + cachedFinancialData.payrollMonthCount).toBeGreaterThan(0)
+
+      const annualTabOffline = page.locator('.app-bottom-nav').getByText('Dados Anuais', { exact: true }).locator('..')
+      await annualTabOffline.click()
+      const offlineDreToggle = page.getByRole('button', { name: /DRE gerencial trimestral/ })
+      await expect(offlineDreToggle).toBeVisible()
+      await offlineDreToggle.click()
+      await expect(offlineDreToggle).toHaveAttribute('aria-expanded', 'true')
+      await expect(page.getByText('Resultado financeiro líquido', { exact: true })).toBeVisible()
     } finally {
       await context.setOffline(false)
     }
