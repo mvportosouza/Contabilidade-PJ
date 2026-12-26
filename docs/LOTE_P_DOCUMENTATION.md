@@ -4,18 +4,21 @@
 
 Atualizar a documentação do projeto para refletir o estado atual do código e da infraestrutura, remover referências de versões antigas e registrar os lotes recentes.
 
-## Versões atuais
+## Versões registradas no momento do Lote P
 
-Conforme `package.json`:
+Esta seção é um snapshot histórico do `package.json` na data em que o Lote P foi escrito; não deve ser usada como inventário atual:
 
 - Next.js `^16.3.3`
-- React `^19.3.1`
-- React DOM `^19.3.1`
+- React / React DOM `^19.3.1`
 - ESLint `^9.39.4`
 - `eslint-config-next` `^16.3.3`
 - Vitest `^4.1.12`
 
-O CI utiliza Node.js 24.
+## Estado atual da stack (26/12/2026)
+
+Consulte sempre `README.md` e `package.json` + `package-lock.json`. No inventário atual, o projeto utiliza Next.js 16.5.3, React/React DOM 19.3.1, Recharts 3.11.3, Supabase JS 2.121.0, ESLint 10.17.0, `eslint-config-next` 16.5.3 e Vitest 5.1.2. A Edge Function `delete-account` fixa Supabase JS 2.121.0 em `supabase/functions/delete-account/deno.json` e é validada com Deno 2.9.10.
+
+O CI utiliza Node.js 24 e Deno 2.9.10.
 
 ## Limpeza realizada
 
