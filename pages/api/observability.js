@@ -1,7 +1,17 @@
+import { createHash } from 'node:crypto'
+import { createRateLimiter } from '../../lib/observabilityRateLimit'
+
 const ALLOWED_LEVELS = new Set(['production', 'error'])
 const MAX_BODY_BYTES = 4096
+const RATE_LIMIT_MAX_REQUESTS = 30
+const RATE_LIMIT_WINDOW_MS = 60_000
 
 const EVENT_PATTERN = /^[a-z0-9_.:-]{1,80}$/
+const rateLimit = createRateLimiter({
+  limit: RATE_LIMIT_MAX_REQUESTS,
+  windowMs: RATE_LIMIT_WINDOW_MS,
+  maxEntries: 4096,
+})
 
 function sanitizeString(value, maxLength) {
   if (typeof value !== 'string') return undefined
@@ -10,10 +20,39 @@ function sanitizeString(value, maxLength) {
   return valueTrimmed.slice(0, maxLength)
 }
 
+function getClientIp(req) {
+  const forwardedFor = req.headers?.['x-forwarded-for']
+  const forwardedIp = Array.isArray(forwardedFor)
+    ? forwardedFor[0]
+    : forwardedFor
+  const realIp = req.headers?.['x-real-ip']
+  const candidate = typeof forwardedIp === 'string'
+    ? forwardedIp.split(',')[0].trim()
+    : typeof realIp === 'string'
+      ? realIp.trim()
+      : req.socket?.remoteAddress
+
+  return typeof candidate === 'string' && candidate.length > 0
+    ? candidate
+    : 'unknown'
+}
+
+function rateLimitKey(req) {
+  return createHash('sha256').update(getClientIp(req)).digest('hex')
+}
+
 export default async function handler(req, res) {
+  res.setHeader('Cache-Control', 'no-store')
+
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST')
     return res.status(405).json({ error: 'Method not allowed' })
+  }
+
+  const limitResult = rateLimit(rateLimitKey(req))
+  if (!limitResult.allowed) {
+    res.setHeader('Retry-After', String(limitResult.retryAfterSeconds))
+    return res.status(429).json({ error: 'Too many observability events' })
   }
 
   try {

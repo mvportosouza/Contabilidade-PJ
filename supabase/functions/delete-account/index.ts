@@ -1,4 +1,4 @@
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.112.4'
+import { createClient } from '@supabase/supabase-js'
 
 const PRODUCTION_ORIGIN = 'https://contabilidade-pj.vercel.app'
 const QA_ORIGIN = 'https://contabilidade-pj-git-qa-mvportosouza.vercel.app'
@@ -40,7 +40,7 @@ function jsonResponse(body: Record<string, unknown>, status: number, extraHeader
 }
 
 async function rateLimitSubjectHash(userId: string) {
-  const subject = new TextEncoder().encode(`delete-account:${projectRef}:${userId}`)
+  const subject = new TextEncoder().encode('delete-account:' + projectRef + ':' + userId)
   const digest = await crypto.subtle.digest('SHA-256', subject)
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
 }
