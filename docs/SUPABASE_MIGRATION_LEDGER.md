@@ -229,35 +229,44 @@ Both tables were verified with **0 rows** on 2026-12-09.
 
 The QA bootstrap includes owner-scoped SELECT/INSERT/UPDATE policies for `public.profiles` and owner-scoped SELECT/INSERT/UPDATE/DELETE policies for `public.app_state`. The `save_app_state(jsonb, timestamptz, boolean)` RPC is SECURITY INVOKER and validates the authenticated user and JSON object payload. Updated-at triggers and the `app_state_updated_at_idx` index are present.
 
-### QA migration ledger
+### QA migration ledger — live verification 2026-12-26
 
-After the Lote 03 addition, the QA project's remote migration ledger contains three entries. The first two are the original bootstrap entries:
+The QA project's remote migration ledger contains 11 applied entries. The list below is the complete live history; it is separate from Production and must not be merged into Section 6.
 
-| QA version | Migration name |
-|---|---|
-| `20261209152409` | `qa_bootstrap_schema_and_security` |
-| `20261209152436` | `qa_bootstrap_privilege_hardening` |
-| `20261209205522` | `lote_03_distributed_edge_rate_limit` |
+| QA remote version | Migration name | Repository correspondence |
+|---|---|---|
+| `20261209152409` | `qa_bootstrap_schema_and_security` | Original QA bootstrap; no standalone repository SQL file |
+| `20261209152436` | `qa_bootstrap_privilege_hardening` | Original QA bootstrap; no standalone repository SQL file |
+| `20261209205522` | `lote_03_distributed_edge_rate_limit` | `supabase/migrations/20261209205522_lote_03_distributed_edge_rate_limit.sql` |
+| `20261220124511` | `create_read_only_analytics_layer` | `supabase/migrations/20261220124511_create_read_only_analytics_layer.sql` |
+| `20261220124635` | `fix_das_payment_analytics_keys` | `supabase/migrations/20261220124635_fix_das_payment_analytics_keys.sql` |
+| `20261221010556` | `export_authenticated_analytics_bundle` | `supabase/migrations/20261221010556_export_authenticated_analytics_bundle.sql` |
+| `20261221224724` | `refine_read_only_analytics_received_state` | `supabase/migrations/20261221224724_refine_read_only_analytics_received_state.sql` |
+| `20261224135320` | `reconcile_financial_analytics_views` | `supabase/migrations/20261224125200_reconcile_financial_analytics_views.sql` (remote timestamp differs) |
+| `20261224141940` | `remove_darf_document_reconciliation` | `supabase/migrations/20261224141000_remove_darf_document_reconciliation.sql` (remote timestamp differs) |
+| `20261224142016` | `retire_darf_documents_bucket` | `supabase/migrations/20261224142016_retire_darf_documents_bucket.sql` |
+| `20261226223607` | `qa_enable_rls_ddl_event_trigger` | `supabase/migrations/20261226193108_qa_enable_rls_ddl_event_trigger.sql` (remote timestamp generated at apply time) |
+
+The QA-only RLS event-trigger migration aligns automatic RLS activation with the existing Production mechanism. It creates `public.rls_auto_enable()` as SECURITY DEFINER with `search_path=pg_catalog`, enables `ensure_rls` for public table creation, denies EXECUTE to browser roles, and retains EXECUTE for `service_role` to match Production. A transaction-scoped smoke test created a public table, confirmed RLS was enabled automatically, then rolled the transaction back; no test table remained.
 
 ### QA security and health verification
 
-- Security Advisor: the only finding is `auth_leaked_password_protection` (WARN). Leaked Password Protection remains disabled because it is unavailable under the current Free-plan restriction; this documented limitation is explicitly accepted and is not a Lote 01 blocker.
+- Security Advisor (live, 2026-12-26): the only findings are the accepted Free-plan `auth_leaked_password_protection` warning and informational `rls_enabled_no_policy` on `private.edge_rate_limits`. Both are intentional, documented constraints; do not enable leaked-password protection or add a policy to that table.
 - Health Advisor: no findings.
-- Performance Advisor: one informational `unused_index` finding for `public.app_state.app_state_updated_at_idx`, expected on a newly created database. The index was retained.
-- The platform-managed default privileges owned by `supabase_admin` were not broadly changed. The connector could not alter those platform-managed defaults; application-object grants and RLS policies were explicitly configured and verified.
+- Performance Advisor: no findings in the 2026-12-26 verification.
+- The platform-managed default privileges owned by `supabase_admin` were not broadly changed. Application-object grants and RLS policies were explicitly configured and verified.
 
-### Important migration safety boundary
+### Migration safety boundary
 
-The QA project's remote ledger currently contains the two bootstrap entries above. The repository's `supabase/migrations/` directory still contains ten historical SQL files for the production migration lineage, and those ten versions are **not** recorded as applied in the QA project's remote ledger.
+The QA and Production migration histories remain independent. The QA remote ledger above is the source of truth for migrations applied to `iuthzochhxqhqawvymvu`; Production history remains isolated in Section 6.
 
-Therefore:
+- Do not run `supabase db push` or apply the Production migration history wholesale to QA.
+- Apply only individually reviewed QA migrations from the `qa` branch, then verify the exact remote version and resulting schema.
+- Do not mark historical migrations as applied merely to silence drift.
+- The two original QA bootstrap records remain remote history entries without reconstructed standalone SQL files; preserve them as historical records.
+- `supabase/config.toml` on branch `qa` must continue targeting `iuthzochhxqhqawvymvu`; Production `main` must continue targeting `qthvrxnldlttvyspnesc`.
 
-1. Do **not** run `supabase db push`, `supabase migration up`, or another apply operation against QA until a separate reconciliation plan has been reviewed.
-2. Use read-only migration history inspection only for QA in the meantime.
-3. Do not mark historical migrations as applied merely to silence drift; first compare their effects with the observed QA schema.
-4. `supabase/config.toml` on branch `qa` points to the QA project ref. Keep that branch-specific configuration out of `main`; the production branch must retain its production project ref.
-
-This appendix documents the QA baseline and the current divergence. It does not claim that the QA bootstrap SQL has been reconstructed as repository migration files or that the two database histories are interchangeable.
+The QA history is not intended to mirror Production. Its own bootstrap, analytics, DARF retirement, and RLS hardening migrations are recorded separately.
 
 
 ---
@@ -446,7 +455,7 @@ At the user's request, the documentary DARF reconciliation UI, calculation snaps
 - The application now displays only automatically calculated INSS and IR (IRRF PF) in the Taxation panel; the IR value is read-only and uses the existing tax engine.
 - The historical pro-labore maps and financial transactions are intentionally preserved without value changes.
 - Backup schema advances to v11. The v10 DARF metadata key remains accepted as a legacy input but is discarded during normalization; new backups do not export this retired feature.
-- The retirement migrations are `supabase/migrations/20261224141000_remove_darf_document_reconciliation.sql` and `supabase/migrations/20261224142016_retire_darf_documents_bucket.sql`. It fails closed if any object is present, drops the four owner policies, and removes the unused app-state key. Direct SQL deletion of the bucket is blocked by Supabase Storage; the bucket remains private, empty, and without access policies pending deletion through the Storage management API/dashboard.
+- The retirement migrations are `supabase/migrations/20261224141000_remove_darf_document_reconciliation.sql` and `supabase/migrations/20261224142016_retire_darf_documents_bucket.sql`. They fail closed if any object is present, drop the four owner policies, and remove the unused app-state key. The physical `darf-documents` buckets were subsequently deleted from Production and QA through the Supabase Dashboard on 2026-12-26; read-only verification confirmed no bucket records, objects, or policies remain.
 - Before cleanup, Production and QA had 0 records under `pj_darf_reconciliation` and 0 objects in `darf-documents`. Production retirement migrations are recorded as `20261224165112 / remove_darf_document_reconciliation` and `20261224165117 / retire_darf_documents_bucket`; QA retirement migrations are recorded as `20261224141940` and `20261224142016` respectively. Post-migration Production verification confirmed 0 legacy state rows, 0 bucket objects, and 0 of the four DARF owner policies. QA policies were also removed.
 - Existing analytics fixes from PR #166 remain in place: `analytics.das_payments` derives payments from transactions; `analytics.monthly_inputs` deduplicates identical pro-labore map copies.
 
@@ -464,6 +473,7 @@ This appendix records the independent QA database changes. These migrations and 
 | `20261220124635` | `fix_das_payment_analytics_keys` | `supabase/migrations/20261220124635_fix_das_payment_analytics_keys.sql` |
 | `20261221010556` | `export_authenticated_analytics_bundle` | `supabase/migrations/20261221010556_export_authenticated_analytics_bundle.sql` |
 | `20261221224724` | `refine_read_only_analytics_received_state` | `supabase/migrations/20261221224724_refine_read_only_analytics_received_state.sql` |
+| `20261224135320` | `reconcile_financial_analytics_views` | `supabase/migrations/20261224125200_reconcile_financial_analytics_views.sql` (remote timestamp differs) |
 
 The Production counterpart remains `20261221224744` and is recorded only in Section 6. Keep these two migration ledgers separate. The QA `supabase/config.toml` must continue to target `iuthzochhxqhqawvymvu`; Production `main` continues to target `qthvrxnldlttvyspnesc`.
 
@@ -494,3 +504,20 @@ The export page verifies the exact QA Supabase project and blocks Production. It
 ### Environment safety boundary
 
 Do not copy the QA `supabase/config.toml` into `main`. Do not apply the four QA migrations to Production merely to make the histories look identical. Do not copy Production financial records into QA. Any promotion of an analytics feature from QA to Production requires a separately reviewed migration and rollout.
+
+
+---
+
+## Appendix C — QA RLS event-trigger alignment (2026-12-26)
+
+QA migration `20261226223607 / qa_enable_rls_ddl_event_trigger` is mapped to `supabase/migrations/20261226193108_qa_enable_rls_ddl_event_trigger.sql`. It installs the same `ensure_rls` DDL event trigger and `public.rls_auto_enable()` security model already present in Production.
+
+Live verification on QA confirmed:
+
+- `ensure_rls` exists, is enabled, and listens for `CREATE TABLE`, `CREATE TABLE AS`, and `SELECT INTO`.
+- The helper is `SECURITY DEFINER` with `search_path=pg_catalog`.
+- EXECUTE is denied to `anon` and `authenticated`, and retained for `service_role` to match Production.
+- Existing `public.app_state` and `public.profiles` keep RLS enabled and their existing seven user-scoped policies.
+- `private.edge_rate_limits` remains RLS-enabled with no policy, as required by the accepted Free-plan design.
+- A smoke-test table created inside a transaction automatically received RLS; the test transaction was rolled back and the table no longer exists.
+- No financial data, rows, table policies, or Production configuration were changed by this QA-only migration.
