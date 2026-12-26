@@ -27,7 +27,7 @@ concurrency:
 jobs:
   qa-migration-governance:
     name: Supabase QA migration governance
-    if: github.ref == 'refs/heads/qa'
+    if: github.ref == 'refs/heads/qa' || (github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'qa')
     environment: qa
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -121,7 +121,7 @@ jobs:
           echo "QA migration immutability and filename checks passed."
 
       - name: Verify QA remote history against the QA ledger (read-only)
-        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && steps.changes.outputs.migration_files_changed == 'true')
+        if: github.event_name == 'workflow_dispatch'
         env:
           QA_SUPABASE_DB_URL: ${{ secrets.QA_SUPABASE_DB_URL }}
         shell: bash
@@ -207,7 +207,7 @@ jobs:
           NODE
 
       - name: Explain skipped live parity when no database check was requested
-        if: github.event_name == 'pull_request' || (github.event_name == 'push' && steps.changes.outputs.migration_files_changed != 'true')
+        if: github.event_name != 'workflow_dispatch'
         shell: bash
         run: |
           {
@@ -215,7 +215,7 @@ jobs:
             echo ""
             echo "- QA project ref verified: `iuthzochhxqhqawvymvu`."
             echo "- Migration filename/immutability and QA ledger checks completed."
-            echo "- Live remote parity is run on manual dispatch or pushes that change migration files."
+            echo "- Live remote parity is run by manual dispatch after the reviewed QA migration has been applied."
             echo "- No migration was applied or repaired."
           } >> "$GITHUB_STEP_SUMMARY"
 
