@@ -131,9 +131,9 @@ describe('relatorios PDF com identificacao institucional', () => {
     expect(chartTitleIndexes).toEqual([...chartTitleIndexes].sort((a, b) => a - b));
     expect(pdfText).toContain('Custos operacionais');
     expect(pdfText).toContain('Composicao dos custos operacionais');
-    expect(pdfText).toContain('Custos operacionais / Receita \\(%)\\)');
-    expect(pdfText).toContain('Margem gerencial \\(%)\\)');
-    expect(pdfText).toContain('Carga tributaria estimada / Receita \\(%)\\)');
+    expect(searchablePdfText).toContain('Custos operacionais / Receita (%)');
+    expect(searchablePdfText).toContain('Margem gerencial (%)');
+    expect(searchablePdfText).toContain('Carga tributaria estimada / Receita (%)');
     expect(pdfText).not.toContain('Melhor resultado mensal');
     expect(pdfText).not.toContain('Pior resultado mensal');
     expect(pdfText).toContain('1 TRI \\(JAN-MAR\\)');
