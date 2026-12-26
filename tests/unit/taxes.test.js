@@ -42,3 +42,51 @@ describe('Fator R — compatibilidade temporal', () => {
    expect(calcRecommendedPL(txs, {'2026-04':1621}, 2026, 4)).toBe(4233.24)
  })
 })
+
+
+
+describe('fronteiras tributárias e arredondamento', () => {
+  it('muda do Anexo V para o III exatamente em 28% de Fator R', () => {
+    const transactions = [tx('2026-01-15', 10000)];
+    const belowThreshold = calcTributacao(
+      transactions,
+      { '2026-01': 2799 },
+      2026,
+      0,
+      10000,
+    );
+    const atThreshold = calcTributacao(
+      transactions,
+      { '2026-01': 2800 },
+      2026,
+      0,
+      10000,
+    );
+
+    expect(belowThreshold.fatorR).toBeCloseTo(0.2799, 10);
+    expect(belowThreshold.atingiu).toBe(false);
+    expect(belowThreshold.anexo).toBe('V');
+
+    expect(atThreshold.fatorR).toBeCloseTo(0.28, 10);
+    expect(atThreshold.atingiu).toBe(true);
+    expect(atThreshold.anexo).toBe('III');
+  });
+
+  it('mantém a faixa do DAS no limite e avança somente acima de R$ 180.000,00', () => {
+    const atFirstBandLimit = calcDAS(180000, 10000, { anexo: 'III' });
+    const aboveFirstBandLimit = calcDAS(180000.01, 10000, { anexo: 'III' });
+
+    expect(atFirstBandLimit.faixa).toBe(1);
+    expect(atFirstBandLimit.nominal).toBe(0.06);
+    expect(aboveFirstBandLimit.faixa).toBe(2);
+    expect(aboveFirstBandLimit.nominal).toBe(0.112);
+    expect(aboveFirstBandLimit.aliquota).toBeCloseTo(0.06, 8);
+  });
+
+  it('arredonda INSS e DAS para centavos sem acumular frações de centavo', () => {
+    expect(calcINSS(123.40)).toBe(13.57);
+    expect(calcINSS(123.41)).toBe(13.58);
+    expect(calcDAS(120000, 10.85, { anexo: 'III' }).valor).toBe(0.65);
+    expect(calcDAS(120000, 10.95, { anexo: 'III' }).valor).toBe(0.66);
+  });
+});

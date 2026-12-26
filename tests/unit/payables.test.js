@@ -127,7 +127,7 @@ describe("DARF por competência no Contas a Pagar", () => {
     expect(result.total).toBe(465.66);
   });
 
-  it("respeita IRRF manual positivo, mas usa cálculo automático sem override", () => {
+  it("sempre utiliza o IR calculado automaticamente, ignorando overrides manuais antigos", () => {
     const result = calculateCompetenceDarf({
       year: 2026,
       month: 10,
@@ -141,8 +141,8 @@ describe("DARF por competência no Contas a Pagar", () => {
     });
 
     expect(result.inss).toBe(593.47);
-    expect(result.irrf).toBe(100);
-    expect(result.total).toBe(693.47);
+    expect(result.irrf).toBe(147.68);
+    expect(result.total).toBe(741.15);
   });
 
   it("não altera o DARF quando existe ou não existe uma despesa de pagamento", () => {

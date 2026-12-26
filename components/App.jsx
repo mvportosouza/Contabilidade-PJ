@@ -2,6 +2,7 @@
 import Image from "next/image";
 import { useState, useEffect, useRef, useMemo } from "react";
 import { deleteAllAppData, sGet, sSet, replaceState } from "../lib/storage";
+import { normalizeExpenseCategory, normalizeExpenseTransaction, normalizeExpenseFavorite } from "../lib/expenseCategories";
 import { updatePassword, deleteAccount } from "../lib/auth";
 import { ACCOUNTING_PL_BY_MONTH, COMPANY_ACTIVITY_START_DATE, reconcileLegacyAccountingPL, reconcileNoopManualPLOverrides } from "../lib/accounting";
 import { BACKUP_VERSION, MAX_BACKUP_BYTES, cryptoId, formatCnpj, isValidCnpj, isValidCpf, normalizeBackup, normalizeCnpj, normalizeDateOnly, normalizeEmpresa, normalizeMonthKey, normalizeSocio } from "../lib/validators";
@@ -32,6 +33,7 @@ import { AnualTab } from "./Dashboard/AnnualTab";
 import { PlanejamentoPF } from "./Dashboard/PlanejamentoPF";
 import { TxCard } from "./Transactions/TransactionCard";
 import { supabase } from "../lib/supabaseClient";
+import { generateTransactionsReportPdf } from "../lib/pdf";
 
 function isProLaboreCategory(category) {
   const normalized = String(category || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -69,7 +71,6 @@ function App() {
   const [saldoDia01In,setSaldoDia01In]=useState("");
   const [plIn,setPlIn]=useState("");
   const [ctbIn,setCtbIn]=useState("");
-  const [irrfIn,setIrrfIn]=useState("");
   const [showForm,setShowForm]=useState(false);
   const [formTipo,setFormTipo]=useState("receita");
   const [editId,setEditId]=useState(null);
@@ -159,12 +160,6 @@ function App() {
     setCtbIn(storedMoneyInput(ctbMap[plKey]));
   }, [plKey, ctbMap]);
 
-  useEffect(() => {
-    // Necessário para sincronizar o campo de entrada com o mês selecionado.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setIrrfIn(storedMoneyInput(irrfMap[plKey]));
-  }, [plKey, irrfMap]);
-
   /* ── Derived ── */
   const financeMonth = calculateMonthlyFinance(txs, year, month);
   const monthTxs = sortTransactions(financeMonth.lancamentos);
@@ -233,11 +228,8 @@ function App() {
 
   const IRRFautoData = calcIRRF(PLef, { inss: INSS });
   const IRRFauto = IRRFautoData.valor;
-  // O cálculo automático de 2026 é a regra padrão. Um override manual só
-  // deve existir quando houver um valor positivo salvo pelo usuário.
-  const manualIRRF = Number(irrfMap?.[plKey]);
-  const hasManualIRRF = Number.isFinite(manualIRRF) && manualIRRF > 0;
-  const IRRFef = hasManualIRRF ? manualIRRF : IRRFauto;
+  // O IR é sempre calculado pelo motor a partir do pró-labore e do INSS.
+  const IRRFef = IRRFauto;
 
   const totalObrig = DAS + INSS + CTB + IRRFef;
 
@@ -264,7 +256,8 @@ function App() {
 
   /* ── Savers ── */
   const saveTxs=async d=>{
-    const sorted=sortTransactions(withCalculatedDividendHistory(d));
+    const normalized=d.map(normalizeExpenseTransaction);
+    const sorted=sortTransactions(withCalculatedDividendHistory(normalized));
     setTxs(sorted); await sSet("pj_tx2",sorted);
     const freshM=await sGet("pj_plm")||{};
     const payrollInputs={...ACCOUNTING_PL_BY_MONTH,...freshM};
@@ -277,10 +270,9 @@ function App() {
     });
     setPlMap(up);
   };
-  const saveFavs=async d=>{const sorted=sortFavorites(d);setFavs(sorted);await sSet("pj_favs2",sorted);};
+  const saveFavs=async d=>{const normalized=d.map(normalizeExpenseFavorite);const sorted=sortFavorites(normalized);setFavs(sorted);await sSet("pj_favs2",sorted);};
   const saveSocios=async d=>{const sorted=[...d].sort((a,b)=>a.nome.localeCompare(b.nome,"pt-BR",{sensitivity:"base"}));setSocios(sorted);await sSet("pj_socios",sorted);};
   const saveCtb=async d=>{setCtbMap(d);await sSet("pj_ctb",d);};
-  const saveIrrf=async d=>{setIrrfMap(d);await sSet("pj_irrf",d);};
   const savePfOtherIncome=async d=>{setPfOtherIncomeMap(d);await sSet("pj_pf_outros",d);};
   const saveSaldoDia01=async d=>{setSaldoDia01Map(d);await sSet("pj_saldos",d);};
   const commitSaldoDia01=async()=>{
@@ -290,17 +282,6 @@ function App() {
     else delete next[plKey];
     await saveSaldoDia01(next);
     notify(v>0 ? "Saldo do dia 01 salvo!" : "Saldo do dia 01 removido.");
-  };
-  const commitIrrf=async()=>{
-    const v=parseBRL(irrfIn);
-    const next={...irrfMap};
-    if(v>0){
-      next[plKey]=v;
-    } else {
-      // Campo vazio/zero remove o override e devolve o cálculo automático.
-      delete next[plKey];
-    }
-    await saveIrrf(next);
   };
 
   const notify=(msg,type="ok")=>{setToast({msg,type});setTimeout(()=>setToast(null),2800);};
@@ -405,7 +386,7 @@ function App() {
   /* ── Form ── */
   const getFormSuggestion=(tipo,categoria,data)=>getLaunchSuggestion({
     tipo,categoria,data,transactions:txs,effectivePlMap,plManualMap:plManual,
-    accountingPlMap:ACCOUNTING_PL_BY_MONTH,irrfMap,taxOptions,
+    accountingPlMap:ACCOUNTING_PL_BY_MONTH,taxOptions,
   });
   const suggestionToInput=value=>fmtIn(String(Math.round((Number(value)||0)*100)));
   const activeFixedObservation = formTipo === "despesa"
@@ -463,6 +444,7 @@ function App() {
     setShowForm(true);
   };
   const handleExpenseCategoryChange=category=>{
+    category=normalizeExpenseCategory(category);
     if(editId){
       const fixedObservation=getFixedExpenseObservation(category,form.data);
       const leavingProLabore=isProLaboreCategory(form.categoria)&&!isProLaboreCategory(category);
@@ -610,7 +592,8 @@ const handleSubmit=async()=>{
 
   const saveFavoriteEdit = async () => {
     if (!favoriteEdit) return;
-    const name = String(favoriteEdit.nome || "").trim();
+    const rawName = String(favoriteEdit.nome || "").trim();
+    const name = favoriteEdit.tipo === "despesa" ? normalizeExpenseCategory(rawName) : rawName;
     if (!name) { notify("Informe o nome do Favorito.","err"); return; }
     const duplicate = favs.find(f => f.id !== favoriteEdit.id && f.tipo === favoriteEdit.tipo && String(f.nome || "").trim().localeCompare(name,"pt-BR",{sensitivity:"base"}) === 0);
     if (duplicate) { notify("Já existe um Favorito com esse nome.","err"); return; }
@@ -898,7 +881,21 @@ const handleSubmit=async()=>{
     }
   };
 
-  const favsAtt=sortFavorites(formTipo==="receita"?favs.filter(f=>f.tipo==="receita"):favs.filter(f=>f.tipo==="despesa"));
+  const favsAtt=formTipo==="receita"
+    ? sortFavorites(favs.filter(f=>f.tipo==="receita"))
+    : TIPOS_DESP.map(category=>{
+        const savedFavorite=favs.find(f=>
+          f.tipo==="despesa"
+          && (normalizeExpenseCategory(f.categoria||f.nome)===category
+            || normalizeExpenseCategory(f.nome)===category)
+        );
+        return savedFavorite||{
+          id:`expense-category-${category}`,
+          tipo:"despesa",
+          nome:category,
+          categoria:category,
+        };
+      });
   const fmtMoney=v=>hideVal?"R$ ···":fmtBRL(v);
   const fmtV=fmtMoney;
   const openTaxation=()=>setShowTaxation(true);
@@ -956,7 +953,7 @@ const handleSubmit=async()=>{
             setNotaModal={setNotaModal} dividendSummary={dividendSummary}
             contasPagar={getPreviousMonthPayables({
               txs, effectivePlMap, plManualMap:plManual, accountingPlMap:ACCOUNTING_PL_BY_MONTH,
-              ctbMap, irrfMap, year, month, calcTributacao, calcIRRF,
+              ctbMap, year, month, calcTributacao, calcIRRF,
               dasPaidMap:effectiveDasPaidMap, activityStartDate:COMPANY_ACTIVITY_START_DATE
             })}
           />
@@ -965,17 +962,18 @@ const handleSubmit=async()=>{
         {/* ── LANÇAMENTOS ── */}
         {tab==="lancamentos" && (
           <LancTab
-            monthTxs={monthTxs} allTxs={txs} receitas={receitas} despesas={despesas} resultado={resultado}
+            monthTxs={monthTxs} allTxs={txs}
             month={month} year={year} MONTHS={MONTHS} C={C} fmtBRL={fmtMoney}
             saldoDia01In={saldoDia01In} setSaldoDia01In={setSaldoDia01In} commitSaldoDia01={commitSaldoDia01}
             openNew={openNew} openEdit={openEdit} delTx={delTx}
             dividendSummary={dividendSummary}
+            onGeneratePdf={filteredTransactions => generateTransactionsReportPdf({ transactions: filteredTransactions, empresa, socios })}
           />
         )}
 
         {/* ── ESTATÍSTICA ── */}
         {tab==="anual" && (
-          <AnualTab txs={txs} plMap={effectivePlMap} irrfMap={irrfMap} year={year} C={C} fmtBRL={fmtMoney} calcIRRF={calcIRRF} calcTributacao={calcTributacao} calcINSS={calcINSS} pfOtherIncomeMap={pfOtherIncomeMap} savePfOtherIncome={savePfOtherIncome}/>
+          <AnualTab txs={txs} plMap={effectivePlMap} irrfMap={irrfMap} year={year} C={C} fmtBRL={fmtMoney} calcIRRF={calcIRRF} calcTributacao={calcTributacao} calcINSS={calcINSS} pfOtherIncomeMap={pfOtherIncomeMap} savePfOtherIncome={savePfOtherIncome} empresa={empresa} socios={socios}/>
         )}
 
         {tab==="planejamentoPF" && <PlanejamentoPF year={year} month={month} C={C} txs={txs} plMap={effectivePlMap} irrfMap={irrfMap} pfOtherIncomeMap={pfOtherIncomeMap} calcINSS={calcINSS} calcIRRF={calcIRRF} />}
@@ -987,6 +985,7 @@ const handleSubmit=async()=>{
             fmtV={fmtV}
             setDrillModal={setDrillModal} fmtBRL={fmtMoney}
             DAS={DAS} INSS={INSS} IRRF={IRRFef} CTB={CTB} PLef={PLef}
+            empresa={empresa} socios={socios}
           />
         )}
       </div>
@@ -1220,7 +1219,7 @@ const handleSubmit=async()=>{
       {/* Fav Picker */}
       {showFavPick && (
         <Modal onClose={()=>setShowFavPick(false)}>
-          <p style={{margin:"0 0 14px",fontWeight:"600",color:C.navy,fontSize:15}}>Selecionar Favorito</p>
+          <p style={{margin:"0 0 14px",fontWeight:"600",color:C.navy,fontSize:15}}>{formTipo==="despesa"?"Selecionar Tipo de Despesa":"Selecionar Favorito"}</p>
           {favsAtt.map(fav=>(
             <button key={fav.id} onClick={()=>applyFav(fav)} style={{display:"block",width:"100%",background:"white",border:`1px solid ${C.border}`,borderRadius:14,padding:"14px 16px",marginBottom:8,textAlign:"left",cursor:"pointer",fontFamily:"inherit"}}>
               <p style={{margin:0,fontSize:14,fontWeight:"600",color:C.text}}>{fav.nome}</p>
@@ -1363,13 +1362,12 @@ const handleSubmit=async()=>{
             </div>
             <Div/>
             <div style={{paddingBottom:14}}>
-              <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:8}}>
-                <div><p style={{margin:0,fontSize:13,fontWeight:"600",color:C.text}}>IRRF PF</p><p style={{margin:"2px 0 0",fontSize:11,color:C.muted}}>Tabela progressiva 2026 · base: pró-labore − INSS</p></div>
-                <p style={{margin:0,fontSize:14,fontWeight:"bold",color:"#C0392B"}}>{fmtMoney(IRRFef)}</p>
-              </div>
-              <MoneyIn value={irrfIn||fmtIn(String(Math.round(IRRFef*100)))} onChange={setIrrfIn} onBlur={commitIrrf} placeholder={fmtIn(String(Math.round(IRRFauto*100)))}/>
-              <div style={{background:"#FFF5F5",borderRadius:10,padding:"8px 12px",marginTop:8}}>
-                <p style={{margin:0,fontSize:11,color:"#C0392B",lineHeight:1.6}}>🔒 Tabela 2026 + Lei 15.270/25 · isento até R$ 5.000 · redutor R$ 5.000–7.350 · acima R$ 7.350 tabela normal<br/>Sugestão: {fmtMoney(IRRFauto)}</p>
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10}}>
+                <div>
+                  <p style={{margin:0,fontSize:13,fontWeight:"600",color:C.text}}>IR (IRRF PF) 🔒</p>
+                  <p style={{margin:"2px 0 0",fontSize:11,color:C.muted}}>Cálculo automático sobre pró-labore menos INSS</p>
+                </div>
+                <p style={{margin:0,fontSize:16,fontWeight:"bold",color:"#C0392B"}}>{fmtMoney(IRRFef)}</p>
               </div>
             </div>
             <Div/>

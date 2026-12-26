@@ -257,4 +257,64 @@ describe('restore repetido', () => {
     expect(await storage.sGet('pj_tx2')).toEqual(state.pj_tx2)
     expect(JSON.parse(localStorage.getItem(`pj_app_state_cache_v3_${USER_ID}`)).state).toEqual(state)
   })
+
+
+describe('retry após interrupção da sincronização', () => {
+  beforeEach(() => {
+    vi.resetModules()
+    vi.clearAllMocks()
+    setupBrowserEnvironment()
+    mockSupabase.auth.getSession.mockResolvedValue({
+      data: { session: { user: { id: USER_ID } } },
+      error: null,
+    })
+  })
+
+  it('preserva a fila após falha de rede e sincroniza uma única cópia no retry', async () => {
+    const storage = await import('../../lib/storage')
+    const transactions = [
+      { id: 'retry-once-01', tipo: 'receita', valor: 875.50, data: '2026-08-21' },
+    ]
+
+    await storage.sSet('pj_tx2', transactions)
+    const queueKey = `pj_app_state_sync_queue_v2_${USER_ID}`
+    const cacheKey = `pj_app_state_cache_v3_${USER_ID}`
+    expect(JSON.parse(localStorage.getItem(queueKey)).state.pj_tx2).toEqual(transactions)
+
+    Object.defineProperty(globalThis.navigator, 'onLine', {
+      configurable: true,
+      value: true,
+    })
+    mockSupabase.rpc.mockRejectedValueOnce(new Error('connection reset during upload'))
+
+    const firstAttempt = await storage.syncPendingChanges()
+    expect(firstAttempt).toBe(false)
+    expect(storage.getStorageStatus().state).toBe('offline')
+    expect(storage.getStorageStatus().dirty).toBe(true)
+    expect(JSON.parse(localStorage.getItem(queueKey)).state.pj_tx2).toEqual(transactions)
+    expect(JSON.parse(localStorage.getItem(cacheKey)).dirty).toBe(true)
+
+    mockSupabase.rpc.mockResolvedValueOnce({
+      data: { status: 'saved', updated_at: RPC_UPDATED_AT },
+      error: null,
+    })
+    const retry = await storage.syncPendingChanges()
+
+    expect(retry).toBe(true)
+    expect(mockSupabase.rpc).toHaveBeenCalledTimes(2)
+    expect(mockSupabase.rpc).toHaveBeenNthCalledWith(2, 'save_app_state', expect.objectContaining({
+      p_state: expect.objectContaining({ pj_tx2: transactions }),
+      p_force: false,
+    }))
+    expect(localStorage.getItem(queueKey)).toBeNull()
+    expect(JSON.parse(localStorage.getItem(cacheKey)).state.pj_tx2).toEqual(transactions)
+    expect(JSON.parse(localStorage.getItem(cacheKey)).dirty).toBe(false)
+    expect(storage.getStorageStatus().state).toBe('synced')
+
+    // A third synchronization with an empty queue is a no-op, not a duplicate write.
+    expect(await storage.syncPendingChanges()).toBe(true)
+    expect(mockSupabase.rpc).toHaveBeenCalledTimes(2)
+  })
+});
+
 })

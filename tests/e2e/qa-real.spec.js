@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { test, expect } from '@playwright/test'
 
 const email = process.env.E2E_EMAIL
@@ -168,6 +169,7 @@ test.describe('E2E produção — somente leitura', () => {
     await expect(signOut).toBeVisible({ timeout: 15_000 })
   })
 
+  if (process.env.E2E_TARGET === 'preview') {
   test('exportação analítica QA — RPC autenticada baixa as cinco views sem permitir outras escritas', async ({ page }) => {
     await page.goto('/analytics-export')
 
@@ -201,6 +203,8 @@ test.describe('E2E produção — somente leitura', () => {
     }
   })
 
+  }
+
   test('acesso sem autenticação — aplicação apresenta tela de login', async ({ browser }) => {
     const guestContext = await browser.newContext()
     try {
@@ -224,6 +228,83 @@ test.describe('E2E produção — somente leitura', () => {
       await tab.click()
       await expect(tab).toBeVisible()
     }
+
+    const transactionsTab = nav.getByText('Lançamentos', { exact: true }).locator('..')
+    await transactionsTab.click()
+    const launchesPdfButton = page.getByRole('button', { name: 'Gerar PDF' })
+    await expect(launchesPdfButton).toBeVisible()
+    const filtersButton = page.getByRole('button', { name: /Filtros/ })
+    const filtersBox = await filtersButton.boundingBox()
+    const launchesButtonBox = await launchesPdfButton.boundingBox()
+    expect(launchesButtonBox.y).toBeGreaterThan(filtersBox.y + filtersBox.height)
+    const readDownloadedPdf = async expectedCount => {
+      const downloadPromise = page.waitForEvent('download', { timeout: 20_000 })
+      await launchesPdfButton.click()
+      const download = await downloadPromise
+      expect(download.suggestedFilename()).toBe('contabilidade-pj-lancamentos.pdf')
+      const pdfPath = await download.path()
+      const pdfText = (await readFile(pdfPath)).toString('latin1')
+      expect(pdfText).toContain(`TOTAL DE LANCAMENTOS: ${expectedCount}`)
+    }
+
+    const monthlyCount = Number(await page.getByTestId('launches-filtered-count').getAttribute('data-count'))
+    await readDownloadedPdf(monthlyCount)
+
+    await filtersButton.click()
+    await page.getByRole('combobox', { name: 'Período' }).selectOption('todos')
+    const allPeriodsCount = Number(await page.getByTestId('launches-filtered-count').getAttribute('data-count'))
+    expect(allPeriodsCount).toBeGreaterThanOrEqual(monthlyCount)
+    await readDownloadedPdf(allPeriodsCount)
+
+    if (allPeriodsCount > 0) {
+      const firstTransactionCard = page.locator('[data-testid="transaction-card"]').first()
+      await expect(firstTransactionCard).toBeVisible()
+      const selectedClinicName = (await firstTransactionCard.locator('p').first().innerText()).trim()
+      await page.getByRole('textbox', { name: 'Pesquisar Lançamento' }).fill(selectedClinicName)
+      const filteredCount = Number(await page.getByTestId('launches-filtered-count').getAttribute('data-count'))
+      expect(filteredCount).toBeGreaterThan(0)
+      await expect(page.locator('[data-testid="transaction-card"]')).toHaveCount(filteredCount)
+      await readDownloadedPdf(filteredCount)
+    } else {
+      expect(await page.locator('[data-testid="transaction-card"]').count()).toBe(0)
+    }
+
+    await page.getByRole('button', { name: /Despesa/ }).first().click()
+    const expenseDialog = page.getByRole('dialog')
+    const expenseCategorySelect = expenseDialog.locator('select').first()
+    const expenseCategoryOptions = (await expenseCategorySelect.locator('option').allTextContents())
+      .filter(option => option !== 'Selecione...')
+    expect(expenseCategoryOptions).toContain('Conta Bancária')
+    expect(expenseCategoryOptions).not.toContain('Conta')
+
+    await expenseDialog.getByRole('button', { name: /Favs/ }).click()
+    const expenseFavoritesDialog = page.getByRole('dialog').last()
+    const favoriteOptions = (await expenseFavoritesDialog.locator('button').allTextContents())
+      .map(option => option.trim())
+    expect(favoriteOptions).toEqual(expenseCategoryOptions)
+
+    await expenseFavoritesDialog.getByRole('button', { name: 'Material' }).click()
+    await expect(expenseCategorySelect).toHaveValue('Material')
+    await expenseDialog.getByRole('button', { name: '✕' }).click()
+
+    const annualTab = nav.getByText('Dados Anuais', { exact: true }).locator('..')
+    await annualTab.click()
+    const chartExplanationLabels = await page.locator('button[aria-label^="Explicação de "]').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label')))
+    expect(chartExplanationLabels).toEqual(["Explicação de Receita total","Explicação de Despesas totais","Explicação de Custos operacionais","Explicação de Composição dos custos operacionais","Explicação de Custos operacionais / Receita (%)","Explicação de Margem gerencial (%)","Explicação de Carga tributária estimada / Receita (%)","Explicação de Lucro líquido","Explicação de Impostos pagos","Explicação de Pró-labore","Explicação de INSS","Explicação de IRRF PF","Explicação de Distribuição de lucros","Explicação de Margem líquida","Explicação de Receita média mensal","Explicação de Evolução mês a mês"])
+
+    const compositionChart = page.getByTestId('annual-expense-composition-chart')
+    await expect(compositionChart).toBeVisible()
+    const compositionTitleBox = await compositionChart.getByTestId('annual-expense-composition-title').boundingBox()
+    const compositionTotalBox = await compositionChart.getByTestId('annual-expense-composition-total-value').boundingBox()
+    expect(compositionTotalBox.y).toBeGreaterThanOrEqual(compositionTitleBox.y + compositionTitleBox.height)
+
+    const planningTab = nav.getByText('Planejamento PF', { exact: true }).locator('..')
+    await planningTab.click()
+    await expect(page.getByPlaceholder('Pesquisar despesa...')).toBeVisible()
+    await page.getByRole('button', { name: 'Visão anual' }).click()
+    await expect(page.getByTestId('pf-expenses-panel')).toHaveAttribute('data-loaded', 'true', { timeout: 15_000 })
+    const paymentDates = await page.getByTestId('pf-expense-row').evaluateAll(rows => rows.map(row => row.getAttribute('data-payment-date')).filter(Boolean))
+    expect(paymentDates).toEqual([...paymentDates].sort((a, b) => b.localeCompare(a)))
   })
 
   test('configurações — opções existentes permanecem acessíveis', async ({ page }) => {
@@ -241,9 +322,11 @@ test.describe('E2E produção — somente leitura', () => {
     await expect(taxationButton).toBeVisible({ timeout: 15_000 })
     await taxationButton.click()
     await expect(page.getByText('Tributação', { exact: true })).toBeVisible()
+    const taxationDialog = page.getByRole('dialog')
     for (const label of [/DAS\s*[—-]\s*Simples Nacional/i, /Pró-labore/i, /INSS do Sócio/i, /Contabilidade/i, /IRRF/i, /Total de Obrigações/i]) {
-      await expect(page.getByText(label).first()).toBeVisible({ timeout: 10_000 })
+      await expect(taxationDialog.getByText(label).first()).toBeVisible({ timeout: 10_000 })
     }
+    await expect(taxationDialog).not.toContainText(/DARF|concilia[cç][aã]o/i)
   })
 
   test('PDF — relatório mensal é gerado sem modificar lançamentos', async ({ page }) => {
@@ -278,14 +361,42 @@ test.describe('E2E produção — somente leitura', () => {
     }
   })
 
-  test('PWA — shell autenticado continua acessível após perda de rede', async ({ page, context }) => {
+  test('PWA — Dados Anuais e DRE permanecem disponíveis após perda de rede', async ({ page, context }) => {
     await page.reload()
     await expect(page.getByRole('button', { name: /^Sair$/i })).toBeVisible({ timeout: 15_000 })
+
+    const annualTab = page.locator('.app-bottom-nav').getByText('Dados Anuais', { exact: true }).locator('..')
+    await annualTab.click()
+    const dreToggle = page.getByRole('button', { name: /DRE gerencial trimestral/ })
+    await expect(dreToggle).toBeVisible()
+    await expect(dreToggle).toHaveAttribute('aria-expanded', 'false')
+    await expect(page.getByText('Resultado financeiro líquido', { exact: true })).toHaveCount(0)
+
     await context.setOffline(true)
     try {
       await page.reload()
       await expect(page).toHaveTitle(/Marcus Vinícius Porto Souza LTDA/i)
       await expect(page.getByRole('button', { name: /^Sair$/i })).toBeVisible({ timeout: 15_000 })
+
+      const cachedFinancialData = await page.evaluate(() => {
+        const key = Object.keys(localStorage).find(item => item.startsWith('pj_app_state_cache_v3_'))
+        if (!key) return null
+        const envelope = JSON.parse(localStorage.getItem(key))
+        return {
+          transactionCount: envelope?.state?.pj_tx2?.length || 0,
+          payrollMonthCount: Object.keys(envelope?.state?.pj_pl || {}).length,
+        }
+      })
+      expect(cachedFinancialData).not.toBeNull()
+      expect(cachedFinancialData.transactionCount + cachedFinancialData.payrollMonthCount).toBeGreaterThan(0)
+
+      const annualTabOffline = page.locator('.app-bottom-nav').getByText('Dados Anuais', { exact: true }).locator('..')
+      await annualTabOffline.click()
+      const offlineDreToggle = page.getByRole('button', { name: /DRE gerencial trimestral/ })
+      await expect(offlineDreToggle).toBeVisible()
+      await offlineDreToggle.click()
+      await expect(offlineDreToggle).toHaveAttribute('aria-expanded', 'true')
+      await expect(page.getByText('Resultado financeiro líquido', { exact: true })).toBeVisible()
     } finally {
       await context.setOffline(false)
     }

@@ -21,6 +21,34 @@ describe('validação e backup',()=>{
    expect(()=>normalizeEmpresa({dataAbertura:'2026-02-30'})).toThrow(/Data de Abertura inválida/i);
  });
  it('normaliza backup legado',()=>{ const b=normalizeBackup({version:3,transactions:[{id:'old',tipo:'receita',valor:1000,data:'2026-08-18',nome:'Cliente'}],favorites:[],proLaboreMap:{'2026-08':2000},contabMap:{},irrfMap:{}}); expect(b.version).toBe(BACKUP_VERSION); expect(b.schema).toBe('contabilidade-pj-backup'); expect(b.txs[0].id).toBe('old'); expect(b.plMap['2026-08']).toBe(2000) })
+ it('padroniza despesas Conta e preserva o restante do lançamento e dos favoritos',()=>{
+   const b=normalizeBackup({
+     version:BACKUP_VERSION,
+     schema:'contabilidade-pj-backup',
+     exportedAt:'2026-12-26T12:00:00.000Z',
+     txs:[
+       {id:'conta-1',tipo:'despesa',valor:168.50,data:'2026-12-15',nome:'Conta',categoria:'Conta',descricao:'Cesta conta Bradesco'},
+       {id:'conta-2',tipo:'despesa',valor:195,data:'2026-12-15',nome:'Conta',categoria:' conta '},
+       {id:'receita-conta',tipo:'receita',valor:250,data:'2026-12-16',nome:'Conta',categoria:'Conta'},
+     ],
+     favs:[
+       {id:'fav-conta',tipo:'despesa',nome:'Conta',categoria:'Conta'},
+       {id:'fav-bank',tipo:'despesa',nome:'Conta Bancária',categoria:'Conta Bancária'},
+     ],
+   });
+
+   expect(b.txs.slice(0,2).map(tx=>({nome:tx.nome,categoria:tx.categoria}))).toEqual([
+     {nome:'Conta Bancária',categoria:'Conta Bancária'},
+     {nome:'Conta Bancária',categoria:'Conta Bancária'},
+   ]);
+   expect(b.txs[0]).toMatchObject({valor:168.50,data:'2026-12-15',descricao:'Cesta conta Bradesco'});
+   expect(b.txs[2]).toMatchObject({nome:'Conta',categoria:'Conta'});
+   expect(b.favs.map(fav=>({nome:fav.nome,categoria:fav.categoria}))).toEqual([
+     {nome:'Conta Bancária',categoria:'Conta Bancária'},
+     {nome:'Conta Bancária',categoria:'Conta Bancária'},
+   ]);
+ });
+
  it('valida e normaliza o cadastro de sócios por nome completo e CPF',()=>{
    expect(isValidCpf('529.982.247-25')).toBe(true);
    expect(isValidCpf('111.111.111-11')).toBe(false);
@@ -187,5 +215,17 @@ describe('validação e backup',()=>{
      }}
    });
    expect(b.dasPaidMap['2026-11'].paid).toBe(false);
+ });
+ it('ignora metadados de conciliação DARF legados de backups v10',()=>{
+   const backup=normalizeBackup({
+     version:10,
+     schema:'contabilidade-pj-backup',
+     exportedAt:'2026-12-24T13:00:00.000Z',
+     txs:[],
+     favs:[],
+     darfReconciliationMap:{'2026-11':{guideInssAmount:593.47,guideIrrfAmount:147.68}},
+   });
+   expect(backup.version).toBe(11);
+   expect(backup).not.toHaveProperty('darfReconciliationMap');
  });
 });

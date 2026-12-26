@@ -46,6 +46,14 @@ jobs:
       - name: Verify lockfile is reproducible
         run: npm ci --ignore-scripts --dry-run
 
+      - name: Setup Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: 2.9.10
+
+      - name: Type-check Supabase delete-account Edge Function
+        run: deno check supabase/functions/delete-account/index.ts
+
   dependency-audit:
     name: Dependency audit
     runs-on: ubuntu-24.04

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { generateAnnualReportPdf } from "../../lib/pdf";
-import { getAnnualStatistics } from "../../lib/statistics";
+import { getAnnualStatistics, getAnnualExpenseComposition, getQuarterlyManagementDre } from "../../lib/statistics";
 import {
   ResponsiveContainer,
   Bar,
@@ -11,20 +11,21 @@ import {
   ComposedChart,
   Line,
   Tooltip,
-  Cell,
 } from "recharts";
 import { Modal, Card, SmLabel, CloseBtn, ChkBox } from "../AppUI";
 import { ReportButton } from "../Reports/ReportButton";
 import { calculateHighIncomeEstimate } from "../../lib/highIncome";
 
-export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributacao,calcINSS,pfOtherIncomeMap,savePfOtherIncome}){
+export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributacao,calcINSS,pfOtherIncomeMap,savePfOtherIncome,empresa,socios}){
   const MS=["Jan","Fev","Mar","Abr","Mai","Jun","Jul","Ago","Set","Out","Nov","Dez"];
   const [taxDetail,setTaxDetail]=useState(null);
   const [otherModal,setOtherModal]=useState(false);
   const [chartInfo,setChartInfo]=useState(null);
+  const [dreExpanded,setDreExpanded]=useState(false);
   const [otherDraft,setOtherDraft]=useState({descricao:"",valor:"",irrf:"",irrfExclusive:"",incluirBase:true,tributavel:true});
   const data=getAnnualStatistics(txs,plMap,irrfMap,year,calcIRRF,calcTributacao)
     .map((row,i)=>({...row,mes:MS[i]}));
+  const quarterlyDre = getQuarterlyManagementDre(data);
 
   const otherKey=String(year);
   const otherIncome=pfOtherIncomeMap?.[otherKey] || {descricao:"",valor:0,irrf:0,irrfExclusive:0,incluirBase:true,tributavel:true};
@@ -75,8 +76,7 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
   const pct=v=>`${Number(v||0).toFixed(1)}%`;
   const tooltipStyle={borderRadius:10,border:"none",boxShadow:"0 4px 12px rgba(0,0,0,0.12)",fontSize:12};
   const active=data.filter(d=>d.ativo);
-  const best=active.length?active.reduce((a,b)=>b.lucro>a.lucro?b:a):null;
-  const worst=active.length?active.reduce((a,b)=>b.lucro<a.lucro?b:a):null;
+  const categoryComposition=getAnnualExpenseComposition(active,8);
 
   const withMovingAverage=(rows,key)=>{
     let values=[];
@@ -89,6 +89,11 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
   const chartExplanations={
     receita:"Soma das receitas registradas em cada mês do ano selecionado. O total exibido corresponde à soma dos meses considerados; a média é o total dividido pela quantidade de meses ativos.",
     despesa:"Soma das despesas registradas em cada mês do ano selecionado. O total considera os lançamentos classificados como despesa; a média considera os meses ativos.",
+    despesaOperacional:"Soma das despesas operacionais por mês, excluindo DAS, pró-labore e retenções de INSS/IRRF. O total e a média consideram os meses com dados.",
+    composicaoCustos:"Distribuição anual dos custos operacionais por categoria, ordenada do maior para o menor. Categorias seguem a classificação atual da DRE; o excedente é agrupado em Outras categorias.",
+    custosOperacionaisSobreReceita:"Percentual da receita mensal consumido pelas despesas operacionais. Exclui DAS, pró-labore e retenções de INSS/IRRF.",
+    margemGerencial:"Resultado gerencial após DAS, custos operacionais e pró-labore, dividido pela receita. Não é lucro líquido contábil.",
+    cargaTributariaSobreReceita:"DAS calculado mais INSS e IRRF PF registrado ou estimado, dividido pela receita. Indicador gerencial estimado; não representa necessariamente o total efetivamente pago.",
     lucro:"Resultado mensal calculado como receitas menos despesas. O total anual soma os resultados dos meses considerados; pode variar conforme a classificação dos lançamentos.",
     impostos:"Soma dos tributos registrados/calculados para o mês: DAS, INSS e IRRF PF conforme os dados disponíveis. Toque numa barra para ver a composição daquele mês.",
     pl:"Soma dos valores de pró-labore informados para os meses do ano selecionado.",
@@ -97,8 +102,6 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
     distribuicao:"Soma das distribuições de lucros registradas no ano selecionado.",
     margem:"Margem líquida calculada pela relação entre lucro líquido e receita, expressa em percentual. É uma média dos percentuais mensais exibidos.",
     mediaReceitaAcumulada:"Média mensal acumulada das receitas até cada mês, usada para acompanhar a evolução do faturamento médio ao longo do ano.",
-    melhorMes:"Destaca o mês com maior lucro entre os meses com dados no ano selecionado.",
-    piorMes:"Destaca o mês com menor lucro entre os meses com dados no ano selecionado.",
     evolucao:"Mostra a variação da receita em relação ao mês anterior. O primeiro mês não possui mês anterior e é representado como zero.",
     combinado:"Compara receita, despesa e lucro por mês. As linhas representam médias móveis de até três meses para cada indicador."
   };
@@ -106,6 +109,11 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
   const charts=[
     {label:"Receita total",key:"receita",color:C.navyMid,format:"money"},
     {label:"Despesas totais",key:"despesa",color:C.red,format:"money"},
+    {label:"Custos operacionais",key:"despesaOperacional",color:"#B87916",format:"money"},
+    {label:"Composição dos custos operacionais",key:"composicaoCustos",color:"#B87916",format:"money",type:"category"},
+    {label:"Custos operacionais / Receita (%)",key:"custosOperacionaisSobreReceita",color:"#B87916",format:"percent",ratioNumerator:"despesaOperacional"},
+    {label:"Margem gerencial (%)",key:"margemGerencial",color:"#2E7D32",format:"percent",ratioNumerator:"resultadoDRE"},
+    {label:"Carga tributária estimada / Receita (%)",key:"cargaTributariaSobreReceita",color:"#C0392B",format:"percent",ratioNumerator:"impostos"},
     {label:"Lucro líquido",key:"lucro",color:"#2E7D32",format:"money"},
     {label:"Impostos pagos",key:"impostos",color:"#C0392B",format:"money",clickTax:true},
     {label:"Pró-labore",key:"pl",color:C.gold,format:"money"},
@@ -114,24 +122,70 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
     {label:"Distribuição de lucros",key:"distribuicao",color:"#B8860B",format:"money"},
     {label:"Margem líquida",key:"margem",color:C.navyMid,format:"percent"},
     {label:"Receita média mensal",key:"mediaReceitaAcumulada",color:"#5D6D7E",format:"money"},
-    {label:"Melhor mês",key:"melhorMes",color:"#2E7D32",format:"money",highlight:"best"},
-    {label:"Pior mês",key:"piorMes",color:C.red,format:"money",highlight:"worst"},
     {label:"Evolução mês a mês",key:"evolucao",color:"#6C7A89",format:"money",evolution:true},
   ];
 
   const renderChart=(ch)=>{
+    if(ch.type==="category"){
+      const total=categoryComposition.reduce((sum,item)=>sum+item.valor,0);
+      return (
+        <div key={ch.key} data-testid="annual-expense-composition-chart" style={{background:"white",borderRadius:18,padding:"18px",marginBottom:12,boxShadow:"0 2px 16px rgba(0,0,0,0.06)"}}>
+          <div style={{display:"grid",gap:11,marginBottom:16}}>
+            <button
+              type="button"
+              data-testid="annual-expense-composition-title"
+              onClick={()=>setChartInfo({title:ch.label,description:chartExplanations[ch.key]})}
+              aria-label={`Explicação de ${ch.label}`}
+              style={{display:"block",width:"100%",margin:0,padding:0,border:0,background:"transparent",fontSize:10,lineHeight:1.5,color:C.muted,letterSpacing:1.6,textTransform:"uppercase",textAlign:"left",cursor:"pointer",fontFamily:"inherit",textDecoration:"underline",textUnderlineOffset:3}}
+            >
+              {ch.label} ⓘ
+            </button>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",gap:12,borderBottom:"1px solid " + C.border,paddingBottom:9}}>
+              <span style={{fontSize:11,color:C.muted}}>Total anual</span>
+              <strong data-testid="annual-expense-composition-total-value" style={{fontSize:15,lineHeight:1.2,color:ch.color,fontVariantNumeric:"tabular-nums",whiteSpace:"nowrap"}}>{fmtBRL(total)}</strong>
+            </div>
+          </div>
+          {categoryComposition.length===0
+            ? <p style={{margin:"20px 0",fontSize:12,color:C.muted,textAlign:"center"}}>Nenhum custo operacional registrado no período.</p>
+            : <div style={{display:"grid",gap:15}}>
+                {categoryComposition.map((item,index)=>{
+                  const share=total>0?(item.valor/total)*100:0;
+                  return (
+                    <div key={item.categoria} data-testid="annual-expense-composition-item" style={{display:"grid",gap:7}}>
+                      <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:10}}>
+                        <span style={{minWidth:0,fontSize:12,fontWeight:600,color:C.text,lineHeight:1.35,overflowWrap:"anywhere"}}>{item.categoria}</span>
+                        <div style={{flexShrink:0,textAlign:"right",display:"grid",gap:2}}>
+                          <strong style={{fontSize:12,lineHeight:1.2,color:C.navyMid,fontVariantNumeric:"tabular-nums",whiteSpace:"nowrap"}}>{fmtBRL(item.valor)}</strong>
+                          <span style={{fontSize:9,color:C.muted,fontVariantNumeric:"tabular-nums"}}>{share.toFixed(1)}% do total</span>
+                        </div>
+                      </div>
+                      <div role="img" aria-label={`${item.categoria}: ${share.toFixed(1)}% do maior custo`} style={{height:8,background:"#F0ECE5",borderRadius:999,overflow:"hidden"}}>
+                        <div style={{width:`${share}%`,height:"100%",background:ch.color,borderRadius:999,minWidth:item.valor>0?4:0}}/>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+          }
+        </div>
+      );
+    }
     let chartData=active;
-    if(ch.key==="melhorMes") chartData=active.map(d=>({...d,melhorMes:d.isMelhor?d.lucro:0}));
-    else if(ch.key==="piorMes") chartData=active.map(d=>({...d,piorMes:d.isPior?d.lucro:0}));
-    else if(ch.key==="evolucao") chartData=active.map((d,i)=>({...d,evolucao:i===0?0:d.receita-active[i-1].receita}));
+    if(ch.key==="evolucao") chartData=active.map((d,i)=>({...d,evolucao:i===0?0:d.receita-active[i-1].receita}));
     chartData=withMovingAverage(chartData,ch.key);
 
     const total=ch.key==="evolucao"
       ? chartData.reduce((s,d)=>s+d.evolucao,0)
       : chartData.reduce((s,d)=>s+Number(d[ch.key]||0),0);
-    const avg=ch.format==="percent"
-      ? chartData.length?chartData.reduce((s,d)=>s+Number(d[ch.key]||0),0)/chartData.length:0
-      : ch.key==="mediaReceitaAcumulada"
+    const ratioRevenueTotal=active.reduce((sum,row)=>sum+Number(row.receita||0),0);
+    const ratioNumeratorTotal=ch.ratioNumerator
+      ? active.reduce((sum,row)=>sum+Number(row[ch.ratioNumerator]||0),0)
+      : 0;
+    const avg=ch.ratioNumerator
+      ? ratioRevenueTotal>0 ? (ratioNumeratorTotal/ratioRevenueTotal)*100 : 0
+      : ch.format==="percent"
+        ? chartData.length?chartData.reduce((s,d)=>s+Number(d[ch.key]||0),0)/chartData.length:0
+        : ch.key==="mediaReceitaAcumulada"
         ? (active[active.length-1]?.mediaReceitaAcumulada || 0)
         : chartData.length?total/chartData.length:0;
     const headlineValue=ch.key==="mediaReceitaAcumulada"
@@ -150,6 +204,7 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
             </p>
             {ch.format!=="percent" && ch.key!=="evolucao" && ch.key!=="mediaReceitaAcumulada" && <p style={{margin:"2px 0 0",fontSize:10,color:C.muted}}>Média: {fmtBRL(avg)}/mês</p>}
             {ch.key==="mediaReceitaAcumulada" && <p style={{margin:"2px 0 0",fontSize:10,color:C.muted}}>Média acumulada até o mês</p>}
+            {ch.ratioNumerator && <p style={{margin:"2px 0 0",fontSize:10,color:C.muted}}>Percentual ponderado sobre a receita anual</p>}
             {ch.key==="evolucao" && <p style={{margin:"2px 0 0",fontSize:10,color:C.muted}}>Variação acumulada</p>}
           </div>
         </div>
@@ -186,16 +241,10 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
                 if(ch.clickTax && row?.mes) setTaxDetail(row);
               }}
               style={{cursor:ch.clickTax?"pointer":"default"}}
-            >
-              {(ch.highlight==="best" || ch.highlight==="worst") ? chartData.map((d,i)=>(
-                <Cell key={i} fill={d.isMelhor&&ch.highlight==="best" ? "#2E7D32" : d.isPior&&ch.highlight==="worst" ? C.red : ch.color}/>
-              )) : null}
-            </Bar>
+            />
             <Line type="monotone" dataKey="mediaMovel" stroke="#6C7A89" strokeWidth={2} dot={false} activeDot={{r:3}}/>
           </ComposedChart>
         </ResponsiveContainer>
-        {ch.key==="melhorMes" && <p style={{margin:"8px 0 0",fontSize:11,color:C.muted}}>Melhor mês: <strong>{best?.mes || "—"}</strong>{best ? ` · ${fmtBRL(best.lucro)}` : ""}</p>}
-        {ch.key==="piorMes" && <p style={{margin:"8px 0 0",fontSize:11,color:C.muted}}>Pior mês: <strong>{worst?.mes || "—"}</strong>{worst ? ` · ${fmtBRL(worst.lucro)}` : ""}</p>}
         {ch.clickTax && <p style={{margin:"8px 0 0",fontSize:10,color:"#AAA"}}>Toque em uma barra para ver DAS + INSS + IRRF PF.</p>}
       </div>
     );
@@ -203,10 +252,74 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
 
   const groupedData=withMovingAverage(active,"receita").map((d,i)=>({...d,receitaMediaMovel:d.mediaMovel,despesaMediaMovel:0,lucroMediaMovel:0})).map((d,i,arr)=>{ const w=arr.slice(Math.max(0,i-2),i+1); return {...d,despesaMediaMovel:w.reduce((s,x)=>s+x.despesa,0)/w.length,lucroMediaMovel:w.reduce((s,x)=>s+x.lucro,0)/w.length}; });
 
-  return(<>
-    <ReportButton onGenerate={() => generateAnnualReportPdf({ year, rows: data })} />
-    <p style={{margin:"0 0 14px",fontSize:10,color:C.muted,letterSpacing:2,textTransform:"uppercase"}}>Dados Anuais · {year}</p>
+  const renderQuarterlyDre=()=>(
+    <div style={{background:"white",borderRadius:18,padding:"18px",marginBottom:14,boxShadow:"0 2px 16px rgba(0,0,0,0.06)",border:"1px solid " + C.border}}>
+      <button
+        type="button"
+        aria-expanded={dreExpanded}
+        aria-controls={`dre-gerencial-content-${year}`}
+        onClick={()=>setDreExpanded(expanded=>!expanded)}
+        style={{width:"100%",display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,margin:0,padding:0,border:0,background:"transparent",textAlign:"left",fontFamily:"inherit",cursor:"pointer"}}
+      >
+        <span style={{fontSize:10,color:C.muted,letterSpacing:2,textTransform:"uppercase"}}>DRE gerencial trimestral</span>
+        <span style={{fontSize:11,color:C.navyMid,fontWeight:"bold",whiteSpace:"nowrap"}}>{dreExpanded?"Recolher −":"Expandir +"}</span>
+      </button>
+      <p style={{margin:"5px 0 12px",fontSize:11,color:C.muted}}>Comparativo de janeiro a dezembro de {year}, com total anual.</p>
+      {dreExpanded && <div id={`dre-gerencial-content-${year}`}>
+      <div style={{overflowX:"auto",WebkitOverflowScrolling:"touch"}}>
+        <table style={{borderCollapse:"collapse",width:"100%",minWidth:730,fontSize:10}}>
+          <thead>
+            <tr style={{background:C.navyMid,color:"white"}}>
+              <th style={{textAlign:"left",padding:"10px 8px",minWidth:240,fontSize:9}}>INDICADOR</th>
+              {quarterlyDre.periods.map(period=>(
+                <th key={period.key} style={{textAlign:"right",padding:"10px 7px",whiteSpace:"nowrap",fontSize:9}}>{period.label}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {quarterlyDre.rows.map((row,index)=>{
+              const background=row.section
+                ? C.navyLight
+                : row.kind==="total"
+                  ? "#E8EEF5"
+                  : row.kind==="subtotal"
+                    ? "#F7F5F0"
+                    : index%2===0
+                      ? "white"
+                      : "#FCFBF8";
+              if(row.section){
+                return <tr key={row.key}><td colSpan={quarterlyDre.periods.length+1} style={{padding:"9px 8px",background, color:C.navyMid,fontWeight:"bold",fontSize:9,letterSpacing:0.3,borderBottom:"1px solid " + C.border}}>{row.label}</td></tr>;
+              }
+              return (
+                <tr key={row.key} style={{background,borderBottom:"1px solid " + C.border}}>
+                  <td style={{padding:"8px",color:row.unavailable?C.muted:C.text,fontWeight:row.kind==="total"||row.kind==="subtotal"?"bold":"normal",lineHeight:1.35}}>
+                    {row.label}
+                  </td>
+                  {quarterlyDre.periods.map((period,i)=>(
+                    <td key={period.key} style={{padding:"8px 7px",textAlign:"right",whiteSpace:"nowrap",color:row.unavailable?C.muted:row.kind==="total"?C.navyMid:C.text,fontWeight:row.kind==="total"||row.kind==="subtotal"?"bold":"normal"}}>
+                      {row.unavailable?"N/D":fmtBRL(row.values[i]||0)}
+                    </td>
+                  ))}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p style={{margin:"11px 0 0",fontSize:10,color:C.muted,lineHeight:1.5}}>
+        O pró-labore entra como despesa uma única vez: prevalece o lançamento identificado como pró-labore; na ausência dele, usa-se o mapa mensal. O DAS é deduzido por competência e excluído das categorias de despesas. INSS/IRRF são informativos; distribuição de lucros não é despesa.
+      </p>
+      <p style={{margin:"5px 0 0",fontSize:9,color:C.muted,lineHeight:1.45}}>
+        As categorias reproduzem os lançamentos cadastrados. Como o aplicativo ainda não separa custos diretos de despesas administrativas/financeiras, este demonstrativo é gerencial e não substitui uma DRE contábil.
+      </p>
+      </div>}
+    </div>
+  );
 
+
+  return(<>
+    <ReportButton onGenerate={() => generateAnnualReportPdf({ year, rows: data, empresa, socios })} />
+    <p style={{margin:"0 0 14px",fontSize:10,color:C.muted,letterSpacing:2,textTransform:"uppercase"}}>Dados Anuais · {year}</p>
     {year===2026 && <div style={{background:"white",borderRadius:18,padding:"18px",marginBottom:14,boxShadow:"0 2px 16px rgba(0,0,0,0.06)",border:`1px solid ${highIncome.status==="sujeito"?"#F0C7C1":C.border}`}}>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:10,marginBottom:14}}>
         <div>
@@ -259,6 +372,7 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
       {highIncome.status==="proximo" && <div style={{background:"#FFF8E8",borderRadius:11,padding:"9px 11px",marginTop:10,fontSize:10,color:"#8A641F",lineHeight:1.45}}>Faltam {fmtBRL(highIncome.thresholdRemaining)} para alcançar R$ 600.000 no cenário informado.</div>}
       <p style={{margin:"10px 0 0",fontSize:9,color:"#999",lineHeight:1.45}}>Este cálculo é uma estimativa gerencial e não substitui o cálculo oficial do IRPF.</p>
     </div>}
+    {renderQuarterlyDre()}
     {charts.map(renderChart)}
     <div style={{background:"white",borderRadius:18,padding:"18px",marginBottom:12,boxShadow:"0 2px 16px rgba(0,0,0,0.06)"}}>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:12}}>

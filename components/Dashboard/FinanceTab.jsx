@@ -1,20 +1,15 @@
 import { useState } from "react";
-import { MS, MoneyIn } from "../AppUI";
+import { MoneyIn } from "../AppUI";
+import { ReportButton } from "../Reports/ReportButton";
+import { filterLaunchTransactions } from "../../lib/transactionFilters";
 import { TxCard } from "../Transactions/TransactionCard";
 
-export function LancTab({monthTxs,allTxs,receitas,despesas,resultado,month,year,MONTHS,C,fmtBRL,saldoDia01In,setSaldoDia01In,commitSaldoDia01,openNew,openEdit,delTx,dividendSummary}){
+export function LancTab({monthTxs,allTxs,month,year,MONTHS,C,fmtBRL,saldoDia01In,setSaldoDia01In,commitSaldoDia01,openNew,openEdit,delTx,dividendSummary,onGeneratePdf}){
   const [search,setSearch]=useState("");
   const [showFilters,setShowFilters]=useState(false);
   const [period,setPeriod]=useState("mes");
   const [kind,setKind]=useState("todos");
-  const txDate = value => {
-    if (!value) return null;
-    const raw = String(value);
-    const d = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? new Date(`${raw}T12:00:00`) : new Date(raw);
-    return Number.isNaN(d.getTime()) ? null : d;
-  };
-  const baseTxs=period==="todos"?(allTxs||monthTxs):period==="ano"?(allTxs||monthTxs).filter(t=>txDate(t.data)?.getFullYear()===Number(year)):(allTxs||monthTxs).filter(t=>{const d=txDate(t.data);return d && d.getFullYear()===Number(year) && d.getMonth()===Number(month);});
-  const filteredTxs=baseTxs.filter(t=>(kind==="todos"||(kind==="distribuicao"?t.tipo==="distribuicao":t.tipo===kind))&&`${t.nome||""} ${t.especialidade||""} ${t.descricao||""} ${t.categoria||""} ${t.data||""}`.toLowerCase().includes(search.toLowerCase()));
+  const filteredTxs=filterLaunchTransactions(allTxs||monthTxs,{period,kind,search,month,year});
   return(<>
     <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:10}}>
       <button onClick={()=>openNew("receita")} style={{background:`linear-gradient(135deg,${C.navy},${C.navyMid})`,border:"none",borderRadius:16,padding:"16px",color:"white",fontSize:15,fontFamily:"inherit",fontWeight:"700",cursor:"pointer",boxShadow:"0 4px 18px rgba(15,30,53,0.3)"}}>💰 + Receita</button>
@@ -48,20 +43,18 @@ export function LancTab({monthTxs,allTxs,receitas,despesas,resultado,month,year,
         </div>)}
       </div>}
     </div>
-    <div style={{background:"white",borderRadius:14,padding:"12px 16px",marginBottom:14,display:"flex",gap:12,boxShadow:"0 1px 8px rgba(0,0,0,0.05)"}}>
-      <MS label="Receitas" value={receitas} color={C.navyMid} f={fmtBRL}/>
-      <div style={{width:1,background:C.border}}/>
-      <MS label="Despesas" value={despesas} color={C.red} f={fmtBRL}/>
-      <div style={{width:1,background:C.border}}/>
-      <MS label="Resultado" value={resultado} color={resultado>=0?C.navyMid:C.red} f={fmtBRL}/>
-    </div>
     <div style={{margin:"0 0 12px",display:"grid",gap:8}}>
       <label style={{fontSize:10,color:C.muted,letterSpacing:2,textTransform:"uppercase"}}>Pesquisar Lançamento</label>
       <input aria-label="Pesquisar Lançamento" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Pesquisar por nome, categoria ou descrição..." style={{width:"100%",boxSizing:"border-box",background:"white",border:`1px solid ${C.border}`,borderRadius:12,padding:"12px 14px",fontSize:13,fontFamily:"inherit",color:C.text}}/>
       <button aria-expanded={showFilters} onClick={()=>setShowFilters(v=>!v)} style={{display:"flex",justifyContent:"space-between",alignItems:"center",background:"white",border:`1px solid ${C.border}`,borderRadius:11,padding:"10px 12px",fontFamily:"inherit",fontSize:12,color:C.navyMid,cursor:"pointer"}}>⚙ Filtros <span>{showFilters?"▲ Recolher":"▼ Expandir"}</span></button>
-      {showFilters&&<div style={{background:"white",border:`1px solid ${C.border}`,borderRadius:12,padding:12,display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}><div><label style={{display:"block",fontSize:10,color:C.muted,marginBottom:5}}>Período</label><select value={period} onChange={e=>setPeriod(e.target.value)} style={{width:"100%",padding:9,borderRadius:9,border:`1px solid ${C.border}`,fontFamily:"inherit",background:"white"}}><option value="mes">Mês selecionado</option><option value="ano">Ano selecionado</option><option value="todos">Todos os períodos</option></select></div><div><label style={{display:"block",fontSize:10,color:C.muted,marginBottom:5}}>Tipo de Lançamento</label><select value={kind} onChange={e=>setKind(e.target.value)} style={{width:"100%",padding:9,borderRadius:9,border:`1px solid ${C.border}`,fontFamily:"inherit",background:"white"}}><option value="todos">Todos</option><option value="receita">Receitas</option><option value="despesa">Despesas</option><option value="distribuicao">Distribuição de lucro</option></select></div><button onClick={()=>{setPeriod("mes");setKind("todos");setSearch("")}} style={{gridColumn:"1 / -1",padding:8,border:0,borderRadius:9,background:C.navyLight,color:C.navyMid,fontFamily:"inherit"}}>Limpar filtros</button></div>}
+      {showFilters&&<div style={{background:"white",border:`1px solid ${C.border}`,borderRadius:12,padding:12,display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}><div><label style={{display:"block",fontSize:10,color:C.muted,marginBottom:5}}>Período</label><select aria-label="Período" value={period} onChange={e=>setPeriod(e.target.value)} style={{width:"100%",padding:9,borderRadius:9,border:`1px solid ${C.border}`,fontFamily:"inherit",background:"white"}}><option value="mes">Mês selecionado</option><option value="ano">Ano selecionado</option><option value="todos">Todos os períodos</option></select></div><div><label style={{display:"block",fontSize:10,color:C.muted,marginBottom:5}}>Tipo de Lançamento</label><select aria-label="Tipo de Lançamento" value={kind} onChange={e=>setKind(e.target.value)} style={{width:"100%",padding:9,borderRadius:9,border:`1px solid ${C.border}`,fontFamily:"inherit",background:"white"}}><option value="todos">Todos</option><option value="receita">Receitas</option><option value="despesa">Despesas</option><option value="distribuicao">Distribuição de lucro</option></select></div><button onClick={()=>{setPeriod("mes");setKind("todos");setSearch("")}} style={{gridColumn:"1 / -1",padding:8,border:0,borderRadius:9,background:C.navyLight,color:C.navyMid,fontFamily:"inherit"}}>Limpar filtros</button></div>}
     </div>
-    <p style={{margin:"0 0 10px",fontSize:10,color:C.muted,letterSpacing:2,textTransform:"uppercase"}}>{period==="mes"?`${MONTHS[month]} ${year}`:period==="ano"?`Ano ${year}`:"Todos os períodos"} · {filteredTxs.length} registros</p>
+    <ReportButton
+      label="Gerar PDF"
+      filename="contabilidade-pj-lancamentos.pdf"
+      onGenerate={() => onGeneratePdf(filteredTxs)}
+    />
+    <p data-testid="launches-filtered-count" data-count={filteredTxs.length} style={{margin:"0 0 10px",fontSize:10,color:C.muted,letterSpacing:2,textTransform:"uppercase"}}>{period==="mes"?`${MONTHS[month]} ${year}`:period==="ano"?`Ano ${year}`:"Todos os períodos"} · {filteredTxs.length} registros</p>
     {filteredTxs.length===0
       ?<div style={{background:"white",borderRadius:18,padding:"36px 20px",textAlign:"center",border:"1px dashed #E0D8CE"}}>
         <p style={{fontSize:36,margin:0}}>📋</p>

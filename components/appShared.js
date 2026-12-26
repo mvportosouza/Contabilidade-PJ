@@ -7,7 +7,7 @@ const LOGO = "/assets/logo-horizontal.jpeg";
 
 /* ─── Constants ─────────────────────────────────── */
 const MONTHS = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
-const TIPOS_DESP = ["DAS","DARF (INSS + IRRF PF)","Pró-Labore","Taxa","Imposto","Conta","Contabilidade","Escritório Virtual","Material","Outros"];
+const TIPOS_DESP = ["DAS","DARF (INSS + IRRF PF)","Pró-Labore","Taxa","Imposto","Conta Bancária","Contabilidade","Escritório Virtual","Material","Outros"];
 const TIPOS_REC  = ["Recebimento de Clientes","Estorno"];
 const ESPS       = ["Endodontia","Ortodontia"];
 const SAL_MIN    = getSalarioMinimo;
@@ -138,7 +138,7 @@ const sortFavorites = list => [...(Array.isArray(list) ? list : [])].sort((a,b)=
 });
 
 /* ══════════════════════════════════════════════════ */
-function getPreviousMonthPayables({txs, effectivePlMap, plManualMap = {}, accountingPlMap = {}, ctbMap, irrfMap, year, month, calcTributacao, calcIRRF, dasPaidMap = {}, activityStartDate}) {
+function getPreviousMonthPayables({txs, effectivePlMap, plManualMap = {}, accountingPlMap = {}, ctbMap, year, month, calcTributacao, calcIRRF, dasPaidMap = {}, activityStartDate}) {
   const previous = new Date(Number(year), Number(month) - 1, 1);
   const py = previous.getFullYear();
   const pm = previous.getMonth();
@@ -162,7 +162,6 @@ function getPreviousMonthPayables({txs, effectivePlMap, plManualMap = {}, accoun
     effectivePlMap: effectivePlMap || {},
     plManualMap,
     accountingPlMap,
-    irrfMap,
     calcRecommendedPL,
     calcINSS,
     calcIRRF,

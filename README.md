@@ -4,17 +4,22 @@ Aplicativo de gestão financeira para dentista PJ (Simples Nacional).
 
 ## Tecnologias
 
-- Next.js 16.3.3
+- Node.js 24
+- Next.js 16.5.3
 - React 19.3.1
 - React DOM 19.3.1
-- Recharts 3.10.1
+- Recharts 3.11.3
 - Supabase Auth
+- Supabase JavaScript SDK 2.121.0
 - Supabase PostgreSQL
 - Row Level Security (RLS)
 - localStorage como cache offline por usuário
 - PWA
-- ESLint 9.39.4
-- Vitest 4.1.12
+- ESLint 10.17.0
+- Vitest 5.1.2
+- Deno 2.9.10 para validar a Edge Function
+
+As versões instaladas são controladas pelo `package-lock.json`. Não faça downgrade de dependências para silenciar avisos de peer dependency sem antes validar compatibilidade, lint, testes e build.
 
 ## Arquitetura de persistência e sincronização
 
@@ -44,6 +49,7 @@ O aplicativo não sobrescreve silenciosamente uma versão mais nova da nuvem. Em
 - As variáveis `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` e `NEXT_PUBLIC_SITE_URL` são configuradas por ambiente.
 - Nunca colocar `service_role` ou outro segredo em variável `NEXT_PUBLIC_*`.
 - A proteção contra senhas vazadas depende do recurso disponível no plano do Supabase; no plano gratuito utilizado neste projeto, esse recurso não é ativado.
+- A API de observabilidade aplica um limite local por IP, com janela curta e hash SHA-256 do endereço. O limite é best-effort por instância serverless; não substitui um rate limit global compartilhado.
 
 ## PWA e funcionamento offline
 
@@ -88,20 +94,22 @@ Acesse `http://localhost:3000`.
 npm run lint
 npm test
 npm run build
+deno check supabase/functions/delete-account/index.ts
 ```
 
 ## CI / GitHub Actions
 
-O CI utiliza Node.js 24 e valida:
+O CI utiliza Node.js 24 e Deno 2.9.10 e valida:
 
 1. instalação com `npm ci`;
 2. ESLint;
 3. testes unitários;
 4. build de produção;
 5. reprodutibilidade do lockfile;
-6. auditoria de dependências com severidade alta.
+6. tipagem/imports da Edge Function `delete-account`;
+7. auditoria de dependências com severidade alta.
 
-O workflow de reparo de dependências também executa testes, build e auditoria antes de sincronizar o `package-lock.json`.
+O workflow de reparo de dependências é manual e não grava alterações no repositório. Qualquer mudança em `package.json` ou `package-lock.json` precisa entrar por Pull Request revisada.
 
 ## Vercel e separação de ambientes
 
@@ -128,10 +136,11 @@ Depois de alterar variáveis da Vercel, gere um novo deployment para que a build
 - **Lote Q — Final Hardening & Release QA:** `docs/LOTE_Q_FINAL_HARDENING.md`
 - **Supabase Migration Ledger:** `docs/SUPABASE_MIGRATION_LEDGER.md`
 - **Fase 5 — Refatoração, performance, CSP e documentação:** `docs/FASE_5_REFACTOR_PERFORMANCE_CSP.md`
+- **Compatibilidade e restrições dos planos gratuitos:** `docs/PLATFORM_FREE_LIMITS_AND_COMPATIBILITY.md`
 
 ## Observações
 
-- O layout e a estrutura visual da aplicação não fazem parte deste lote de documentação.
+- O layout e a estrutura visual da aplicação não fazem parte deste lote de manutenção.
 - O estado financeiro permanece armazenado como documento JSON em `app_state`.
 - A resolução de conflitos continua explícita para evitar perda silenciosa de dados.
-- O motor tributário não foi alterado pelo Lote P.
+- O motor tributário não foi alterado por este lote.

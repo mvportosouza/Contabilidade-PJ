@@ -106,7 +106,7 @@ The prior baseline recorded no `TRUNCATE`, `TRIGGER`, or `REFERENCES` privileges
 
 ## 6. Production migration history vs repository
 
-The production migration history contains **20 applied entries**, verified live on 2026-12-23 after the read-only analytics refinement:
+The production migration history contains **23 applied entries**, verified live on 2026-12-24 after the DARF retirement migrations:
 
 | Production version | Production migration name | Repository correspondence / current status |
 |---|---|---|
@@ -130,6 +130,9 @@ The production migration history contains **20 applied entries**, verified live 
 | `20261126103509` | `remove_nfse_automation_artifacts` | production-applied cleanup; matching SQL file: `supabase/migrations/20261126103509_remove_nfse_automation_artifacts.sql` |
 | `20261209213749` | `lote_03_distributed_edge_rate_limit` | Lote 03 production release; corresponding repository SQL: `supabase/migrations/20261209205522_lote_03_distributed_edge_rate_limit.sql` (Supabase generated a distinct remote timestamp) |
 | `20261221224744` | `refine_read_only_analytics_received_state` | `supabase/migrations/20261221224744_refine_read_only_analytics_received_state.sql` — original Production-applied SQL restored from PR #129; equivalent QA migration is recorded separately as `20261221224724`. |
+| `20261224135837` | `reconcile_financial_analytics_views` | `supabase/migrations/20261224125200_reconcile_financial_analytics_views.sql` — applied to Production; Supabase generated a distinct remote timestamp. |
+| `20261224165112` | `remove_darf_document_reconciliation` | `supabase/migrations/20261224141000_remove_darf_document_reconciliation.sql` — applied to Production; Supabase generated the remote timestamp at apply time. |
+| `20261224165117` | `retire_darf_documents_bucket` | `supabase/migrations/20261224142016_retire_darf_documents_bucket.sql` — applied to Production; idempotently confirms that the four owner policies remain absent. |
 
 ### Cleanup migration — important operational note
 
@@ -146,10 +149,6 @@ The SQL file included in this repository upload pack is provided solely to resto
 
 These are immutable historical records. Do not rename or rewrite files/migration history to make them appear sequential. Use new forward migrations for future changes.
 
-### QA branch note — environment-specific migration source
-
-The Production-only SQL file `supabase/migrations/20261221224744_refine_read_only_analytics_received_state.sql` is retained on `main` as the exact source of the migration applied to Production. It is intentionally not copied into the QA migration directory: QA already has the equivalent schema definition registered and applied under its own version `20261221224724_refine_read_only_analytics_received_state.sql`. Do not add or apply the Production timestamp to QA. This preserves independent migration ledgers for the two Supabase projects.
-
 ---
 
 ## 7. Baseline and reconciliation rules
@@ -158,7 +157,7 @@ The baseline consists of production schema state, production migration history, 
 
 The production cleanup verification confirmed that `public.nfse_automation_runs` and `public.consume_nfse_otp(uuid)` no longer exist. `public.app_state` remained present with 3 rows at the time of verification; `public.profiles` remained present. The Edge Function `delete-account` was confirmed ACTIVE (version 10, `verify_jwt=true`) on 2026-12-04.
 
-Security advisor: one warning remains for Leaked Password Protection in Supabase Auth. Performance advisor: no findings. Health advisor: no findings. No changes to these settings were made by the NFS-e cleanup.
+Historical advisor note for the NFS-e cleanup checkpoint: the Auth warning for Leaked Password Protection remained enabled as a known limitation. The current accepted status of Auth and the private rate-limit table is recorded in Section 15. No changes to these settings were made by the NFS-e cleanup.
 
 ---
 
@@ -389,185 +388,109 @@ No SQL, migration history, table, row, Auth user, Edge Function, Supabase settin
 
 ---
 
-## 15. Lote 13 — read-only analytics layer (QA only, 2026-12-20)
+## 15. Accepted security constraints — Free plan and backend-only rate-limit table (2026-12-23)
 
-### Environment and scope
+This section records two reviewed, intentional conditions in both Production (`qthvrxnldlttvyspnesc`) and QA (`iuthzochhxqhqawvymvu`). Routine security-advisor remediation must not change either condition automatically.
 
-- Supabase project: `contabilidade-pj-qa`
-- Project ref: `iuthzochhxqhqawvymvu`
-- Database: PostgreSQL 17
-- Production project `qthvrxnldlttvyspnesc` was not modified.
-- No production records were copied into QA.
-- No application layout, client code, authentication flow, or financial records were changed.
+### 15.1 Leaked Password Protection — unavailable on the Free plan
 
-### QA migration records
+- Supabase Auth Leaked Password Protection remains **disabled** in Production and QA.
+- This is a **plan limitation**: Supabase documents that leaked-password protection is available on the Pro plan and above; it is not included in the Free plan. References: [Supabase Password security](https://supabase.com/docs/guides/auth/password-security) and [Supabase pricing](https://supabase.com/pricing).
+- The resulting `auth_leaked_password_protection` Security Advisor warning is expected and accepted while the projects remain on the Free plan.
+- Do not attempt to enable this setting or treat the warning as an actionable defect while the plan remains Free. Revisit it only after an explicit plan upgrade and security review.
 
-The QA remote migration ledger now contains five entries. The first three are the earlier QA bootstrap and Lote 03 entries. The two new forward migrations are:
+### 15.2 `private.edge_rate_limits` — RLS enabled with no policy by design
 
-| QA version | Migration name | Repository SQL |
+- Row Level Security remains **enabled**, and the table intentionally has **no RLS policy** in either environment.
+- This is **not a Free-plan limitation**. It is an intentional least-privilege design for a backend-only table. No direct schema usage or table privileges are granted to `anon`, `authenticated`, or `service_role`.
+- The only supported access path is `public.consume_edge_rate_limit(text, integer, integer)`: a `SECURITY DEFINER` RPC with an empty `search_path`, whose EXECUTE privilege is granted only to `service_role`. The Edge Function calls this RPC after validating the caller's JWT.
+- With RLS enabled and no policy, direct row access is denied by default. The absence of a policy must not be “fixed” by adding a broad policy or direct table grants.
+- The `rls_enabled_no_policy` informational Security Advisor finding for this table is therefore expected and accepted. Reconsider only if the architecture changes through a separately reviewed security design and forward migration.
+
+### 15.3 Live verification — 2026-12-23
+
+Read-only checks against both Supabase projects confirmed:
+
+- `private.edge_rate_limits`: RLS enabled; policy count = 0.
+- No `USAGE` on schema `private` and no direct table privileges for `anon`, `authenticated`, or `service_role`.
+- `public.consume_edge_rate_limit`: SECURITY DEFINER, empty `search_path`; EXECUTE denied to `anon` and `authenticated`, allowed to `service_role`.
+- Both projects report the expected Auth warning and the informational RLS-without-policy finding. Performance and health checks completed without findings.
+- Both projects remain `ACTIVE_HEALTHY`.
+
+These are accepted, documented conditions, not open remediation tasks. Preserve them during future audits, migrations, dependency work, and automated maintenance unless an explicitly reviewed decision changes the plan or access architecture.
+
+---
+
+## 16. Financial analytics reconciliation and private DARF evidence storage — QA and Production (2026-12-24)
+
+The migration source is `supabase/migrations/20261224125200_reconcile_financial_analytics_views.sql`.
+
+- QA project `iuthzochhxqhqawvymvu`: applied successfully. Supabase recorded remote migration version `20261224135320 / reconcile_financial_analytics_views`; the remote timestamp differs from the repository filename because the migration was applied later.
+- Production project `qthvrxnldlttvyspnesc`: applied and recorded as remote version `20261224135837 / reconcile_financial_analytics_views`; the remote timestamp differs from the repository filename. The production views `analytics.das_payments` and `analytics.monthly_inputs` were confirmed present during the DARF retirement review.
+- `analytics.das_payments` now derives cash payments from `pj_tx2` DAS expense transactions using the same payment-month-to-previous-competence convention used by the application, while preserving unmatched manual payment records.
+- `analytics.monthly_inputs` now emits one effective pro-labore row per competence. Identical calculated/manual copies are represented once and marked `calculated_equals_manual_copy`; genuine manual overrides retain the legacy `pro_labore_manual_override` source identifier.
+- QA synthetic verification returned DAS cash records with expected competence, payment month, amount, paid flag, and `record_source=transaction`. The synthetic transaction array was restored to empty after the test.
+- QA synthetic verification seeded identical calculated/manual pro-labore values for April–July 2026. The view returned four rows (not eight) and marked all four as identical copies. The temporary manual map was reset to its prior empty state.
+- Private Storage bucket `darf-documents` was created with a 15 MiB object limit and PDF/JPEG/PNG allowlist. Four policies scope select, insert, update, and delete to the authenticated user's first-level folder. No document objects were created during verification.
+- Both analytics views retain `security_invoker=true` and `security_barrier=true`. Their existing column order and types were preserved; the new monthly-input diagnostic columns are appended.
+- QA post-migration read-only checks found no duplicate pro-labore competence rows. The security issue list still shows only the accepted Free-plan Leaked Password Protection warning; no new security warning was surfaced for this migration.
+
+The analytics schema migration is present in Production as documented above. Preserve the accepted constraints in Section 15: do not enable Leaked Password Protection on the Free plan and do not add a policy to `private.edge_rate_limits`.
+
+---
+
+## 18. Retirement of DARF documentary reconciliation (2026-12-24)
+
+At the user's request, the documentary DARF reconciliation UI, calculation snapshot, metadata model, and private document bucket were retired.
+
+- The application now displays only automatically calculated INSS and IR (IRRF PF) in the Taxation panel; the IR value is read-only and uses the existing tax engine.
+- The historical pro-labore maps and financial transactions are intentionally preserved without value changes.
+- Backup schema advances to v11. The v10 DARF metadata key remains accepted as a legacy input but is discarded during normalization; new backups do not export this retired feature.
+- The retirement migrations are `supabase/migrations/20261224141000_remove_darf_document_reconciliation.sql` and `supabase/migrations/20261224142016_retire_darf_documents_bucket.sql`. It fails closed if any object is present, drops the four owner policies, and removes the unused app-state key. Direct SQL deletion of the bucket is blocked by Supabase Storage; the bucket remains private, empty, and without access policies pending deletion through the Storage management API/dashboard.
+- Before cleanup, Production and QA had 0 records under `pj_darf_reconciliation` and 0 objects in `darf-documents`. Production retirement migrations are recorded as `20261224165112 / remove_darf_document_reconciliation` and `20261224165117 / retire_darf_documents_bucket`; QA retirement migrations are recorded as `20261224141940` and `20261224142016` respectively. Post-migration Production verification confirmed 0 legacy state rows, 0 bucket objects, and 0 of the four DARF owner policies. QA policies were also removed.
+- Existing analytics fixes from PR #166 remain in place: `analytics.das_payments` derives payments from transactions; `analytics.monthly_inputs` deduplicates identical pro-labore map copies.
+
+---
+
+## Appendix B — QA-only analytics and authenticated export bridge (2026-12-20/21)
+
+This appendix records the independent QA database changes. These migrations and the export page are **QA-only** and must not be applied to Production without a separately reviewed release.
+
+### QA migration ledger
+
+| QA remote version | Migration name | Repository file |
 |---|---|---|
 | `20261220124511` | `create_read_only_analytics_layer` | `supabase/migrations/20261220124511_create_read_only_analytics_layer.sql` |
 | `20261220124635` | `fix_das_payment_analytics_keys` | `supabase/migrations/20261220124635_fix_das_payment_analytics_keys.sql` |
+| `20261221010556` | `export_authenticated_analytics_bundle` | `supabase/migrations/20261221010556_export_authenticated_analytics_bundle.sql` |
+| `20261221224724` | `refine_read_only_analytics_received_state` | `supabase/migrations/20261221224724_refine_read_only_analytics_received_state.sql` |
 
-These entries are QA-only. They must not be marked as applied in production or copied into the production ledger without a separate review and production rollout.
+The Production counterpart remains `20261221224744` and is recorded only in Section 6. Keep these two migration ledgers separate. The QA `supabase/config.toml` must continue to target `iuthzochhxqhqawvymvu`; Production `main` continues to target `qthvrxnldlttvyspnesc`.
 
-### Analytics schema and views
+### QA analytics projection
 
-The migration creates a separate `analytics` schema. It is not added to the Supabase Data API exposed-schema configuration. The views are ordinary, non-updatable views and use `security_invoker = true`, so the underlying `public.app_state` row-level security policy is applied to authenticated callers.
+QA provides five read-only views in the `analytics` schema:
 
-| View | Purpose |
-|---|---|
-| `analytics.transactions` | Financial transaction projection with date, amount, type, category, received status and invoice/accounting flags |
-| `analytics.monthly_financial_summary` | Monthly totals, received vs outstanding revenue, expenses, distributions and app-aligned result calculations |
-| `analytics.monthly_inputs` | Monthly payroll map, manual payroll override, accounting cost, IRRF override and opening-balance inputs |
-| `analytics.das_payments` | DAS payment status, payment month, paid principal, CPP share and available tax calculation metadata; supports multiple payments per competence |
-| `analytics.pf_other_income_annual` | Annual numeric PF other-income inputs and tax flags |
+- `analytics.transactions`
+- `analytics.monthly_financial_summary`
+- `analytics.monthly_inputs`
+- `analytics.das_payments`
+- `analytics.pf_other_income_annual`
 
-The projection intentionally excludes patient/client names, personal contact details, CPF/CNPJ, invoice numbers, addresses and free-text descriptions. The source `public.app_state` remains unchanged.
+The views preserve the underlying `public.app_state` RLS with `security_invoker=true` and `security_barrier=true`. The schema is not added to the Data API exposed-schema list. Authenticated users receive SELECT only on the approved views; anonymous access is not granted. The projection excludes patient/client identity and free-text transaction descriptions.
 
-### Permission and RLS verification
+### Authenticated CSV export bridge — QA only
 
-Live QA checks after the migrations confirmed:
+The QA-only route `/analytics-export` calls `public.export_analytics_bundle()` through the already-authenticated browser session and produces five CSV downloads locally. The RPC is `SECURITY INVOKER`, requires `auth.uid()`, enables row security, filters every view by the signed-in user, removes `user_id` from output and grants EXECUTE only to `authenticated`.
 
-- RLS remains enabled on `public.app_state` and `public.profiles`.
-- `authenticated` has SELECT on the analytics views and no INSERT, UPDATE or DELETE privileges.
-- `anon` has no USAGE on schema `analytics` and no SELECT on its views.
-- Every analytics view has `security_invoker=true`.
-- An authenticated-role simulation with the QA user's JWT subject could query the views and saw only the row set permitted by the underlying `app_state` policy.
-- A Supabase issue scan found no new analytics-layer security or performance finding. The pre-existing Auth warning `auth_leaked_password_protection` remains.
+The export page verifies the exact QA Supabase project and blocks Production. It does not persist files in Storage, create a server-side export table, transfer Production data or create an automatic Data connector. CSVs must be uploaded manually to the Data tool when analysis is needed.
 
-### QA data availability at verification
+### QA-only E2E coverage
 
-The QA application state had no transaction rows. The view row counts were:
+- `tests/unit/analytics-export.test.js` validates the five-view export contract, excludes `user_id`, rejects malformed RPC responses and checks CSV escaping.
+- `tests/e2e/qa-real.spec.js` runs the authenticated export scenario only on the QA Preview target. The read-only guard permits only the exact `POST /rest/v1/rpc/export_analytics_bundle` request on `iuthzochhxqhqawvymvu.supabase.co`; other non-read-only requests remain blocked.
+- `tests/e2e/qa-isolated.spec.js` contains the synthetic backup and offline/cloud synchronization checks. It verifies restoration of company and partner fields, encrypted backup version and server-side persistence after removing the local snapshot.
 
-| View | Rows |
-|---|---:|
-| `analytics.transactions` | 0 |
-| `analytics.monthly_financial_summary` | 0 |
-| `analytics.monthly_inputs` | 9 |
-| `analytics.das_payments` | 0 |
-| `analytics.pf_other_income_annual` | 0 |
+### Environment safety boundary
 
-This is a structural and permission validation, not a financial reconciliation. Production data was not copied to QA, so transaction calculations still need test data or a separately approved safe dataset before they can be compared end-to-end.
-
-### Remaining Data connection boundary
-
-The Supabase connector can query the QA views directly from this ChatGPT session. This does not create a separate persistent native source connection inside the Data analytics plugin, nor a scheduled refresh or dashboard. Any further Data-side publishing/refresh integration requires a supported source connection or an explicitly approved server-side bridge; no credentials or production data were exported for this phase.
-
-
----
-
-## 16. Lote 14 — authenticated analytics export bridge (QA only, 2026-12-20/21)
-
-### Scope and migration
-
-- Supabase QA project: `contabilidade-pj-qa` (`iuthzochhxqhqawvymvu`).
-- Remote migration version: `20261221010556`, name `export_authenticated_analytics_bundle`.
-- Repository SQL: `supabase/migrations/20261221010556_export_authenticated_analytics_bundle.sql`.
-- Production project `qthvrxnldlttvyspnesc` was not accessed or modified.
-- The five existing analytics views were not changed.
-- No data rows were inserted, updated, or deleted by this migration.
-
-### RPC security model
-
-The migration adds `public.export_analytics_bundle()` as a narrow read-only RPC:
-
-- `SECURITY INVOKER`, not `SECURITY DEFINER`.
-- `search_path = ''` and `row_security = on`.
-- Rejects calls when `auth.uid()` is null.
-- Filters every view explicitly by `user_id = auth.uid()`.
-- Removes `user_id` from every exported record.
-- Grants EXECUTE only to `authenticated`; `anon`, `PUBLIC`, and `service_role` do not receive EXECUTE.
-- Reads only the five approved `analytics` views. It does not expose `analytics` itself in Supabase Data API settings, and does not read `public.app_state` directly in the RPC body.
-
-### Verification
-
-- Catalog inspection: `prosecdef = false`, `search_path = ""`, `row_security = on`.
-- Privileges: `anon_can_execute = false`, `authenticated_can_execute = true`, `service_role_can_execute = false`.
-- Authenticated-role database simulation with a synthetic QA JWT claim ran as `current_user = authenticated`, where `rolbypassrls = false`; the test account returned 9 baseline monthly-input rows and zero rows for empty transaction/DAS views.
-- A different synthetic user UUID returned zero transactions and zero monthly-input rows.
-- The test confirmed `user_id` is absent from exported records.
-- Security advisor scan introduced no new finding. Existing findings remain: the accepted leaked-password-protection warning and the existing informational `private.edge_rate_limits` RLS/no-policy notice.
-
-The role simulation verifies the database invocation context and RLS behavior, but is not a substitute for the end-to-end browser session test against the Vercel Preview.
-
-### Browser export page and Data workflow
-
-- Added `pages/analytics-export.js`, a separate page at `/analytics-export`; the existing application layout and home screen are unchanged.
-- The page accepts only the exact QA Supabase hostname `iuthzochhxqhqawvymvu.supabase.co`; it blocks any other environment.
-- It uses the logged-in browser session and calls the RPC through the existing publishable-key Supabase client.
-- It generates five CSV downloads locally in the browser. The CSV contract is defined in `lib/analyticsExport.js`; unit tests cover view inventory, removal of `user_id`, malformed payloads and CSV escaping.
-- The files are not written to Supabase Storage or server logs. They must be attached manually to Data.
-- This is a secure manual export bridge, not a persistent native Supabase source connection or automatic Data refresh.
-- The QA data remains synthetic/baseline only: monthly_inputs has 9 rows; the other four views currently have zero rows.
-
-
-### End-to-end verification completed
-
-The final Preview deployment for commit `e06206642feacfdf0574192d754b01c91366a630` passed the read-only E2E workflow:
-
-- Vercel Preview deployment and CSP were verified against QA project `iuthzochhxqhqawvymvu`; Production Supabase origin was not present.
-- CI passed ESLint, all 84 unit tests, production build, dependency audit and lockfile reproducibility.
-- Playwright result: **10 passed (12.5s)**.
-- The added test authenticated through the browser, opened `/analytics-export`, invoked `export_analytics_bundle` and downloaded all five CSV files.
-- The read-only network guard allowed only the exact QA RPC POST at `/rest/v1/rpc/export_analytics_bundle` plus the existing authentication and sanitized observability endpoints; no other Supabase/app write attempt was recorded.
-- Preview URL: `https://contabilidade-pj-git-feat-qa-analytics-laye-1dc477-mvportosouza.vercel.app/analytics-export`.
-
-This validates the manual QA export bridge end-to-end. It does not create a native persistent Data connector or automatic refresh. Production remains unchanged.
-
-
----
-
-## 17. Lote 15 — camada analítica read-only em Production (2026-12-21)
-
-### Escopo e execução
-
-- Supabase Production: `qthvrxnldlttvyspnesc`.
-- Migration registrada em Production: `20261221224744`, `refine_read_only_analytics_received_state`.
-- QA recebeu a mesma definição SQL para validação; a execução pelo conector registrou a versão `20261221224724`.
-- Criado/atualizado o schema privado `analytics` com cinco views: `transactions`, `monthly_financial_summary`, `monthly_inputs`, `das_payments` e `pf_other_income_annual`.
-- Nenhuma linha de `public.app_state` foi inserida, atualizada ou excluída.
-- Nenhuma configuração de autenticação, Storage, Data API expostos ou layout do aplicativo foi alterada.
-
-### Segurança
-
-- Todas as cinco views usam `security_invoker = true` e `security_barrier = true`.
-- `authenticated` recebe somente SELECT nas views; `anon` e `service_role` não recebem SELECT nem USAGE no schema.
-- O RLS de `public.app_state` permanece habilitado.
-- Teste sob a role `authenticated`, com o JWT subject da conta autorizada, retornou os 308 lançamentos.
-- Simulação com outro UUID retornou zero lançamentos.
-- As views permanecem no schema `analytics`; a lista de schemas expostos da Data API não foi modificada.
-
-### Correção semântica de recebimento
-
-- Receita com `recebido = true`: `received`.
-- Receita com `recebido = false`: `outstanding`.
-- Receita sem boolean explícito: `legacy_unclassified`, com `is_received = NULL`.
-- O resumo mensal agora separa `revenue_unclassified`; assim, receita legada não é presumida como recebida nem como pendente.
-- Fórmula de reconciliação: `revenue_total = revenue_received + revenue_outstanding + revenue_unclassified`.
-
-### Verificação dos dados da conta autorizada
-
-- 308 lançamentos: 246 receitas, 46 despesas e 16 distribuições.
-- Recebimento de receitas: 46 explicitamente recebidas, 3 explicitamente pendentes e 197 legadas sem flag explícita.
-- Nenhuma data ou valor ausente na projeção; período observado de 2026-04-20 a 2026-12-24. A data futura foi preservada.
-- 9 competências no resumo financeiro mensal.
-- 24 parâmetros mensais válidos: 9 entradas de pró-labore calculado, 4 substituições manuais de pró-labore, 9 custos contábeis e 2 saldos iniciais; o mapa manual de IRRF está vazio no estado atual.
-- 2 eventos de pagamento DAS e 1 registro anual de outros rendimentos PF.
-- O total de receitas da projeção reconcilia com os três estados de recebimento: R$ 182.050,25 = R$ 36.411,00 recebidas + R$ 3.323,00 pendentes + R$ 142.316,25 não classificadas.
-
-### Advisor e limites da conexão
-
-- Security advisor não apontou novos problemas decorrentes da camada. Permanecem os avisos preexistentes: proteção contra senhas vazadas desativada e aviso informativo da tabela `private.edge_rate_limits`.
-- Performance advisor sem novos apontamentos.
-- O conector Supabase disponível nesta sessão executa consultas diretamente no banco, sem exportação CSV. Consultas analíticas devem usar somente as views `analytics` e filtrar explicitamente a conta autorizada.
-- Isso permite leitura atualizada sob demanda nesta conversa; não configura uma fonte nativa persistente do Data, sincronização em segundo plano nem atualização agendada.
-- Conexões MCP personalizadas do ChatGPT não estão disponíveis no plano atual. Nenhuma credencial de banco, `service_role` ou chave privilegiada foi adicionada ao aplicativo ou a um cliente externo.
-
-### QA/main ancestry reconciliation — 2026-12-23
-
-The `main` commit `84bbe554193488a5dc18b07f017188fc2da06621` adds the GitHub Deployments API fallback used by the Preview E2E workflow when Vercel omits its feedback URL. The QA branch already contains the same implementation from its earlier QA workflow hardening; `.github/workflows/e2e-preview.yml` is byte-identical between `main` and `qa`. This note records that the commit is integrated into QA ancestry without changing the QA workflow, Supabase target, or migration files.
-
-## QA branch lineage — 2026-12-23
-
-The QA branch has incorporated the current Production `main` history through a two-parent merge commit. Main revision: `d9d8e53f953e590fe8d4b3c1d09f594e06b768aa`. QA keeps its own Supabase project reference and QA-specific migration timestamp `20261221224724`; Production migration `20261221224744` remains exclusive to `main`.
+Do not copy the QA `supabase/config.toml` into `main`. Do not apply the four QA migrations to Production merely to make the histories look identical. Do not copy Production financial records into QA. Any promotion of an analytics feature from QA to Production requires a separately reviewed migration and rollout.
