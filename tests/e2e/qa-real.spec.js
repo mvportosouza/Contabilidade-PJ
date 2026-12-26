@@ -195,6 +195,7 @@ test.describe('E2E produção — somente leitura', () => {
     const planningTab = nav.getByText('Planejamento PF', { exact: true }).locator('..')
     await planningTab.click()
     await expect(page.getByPlaceholder('Pesquisar despesa...')).toBeVisible()
+    await page.getByRole('button', { name: 'Visão anual' }).click()
     await expect(page.getByTestId('pf-expenses-panel')).toHaveAttribute('data-loaded', 'true', { timeout: 15_000 })
     const paymentDates = await page.getByTestId('pf-expense-row').evaluateAll(rows => rows.map(row => row.getAttribute('data-payment-date')).filter(Boolean))
     expect(paymentDates).toEqual([...paymentDates].sort((a, b) => b.localeCompare(a)))
