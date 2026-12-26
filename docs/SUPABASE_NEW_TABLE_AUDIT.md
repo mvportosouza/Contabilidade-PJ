@@ -181,28 +181,42 @@ The separate Auth limitation is `auth_leaked_password_protection`: Supabase list
 
 ---
 
-## 10. Private Storage bucket — DARF documentary reconciliation (QA only)
+## 10. Historical configuration — DARF private Storage bucket (retired 2026-12-24; physically deleted 2026-12-26)
 
-- [x] Bucket `darf-documents` exists in QA project `iuthzochhxqhqawvymvu` and is private (`public=false`).
-- [x] Upload allowlist: PDF, JPEG, PNG. Maximum object size: 15 MiB.
-- [x] SELECT policy scopes reads and signed-URL creation to the authenticated user's first-level folder.
-- [x] INSERT policy scopes uploads to the authenticated user's first-level folder.
-- [x] UPDATE policy includes both `USING` and `WITH CHECK` for the same owner-folder predicate.
-- [x] DELETE policy scopes deletions to the authenticated user's first-level folder.
-- [x] No Storage objects were created during migration verification.
-- [ ] Production bucket creation remains pending PR review/merge and a separate production migration rollout.
+This section is a historical record of the documentary DARF feature. It does not describe current Storage state.
 
-The bucket stores source evidence for the per-competence DARF reconciliation workflow. Application backups include reconciliation metadata and calculation snapshots, not the private file binaries.
+- The original `darf-documents` bucket was private and allowed PDF, JPEG, and PNG files up to 15 MiB.
+- Its four owner-folder policies scoped SELECT, INSERT, UPDATE, and DELETE to the authenticated user's first-level folder.
+- No application feature uses the bucket after the DARF reconciliation retirement.
+- The physical buckets were subsequently removed from both Production and QA; the post-removal verification is recorded in Section 13.
+
+The former bucket stored supporting evidence for per-competence DARF reconciliation. The feature and its Storage resources are retired.
 
 ---
 
-## 12. DARF private document bucket retired (2026-12-24)
+## 12. DARF private document bucket retired (2026-12-24; physical removal completed 2026-12-26)
 
 The user requested complete removal of the documentary DARF reconciliation feature. Migrations `20261224141000_remove_darf_document_reconciliation.sql` and `20261224142016_retire_darf_documents_bucket.sql` retire its access policies and remove its app-state key.
 
-- Production and QA were confirmed to contain 0 objects in the bucket before removal.
-- The migration raises an exception if any object exists; production and QA both had zero objects.
-- All four owner-folder Storage policies are dropped, leaving the bucket private and inaccessible to authenticated clients through RLS.
-- The unused `pj_darf_reconciliation` app-state key is removed.
-- Supabase blocked direct SQL deletion of the bucket. It remains an empty private bucket with no owner policies and is not referenced by the application. Physical deletion requires the Storage API/dashboard.
-- The previous sections document the historical creation and verification; this section supersedes their current-state status after the retirement migration is applied.
+- Production and QA had zero objects before physical bucket removal.
+- The migrations fail closed if an object is present, remove the four owner-folder Storage policies, and remove the unused `pj_darf_reconciliation` app-state key.
+- The physical `darf-documents` bucket was deleted through the Supabase Dashboard in Production and QA on 2026-12-26.
+- Post-removal SQL verification confirmed no `darf-documents` record in `storage.buckets`, no matching objects in `storage.objects`, and no remaining Storage policies referencing the bucket in either project.
+- No direct SQL DELETE was executed against Supabase Storage internal tables; the built-in Storage protections were preserved.
+- Historical creation/retirement migrations remain immutable. No other bucket was deleted.
+
+
+---
+
+## 13. Physical removal verified in Production and QA (2026-12-26)
+
+Read-only verification after the Dashboard deletion confirmed:
+
+| Verification | Production | QA |
+|---|---:|---:|
+| `darf-documents` in `storage.buckets` | Absent | Absent |
+| Matching `storage.objects` rows | 0 | 0 |
+| Storage policies referencing the bucket | 0 | 0 |
+| Project status | ACTIVE_HEALTHY | ACTIVE_HEALTHY |
+
+The physical removal is complete. The application's remaining references are historical migration and audit documentation only. No data or Storage resource other than the retired DARF bucket was changed.
