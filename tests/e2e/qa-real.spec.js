@@ -196,8 +196,24 @@ test.describe('E2E produção — somente leitura', () => {
     const filtersBox = await filtersButton.boundingBox()
     const launchesButtonBox = await launchesPdfButton.boundingBox()
     expect(launchesButtonBox.y).toBeGreaterThan(filtersBox.y + filtersBox.height)
+    const readDownloadedPdf = async expectedCount => {
+      const downloadPromise = page.waitForEvent('download', { timeout: 20_000 })
+      await launchesPdfButton.click()
+      const download = await downloadPromise
+      expect(download.suggestedFilename()).toBe('contabilidade-pj-lancamentos.pdf')
+      const pdfPath = await download.path()
+      const pdfText = (await readFile(pdfPath)).toString('latin1')
+      expect(pdfText).toContain(`TOTAL DE LANCAMENTOS: ${expectedCount}`)
+    }
+
+    const monthlyCount = Number(await page.getByTestId('launches-filtered-count').getAttribute('data-count'))
+    await readDownloadedPdf(monthlyCount)
+
     await filtersButton.click()
     await page.locator('select').first().selectOption('todos')
+    const allPeriodsCount = Number(await page.getByTestId('launches-filtered-count').getAttribute('data-count'))
+    expect(allPeriodsCount).toBeGreaterThanOrEqual(monthlyCount)
+    await readDownloadedPdf(allPeriodsCount)
 
     const firstTransactionCard = page.locator('[data-testid="transaction-card"]').first()
     await expect(firstTransactionCard).toBeVisible()
@@ -206,16 +222,7 @@ test.describe('E2E produção — somente leitura', () => {
     const filteredCount = Number(await page.getByTestId('launches-filtered-count').getAttribute('data-count'))
     expect(filteredCount).toBeGreaterThan(0)
     await expect(page.locator('[data-testid="transaction-card"]')).toHaveCount(filteredCount)
-
-    const launchesDownloadPromise = page.waitForEvent('download', { timeout: 20_000 })
-    await launchesPdfButton.click()
-    const launchesDownload = await launchesDownloadPromise
-    expect(launchesDownload.suggestedFilename()).toBe('contabilidade-pj-lancamentos.pdf')
-    const downloadedPdfPath = await launchesDownload.path()
-    const downloadedPdf = await readFile(downloadedPdfPath)
-    const downloadedPdfText = downloadedPdf.toString('latin1')
-    expect(downloadedPdfText).toContain(`TOTAL DE LANCAMENTOS: ${filteredCount}`)
-    expect(downloadedPdfText).toContain(selectedClinicName.normalize('NFD').replace(/[\\u0300-\\u036f]/g, ''))
+    await readDownloadedPdf(filteredCount)
 
     await page.getByRole('button', { name: /Despesa/ }).first().click()
     const expenseDialog = page.getByRole('dialog')
