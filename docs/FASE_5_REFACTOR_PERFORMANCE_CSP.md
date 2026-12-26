@@ -50,16 +50,30 @@ A extração preserva a estrutura JSX e os estilos inline existentes; não foi f
 
 A política foi mantida compatível com os estilos inline existentes para não alterar a interface.
 
-## Documentação
+## Versões: histórico da Fase 5 e estado atual
 
-As versões documentadas foram alinhadas com o projeto atual:
+A Fase 5 foi executada quando o projeto utilizava Next.js 16.3.3, Recharts 3.10.1, Supabase JS 2.112.4, ESLint 9.39.4 e Vitest 4.1.12. Esses números são um registro histórico do lote, não a relação de versões atuais.
 
-- Next.js 16.3.3
-- Recharts 3.10.1
-- Supabase JS 2.112.4
-- ESLint 9.39.4
-- Vitest 4.1.12
+Em 26/12/2026, a stack de referência é:
+
+- Node.js 24
+- Next.js 16.5.3
+- React / React DOM 19.3.1
+- Recharts 3.11.3
+- Supabase JS (npm) 2.121.0
+- Supabase JS nas Edge Functions (Deno/JSR) 2.121.0, fixado em `supabase/functions/delete-account/deno.json`
+- ESLint 10.17.0 e `eslint-config-next` 16.5.3
+- Vitest 5.1.2
+- Deno 2.9.10 para verificação da Edge Function
+
+A fonte de verdade para dependências npm é `package.json` + `package-lock.json`; para a Edge Function, é o `deno.json` próprio. Não fazer downgrade apenas para silenciar avisos de peer dependency: o Next.js 16.4+ declara suporte ao ESLint 10, mas alguns plugins internos ainda não atualizaram seus peer ranges.
+
+## Estado atual da CSP
+
+A CSP permanece deliberadamente com `script-src 'self' 'unsafe-inline'` e `style-src 'self' 'unsafe-inline'`. A aplicação usa Pages Router, estilos inline e um Service Worker que mantém a rota raiz como shell offline. Uma CSP com nonce precisa tratar renderização dinâmica, `_document`, cache/offline e atualização do Service Worker em conjunto; trocar somente o header poderia bloquear a hidratação ou tornar o shell offline inconsistente.
+
+A remoção de `unsafe-inline` em scripts fica como trabalho de hardening separado, condicionado a um desenho de shell offline compatível e E2E de CSP, login e PWA. Nenhuma flexibilização adicional foi introduzida nesta fase.
 
 ## Validação
 
-Após o upload, executar o CI completo antes do deploy. Em seguida, validar a produção na Vercel e o funcionamento visual das telas principais.
+A versão atual deve passar CI completo (ESLint, testes unitários, build, lockfile, Deno check e auditoria npm), E2E Preview contra QA e E2E de produção somente leitura antes de qualquer release.
