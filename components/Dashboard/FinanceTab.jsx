@@ -58,9 +58,9 @@ export function LancTab({monthTxs,allTxs,month,year,MONTHS,C,fmtBRL,saldoDia01In
     <ReportButton
       label="Gerar PDF"
       filename="contabilidade-pj-lancamentos.pdf"
-      onGenerate={onGeneratePdf}
+      onGenerate={() => onGeneratePdf(filteredTxs)}
     />
-    <p style={{margin:"0 0 10px",fontSize:10,color:C.muted,letterSpacing:2,textTransform:"uppercase"}}>{period==="mes"?`${MONTHS[month]} ${year}`:period==="ano"?`Ano ${year}`:"Todos os períodos"} · {filteredTxs.length} registros</p>
+    <p data-testid="launches-filtered-count" data-count={filteredTxs.length} style={{margin:"0 0 10px",fontSize:10,color:C.muted,letterSpacing:2,textTransform:"uppercase"}}>{period==="mes"?`${MONTHS[month]} ${year}`:period==="ano"?`Ano ${year}`:"Todos os períodos"} · {filteredTxs.length} registros</p>
     {filteredTxs.length===0
       ?<div style={{background:"white",borderRadius:18,padding:"36px 20px",textAlign:"center",border:"1px dashed #E0D8CE"}}>
         <p style={{fontSize:36,margin:0}}>📋</p>
