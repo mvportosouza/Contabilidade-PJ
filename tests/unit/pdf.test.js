@@ -4,6 +4,7 @@ import {
   generateMonthlyReportPdf,
   generateTransactionsReportPdf,
 } from '../../lib/pdf'
+import { filterLaunchTransactions } from '../../lib/transactionFilters'
 
 const empresa = {
   razaoSocial: 'Clinica Exemplo Odontologia Ltda',
@@ -285,7 +286,13 @@ describe('relatorios PDF com identificacao institucional', () => {
       },
     ];
     const search = 'Clinica Selecionada';
-    const selectedTransactions = allTransactions.filter(transaction => transaction.nome.includes(search));
+    const selectedTransactions = filterLaunchTransactions(allTransactions, {
+      period: 'todos',
+      kind: 'todos',
+      search,
+      month: 11,
+      year: 2026,
+    });
 
     const blob = await generateTransactionsReportPdf({ transactions: selectedTransactions, empresa, socios });
     const pdfText = await getPdfText(blob);
