@@ -304,4 +304,123 @@ describe('relatorios PDF com identificacao institucional', () => {
   });
 
 
+
+
+  it('integra filtros de período, tipo e pesquisa ao conteúdo efetivo do PDF', async () => {
+    const allTransactions = [
+      {
+        id: 'alpha-dec',
+        tipo: 'receita',
+        valor: 300,
+        nome: 'Clínica Alpha',
+        especialidade: 'Endodontia',
+        data: '2026-12-26',
+        notaGerada: true,
+        numeroNota: 'NF-ALPHA-DEC',
+        dataEmissao: '2026-12-27',
+      },
+      {
+        id: 'beta-dec',
+        tipo: 'receita',
+        valor: 470,
+        nome: 'Clínica Beta',
+        especialidade: 'Ortodontia',
+        data: '2026-12-20',
+        notaGerada: true,
+        numeroNota: 'NF-BETA-DEC',
+        dataEmissao: '2026-12-21',
+      },
+      {
+        id: 'bank-dec',
+        tipo: 'despesa',
+        valor: 168.50,
+        nome: 'Conta Bancária',
+        categoria: 'Conta Bancária',
+        descricao: 'Cesta conta Bradesco',
+        data: '2026-12-19',
+      },
+      {
+        id: 'alpha-nov',
+        tipo: 'receita',
+        valor: 180,
+        nome: 'Clínica Alpha Unidade 2',
+        especialidade: 'Endodontia',
+        data: '2026-11-25',
+        notaGerada: true,
+        numeroNota: 'NF-ALPHA-NOV',
+        dataEmissao: '2026-11-26',
+      },
+      {
+        id: 'alpha-2025',
+        tipo: 'receita',
+        valor: 220,
+        nome: 'Clínica Alpha 2025',
+        especialidade: 'Ortodontia',
+        data: '2025-12-10',
+        notaGerada: true,
+        numeroNota: 'NF-ALPHA-2025',
+        dataEmissao: '2025-12-11',
+      },
+    ];
+
+    const decemberReceipts = filterLaunchTransactions(allTransactions, {
+      period: 'mes',
+      kind: 'receita',
+      search: 'Clínica Alpha',
+      month: 11,
+      year: 2026,
+    });
+    expect(decemberReceipts.map(item => item.id)).toEqual(['alpha-dec']);
+
+    const decemberPdf = await generateTransactionsReportPdf({
+      transactions: decemberReceipts,
+      empresa,
+      socios,
+    });
+    const decemberText = await getPdfText(decemberPdf);
+    expect(decemberText).toContain('TOTAL DE LANCAMENTOS: 1');
+    expect(decemberText).toContain('Clinica Alpha');
+    expect(decemberText).toContain('NF-ALPHA-DEC');
+    expect(decemberText).not.toContain('NF-BETA-DEC');
+    expect(decemberText).not.toContain('NF-ALPHA-NOV');
+    expect(decemberText).not.toContain('Cesta conta Bradesco');
+
+    const allAlphaHistory = filterLaunchTransactions(allTransactions, {
+      period: 'todos',
+      kind: 'todos',
+      search: 'Alpha',
+      month: 11,
+      year: 2026,
+    });
+    const historyPdf = await generateTransactionsReportPdf({
+      transactions: allAlphaHistory,
+      empresa,
+      socios,
+    });
+    const historyText = await getPdfText(historyPdf);
+    expect(historyText).toContain('TOTAL DE LANCAMENTOS: 3');
+    expect(historyText).toContain('NF-ALPHA-DEC');
+    expect(historyText).toContain('NF-ALPHA-NOV');
+    expect(historyText).toContain('NF-ALPHA-2025');
+    expect(historyText).not.toContain('NF-BETA-DEC');
+
+    const annualExpenses = filterLaunchTransactions(allTransactions, {
+      period: 'ano',
+      kind: 'despesa',
+      search: 'Conta Bancária',
+      month: 11,
+      year: 2026,
+    });
+    const expensePdf = await generateTransactionsReportPdf({
+      transactions: annualExpenses,
+      empresa,
+      socios,
+    });
+    const expenseText = await getPdfText(expensePdf);
+    expect(expenseText).toContain('TOTAL DE LANCAMENTOS: 1');
+    expect(expenseText).toContain('Conta Bancaria');
+    expect(expenseText).toContain('Cesta conta Bradesco');
+    expect(expenseText).not.toContain('NF-ALPHA-DEC');
+  });
+
 })

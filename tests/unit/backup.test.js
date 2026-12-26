@@ -73,3 +73,60 @@ describe('Lote 02 — validação de backup', () => {
     expect(MAX_BACKUP_BYTES).toBe(5 * 1024 * 1024)
   })
 })
+
+
+
+describe('migração entre versões de backup', () => {
+  it('importa backup v10 para o esquema atual e mantém dados fiscais após nova normalização', () => {
+    const legacyV10 = {
+      version: BACKUP_VERSION - 1,
+      schema: 'contabilidade-pj-backup',
+      exportedAt: '2026-12-20T12:00:00.000Z',
+      transactions: [{
+        ...tx,
+        id: 'legacy-v10-fiscal',
+        nome: 'Clínica Backup Legado',
+        recebido: false,
+        cnae: '8630-5/04',
+        codigoServico: '04.12.01',
+        nbs: '1.2301.23.00',
+        indOp: '030102',
+        municipioPrestacao: 'Aracaju/SE',
+        notaGerada: true,
+        numeroNota: 'NF-V10-001',
+        dataEmissao: '2026-08-31',
+      }],
+      favorites: [],
+      proLaboreMap: { '2026-08': 5000 },
+      contabMap: { '2026-08': 195 },
+      irrfMap: { '2026-08': 120.50 },
+    };
+
+    const migrated = normalizeBackup(legacyV10);
+    expect(migrated.version).toBe(BACKUP_VERSION);
+    expect(migrated.schema).toBe('contabilidade-pj-backup');
+    expect(migrated.txs).toHaveLength(1);
+    expect(migrated.txs[0]).toMatchObject({
+      id: 'legacy-v10-fiscal',
+      nome: 'Clínica Backup Legado',
+      recebido: false,
+      cnae: '8630-5/04',
+      codigoServico: '04.12.01',
+      nbs: '1.2301.23.00',
+      indOp: '030102',
+      municipioPrestacao: 'Aracaju/SE',
+      numeroNota: 'NF-V10-001',
+      dataEmissao: '2026-08-31',
+    });
+    expect(migrated.plMap).toEqual({ '2026-08': 5000 });
+    expect(migrated.ctbMap).toEqual({ '2026-08': 195 });
+    expect(migrated.irrfMap).toEqual({ '2026-08': 120.50 });
+
+    const restoredAgain = normalizeBackup(migrated);
+    expect(restoredAgain.version).toBe(BACKUP_VERSION);
+    expect(restoredAgain.txs).toEqual(migrated.txs);
+    expect(restoredAgain.plMap).toEqual(migrated.plMap);
+    expect(restoredAgain.ctbMap).toEqual(migrated.ctbMap);
+    expect(restoredAgain.irrfMap).toEqual(migrated.irrfMap);
+  });
+});
