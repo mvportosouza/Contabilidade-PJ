@@ -521,3 +521,20 @@ Live verification on QA confirmed:
 - `private.edge_rate_limits` remains RLS-enabled with no policy, as required by the accepted Free-plan design.
 - A smoke-test table created inside a transaction automatically received RLS; the test transaction was rolled back and the table no longer exists.
 - No financial data, rows, table policies, or Production configuration were changed by this QA-only migration.
+
+
+---
+
+## Appendix D — Automated QA migration governance (2026-12-26)
+
+A dedicated workflow, `.github/workflows/qa-migration-governance.yml`, runs only from the `qa` branch and protects the independent QA migration history.
+
+- Pull requests targeting `qa` validate the QA project ref, the QA ledger table in Appendix A, unique remote version identifiers, new migration filename format, and immutability of existing SQL migration files.
+- Pushes and pull requests to `qa` validate the QA target, migration filename format, ledger structure, and immutability of existing migration files.
+- After an individually reviewed QA migration has been manually applied, dispatch the workflow from the `qa` branch to perform the read-only remote comparison against Appendix A.
+- The live check uses the GitHub Environment `qa` secret `QA_SUPABASE_DB_URL`, which must be the PostgreSQL connection string for project `iuthzochhxqhqawvymvu`. It must never reuse the Production `SUPABASE_DB_URL`.
+- The workflow reads the migration history with `supabase migration list`. It never applies or repairs a migration and never executes DDL/DML.
+- If a push modifies migration files but the QA database URL secret is missing or points to another project, the job fails closed with an actionable message. PR static checks do not require database credentials.
+- The workflow does not merge QA migrations into Production or compare the two environments as though their histories should be identical.
+
+The workflow uses the existing free public-repository GitHub Actions runners. It adds no paid service, application dependency, Supabase project, or Production deployment.

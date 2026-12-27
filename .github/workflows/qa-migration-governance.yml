@@ -1,0 +1,230 @@
+name: Supabase QA Migration Governance
+
+on:
+  push:
+    branches: [qa]
+    paths:
+      - "supabase/migrations/**"
+      - "docs/SUPABASE_MIGRATION_LEDGER.md"
+      - "docs/SUPABASE_NEW_TABLE_AUDIT.md"
+      - ".github/workflows/qa-migration-governance.yml"
+  pull_request:
+    branches: [qa]
+    paths:
+      - "supabase/migrations/**"
+      - "docs/SUPABASE_MIGRATION_LEDGER.md"
+      - "docs/SUPABASE_NEW_TABLE_AUDIT.md"
+      - ".github/workflows/qa-migration-governance.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supabase-qa-migration-governance
+  cancel-in-progress: true
+
+jobs:
+  qa-migration-governance:
+    name: Supabase QA migration governance
+    if: github.ref == 'refs/heads/qa' || (github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'qa')
+    environment: qa
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Confirm this branch targets only the QA project
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fqx 'project_id = "iuthzochhxqhqawvymvu"' supabase/config.toml
+          echo "QA project ref verified from supabase/config.toml."
+          echo "No production database URL or production project ref is used by this workflow."
+
+      - name: Verify QA migration directory and ledger
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -d supabase/migrations
+          test -s docs/SUPABASE_MIGRATION_LEDGER.md
+          test -s docs/SUPABASE_NEW_TABLE_AUDIT.md
+          node <<'NODE'
+          const fs = require('node:fs');
+          const ledger = fs.readFileSync('docs/SUPABASE_MIGRATION_LEDGER.md', 'utf8');
+          const heading = '### QA migration ledger — live verification';
+          const start = ledger.indexOf(heading);
+          if (start < 0) throw new Error('QA migration ledger is missing from Appendix A.');
+          const nextHeading = ledger.indexOf('\n### ', start + heading.length);
+          const section = ledger.slice(start, nextHeading < 0 ? undefined : nextHeading);
+          const rows = [...section.matchAll(/^\|\s*`(\d{14})`\s*\|/gm)];
+          const versions = rows.map(match => match[1]);
+          if (versions.length === 0) throw new Error('QA migration ledger contains no version rows.');
+          if (new Set(versions).size !== versions.length) throw new Error('QA migration ledger has duplicate versions.');
+          if (!versions.includes('20261226223607')) throw new Error('QA RLS event-trigger migration is missing from the QA ledger.');
+          console.log('QA ledger rows: ' + versions.length);
+          console.log('QA ledger has unique versions and includes the RLS event-trigger migration.');
+          NODE
+
+      - name: Detect migration changes and protect applied files
+        id: changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          changed=""
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            changed="$(git diff --name-status "${{ github.event.pull_request.base.sha }}"...HEAD -- 'supabase/migrations/**' || true)"
+          elif [ "${{ github.event_name }}" = "push" ]; then
+            before="${{ github.event.before }}"
+            if [[ "$before" =~ ^0+$ ]]; then
+              changed="$(git diff-tree --no-commit-id --name-status -r "$GITHUB_SHA" -- 'supabase/migrations/**' || true)"
+            else
+              changed="$(git diff --name-status "$before" "$GITHUB_SHA" -- 'supabase/migrations/**' || true)"
+            fi
+          fi
+
+          if [ -z "$changed" ]; then
+            echo "migration_files_changed=false" >> "$GITHUB_OUTPUT"
+            echo "No QA migration files changed."
+            exit 0
+          fi
+
+          echo "$changed"
+          echo "migration_files_changed=true" >> "$GITHUB_OUTPUT"
+          while IFS=$'\t' read -r status file extra; do
+            [ -n "$file" ] || continue
+            case "$status" in
+              A)
+                if [[ ! "$file" =~ ^supabase/migrations/[0-9]{14}_[a-z0-9][a-z0-9_]*\.sql$ ]]; then
+                  echo "::error file=$file::New QA migrations must use YYYYMMDDHHMMSS_description.sql."
+                  exit 1
+                fi
+                if [ ! -s "$file" ]; then
+                  echo "::error file=$file::New QA migration is empty."
+                  exit 1
+                fi
+                ;;
+              M|D|R*|C*|T|U)
+                echo "::error file=$file::Applied migration files are immutable. Create a new forward QA migration instead."
+                exit 1
+                ;;
+              *)
+                echo "::error file=$file::Unexpected migration change status: $status"
+                exit 1
+                ;;
+            esac
+          done <<< "$changed"
+          echo "QA migration immutability and filename checks passed."
+
+      - name: Verify QA remote history against the QA ledger (read-only)
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          QA_SUPABASE_DB_URL: ${{ secrets.QA_SUPABASE_DB_URL }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "$QA_SUPABASE_DB_URL" ]; then
+            echo "::error::Configure QA_SUPABASE_DB_URL in GitHub Environment qa. This must be the direct connection string for iuthzochhxqhqawvymvu; no Production secret may be reused."
+            exit 1
+          fi
+          echo "::add-mask::$QA_SUPABASE_DB_URL"
+
+          node <<'NODE'
+          const url = new URL(process.env.QA_SUPABASE_DB_URL);
+          const expected = 'iuthzochhxqhqawvymvu';
+          const username = decodeURIComponent(url.username || '');
+          const target = url.hostname.toLowerCase() + ' ' + username.toLowerCase();
+          if (!['postgres:', 'postgresql:'].includes(url.protocol)) {
+            throw new Error('QA_SUPABASE_DB_URL must use PostgreSQL protocol.');
+          }
+          if (!target.includes(expected)) {
+            throw new Error('QA_SUPABASE_DB_URL does not identify the approved QA project.');
+          }
+          if (!url.password) throw new Error('QA_SUPABASE_DB_URL must include a password.');
+          console.log('QA database connection target verified without printing credentials.');
+          NODE
+
+          # The command lists local and remote migration versions only.
+          # It does not apply, repair, or mutate migrations.
+          npx --yes supabase@2 migration list --db-url "$QA_SUPABASE_DB_URL" | tee qa-migration-parity.txt
+
+          node <<'NODE'
+          const fs = require('node:fs');
+          const ledger = fs.readFileSync('docs/SUPABASE_MIGRATION_LEDGER.md', 'utf8');
+          const output = fs.readFileSync('qa-migration-parity.txt', 'utf8')
+            .replace(/\x1b\[[0-9;]*m/g, '');
+
+          const heading = '### QA migration ledger — live verification';
+          const start = ledger.indexOf(heading);
+          if (start < 0) throw new Error('QA migration ledger heading not found.');
+          const nextHeading = ledger.indexOf('\n### ', start + heading.length);
+          const section = ledger.slice(start, nextHeading < 0 ? undefined : nextHeading);
+          const expectedRows = [...section.matchAll(/^\|\s*`(\d{14})`\s*\|/gm)];
+          const expected = expectedRows.map(match => match[1]);
+          if (expected.length === 0 || new Set(expected).size !== expected.length) {
+            throw new Error('QA ledger is empty or contains duplicate versions.');
+          }
+
+          const actual = new Set();
+          for (const line of output.split(/\r?\n/)) {
+            const cells = line.split('|').map(cell => cell.trim());
+            if (cells.length < 2) continue;
+            const remote = cells[1].match(/\b\d{14}\b/)?.[0];
+            if (remote) actual.add(remote);
+          }
+          if (actual.size === 0) {
+            throw new Error('Supabase CLI returned no remote QA migration versions.');
+          }
+
+          const expectedSet = new Set(expected);
+          const undocumented = [...actual].filter(version => !expectedSet.has(version));
+          const missing = [...expectedSet].filter(version => !actual.has(version));
+          if (undocumented.length || missing.length) {
+            console.error('QA remote migration history differs from Appendix A. No automatic repair was attempted.');
+            for (const version of undocumented) console.error('UNDOCUMENTED_QA_REMOTE=' + version);
+            for (const version of missing) console.error('QA_LEDGER_NOT_FOUND_REMOTELY=' + version);
+            process.exit(1);
+          }
+
+          const report = [
+            'SUPABASE QA MIGRATION GOVERNANCE — READ-ONLY REPORT',
+            'QA project ref: iuthzochhxqhqawvymvu',
+            'QA ledger source: docs/SUPABASE_MIGRATION_LEDGER.md, Appendix A',
+            '',
+            'QA versions in ledger: ' + expectedSet.size,
+            'QA versions reported remotely: ' + actual.size,
+            'Exact QA migration parity: PASS',
+            '',
+            'No DDL/DML, migration apply, migration repair, or database mutation was executed.'
+          ];
+          fs.writeFileSync('qa-migration-governance-report.txt', report.join('\n') + '\n');
+          console.log('QA migration history matches Appendix A (' + actual.size + ' versions).');
+          console.log('Read-only QA migration parity verification passed.');
+          NODE
+
+      - name: Explain skipped live parity when no database check was requested
+        if: github.event_name != 'workflow_dispatch'
+        shell: bash
+        run: |
+          {
+            echo "### Supabase QA migration governance"
+            echo ""
+            echo "- QA project ref verified: `iuthzochhxqhqawvymvu`."
+            echo "- Migration filename/immutability and QA ledger checks completed."
+            echo "- Live remote parity is run by manual dispatch after the reviewed QA migration has been applied."
+            echo "- No migration was applied or repaired."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload QA migration governance report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: supabase-qa-migration-governance
+          path: |
+            qa-migration-parity.txt
+            qa-migration-governance-report.txt
+          if-no-files-found: ignore
