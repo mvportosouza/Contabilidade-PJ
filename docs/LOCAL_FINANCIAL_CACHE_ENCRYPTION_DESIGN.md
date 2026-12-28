@@ -151,3 +151,24 @@ Foi criado um módulo experimental `lib/localVaultCrypto.js` com testes unitári
 O custo de 600.000 PBKDF2 foi adotado como piso conservador de protótipo, não como decisão final de KDF. A orientação OWASP prefere Argon2id (ou scrypt quando Argon2id não estiver disponível) e cita PBKDF2-HMAC-SHA-256 600.000 em cenários com requisito FIPS-140; o algoritmo definitivo deve ser reavaliado antes da integração e medido no iPhone/Safari. Fonte: [OWASP Password Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html).
 
 Critério de avanço: benchmark no navegador alvo, decisão explícita de senha/recuperação, migração cache+queue em transação lógica e E2E QA com escrita/restore/offline antes de qualquer uso real.
+
+
+## 12. Protótipo de keyring com recuperação independente — 2026-12-28
+
+Um segundo avanço experimental adiciona ao módulo `lib/localVaultCrypto.js` o conceito de DEK aleatória por dispositivo/conta, não extraível, com dois invólucros independentes:
+
+1. Uma chave de wrapping derivada da frase-senha local.
+2. Uma recovery key aleatória de 256 bits, exibida somente uma vez ao fluxo chamador e nunca incluída no objeto keyring persistível.
+
+O keyring persistível contém somente salt/parâmetros KDF e os dois ciphertexts de wrapping. O DEK em memória é importado como `CryptoKey` não extraível; os bytes brutos são zerados em melhor esforço após importação. A troca de senha reempacota o mesmo DEK e mantém a recovery wrapper, sem recifrar cache/fila.
+
+O módulo segue sem integração com `storage.js`. A recuperação key exige um fluxo de exportação e confirmação que ainda não está implementado na interface. Não ativar nem persistir keyring até a UX de recovery ser aprovada e a migração cache+fila ter um protocolo de commit recuperável.
+
+Testes adicionados:
+- DEK não extraível e recovery key ausente do objeto persistível;
+- abertura do mesmo payload pela frase-senha e recovery key;
+- falha fechada para credenciais incorretas;
+- troca de senha preservando payloads existentes e recovery wrapper;
+- isolamento por `userId`.
+
+O protótipo ainda herda PBKDF2 e não define o KDF final. A próxima etapa compara Argon2id em Web Worker, conforme a seção 11.
