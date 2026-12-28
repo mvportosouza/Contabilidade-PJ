@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111827">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Benchmark do cofre local — Contabilidade-PJ</title>
+  <link rel="stylesheet" href="/local-vault-benchmark.css">
+  <script src="/local-vault-benchmark.js" defer></script>
+</head>
+<body>
+  <main class="page">
+    <header>
+      <p class="eyebrow">CONTABILIDADE-PJ · FERRAMENTA TÉCNICA</p>
+      <h1>Benchmark do cofre local</h1>
+      <p class="lead">Medição de desempenho do Web Crypto neste dispositivo, sem acessar sua conta ou seus dados financeiros.</p>
+    </header>
+
+    <section class="notice" aria-label="Privacidade e segurança">
+      <strong>Teste sintético e local</strong>
+      <p>Esta página não solicita senha, não lê o cache da aplicação, não acessa o Supabase e não transmite resultados. Usa somente uma chave e um payload fictícios gerados em memória. Nada é salvo no navegador.</p>
+    </section>
+
+    <section class="panel">
+      <h2>1. Disponibilidade</h2>
+      <dl class="facts">
+        <div><dt>Contexto seguro</dt><dd id="secure-context">Verificando…</dd></div>
+        <div><dt>Web Crypto</dt><dd id="web-crypto">Verificando…</dd></div>
+        <div><dt>Dispositivo / navegador</dt><dd id="browser-info">Não identificado</dd></div>
+      </dl>
+    </section>
+
+    <section class="panel">
+      <h2>2. Custo de derivação da chave</h2>
+      <p>Compara PBKDF2-HMAC-SHA-256 com quatro custos. Cada cenário é executado três vezes; a página apresenta a mediana. A senha e o salt são sintéticos.</p>
+      <button id="run-benchmark" type="button">Executar benchmark</button>
+      <p id="run-status" class="status" role="status" aria-live="polite">Pronto para medir. Mantenha esta página em primeiro plano.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Iterações</th><th>Mediana</th><th>Variação</th></tr></thead>
+          <tbody id="benchmark-results">
+            <tr><td colspan="3">Nenhuma medição realizada.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>3. Teste AES-GCM</h2>
+      <p>Após a derivação, mede a criptografia e a descriptografia de um payload sintético de 1.000 lançamentos fictícios. Nenhum conteúdo real é usado.</p>
+      <dl class="facts">
+        <div><dt>Tamanho de payload</dt><dd id="payload-size">Aguardando</dd></div>
+        <div><dt>Criptografia</dt><dd id="encrypt-time">Aguardando</dd></div>
+        <div><dt>Descriptografia</dt><dd id="decrypt-time">Aguardando</dd></div>
+        <div><dt>Integridade</dt><dd id="integrity">Aguardando</dd></div>
+      </dl>
+    </section>
+
+    <section class="panel">
+      <h2>Como interpretar</h2>
+      <p>O benchmark mede velocidade, não a força real da senha nem a resistência a XSS. Não define sozinho o algoritmo final. Um custo que demore demais pode prejudicar o uso offline; um custo baixo demais reduz o custo de tentativa de senha. A escolha exige combinar esta medição com o modelo de recuperação e a análise de segurança.</p>
+      <p class="footnote">Protótipo técnico. Não é uma funcionalidade de desbloqueio e não protege o cache atual. Feche a página ao terminar.</p>
+    </section>
+    <footer>Contabilidade-PJ · Diagnóstico local · Nenhum dado enviado</footer>
+  </main>
+</body>
+</html>
