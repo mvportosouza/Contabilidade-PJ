@@ -347,7 +347,6 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     await dialog.getByPlaceholder('Ex: 2.5 ou 5').fill(fiscal.taxaISS)
     await dialog.getByText('✅ Sim', { exact: true }).last().click()
     await dialog.getByRole('button', { name: 'Registrar Receita', exact: true }).click()
-    await dialog.getByRole('button', { name: 'Registrar Receita', exact: true }).click()
 
     const seededCard = page.locator('[data-testid="transaction-card"]').filter({ hasText: transactionName })
     await expect(seededCard).toHaveCount(1, { timeout: 20_000 })
