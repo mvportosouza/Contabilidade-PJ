@@ -1,0 +1,51 @@
+name: Code coverage baseline
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: code-coverage-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  coverage:
+    name: Measure code coverage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install application dependencies
+        run: npm ci
+
+      # Keep the coverage provider ephemeral until its baseline and threshold
+      # are reviewed; do not alter the application lockfile in this first step.
+      - name: Install pinned Vitest V8 coverage provider
+        run: npm install --no-save --package-lock=false @vitest/coverage-v8@5.1.2
+
+      - name: Run unit tests with coverage
+        run: npx vitest run --coverage
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: code-coverage-report
+          path: coverage/
+          if-no-files-found: error
+          retention-days: 30
