@@ -72,7 +72,11 @@ A fonte de verdade para dependências npm é `package.json` + `package-lock.json
 
 A CSP permanece deliberadamente com `script-src 'self' 'unsafe-inline'` e `style-src 'self' 'unsafe-inline'`. A aplicação usa Pages Router, estilos inline e um Service Worker que mantém a rota raiz como shell offline. Uma CSP com nonce precisa tratar renderização dinâmica, `_document`, cache/offline e atualização do Service Worker em conjunto; trocar somente o header poderia bloquear a hidratação ou tornar o shell offline inconsistente.
 
-A remoção de `unsafe-inline` em scripts fica como trabalho de hardening separado, condicionado a um desenho de shell offline compatível e E2E de CSP, login e PWA. Nenhuma flexibilização adicional foi introduzida nesta fase.
+A remoção de `unsafe-inline` em scripts e estilos fica como hardening separado, condicionado a um desenho compatível com Pages Router, shell offline e cache/CDN. Em 28/12/2026 foi adicionada uma segunda política `Content-Security-Policy-Report-Only`, sem `unsafe-inline` em `script-src` e `style-src`. A política aplicada (`Content-Security-Policy`) permaneceu inalterada: o shadow policy apenas registra eventos no navegador e não bloqueia recursos.
+
+O E2E de produção somente leitura e o E2E Preview contra QA validam a presença da política Report-Only, confirmam que as violações têm `disposition=report`, e registram um resumo dos directives/recursos reportados no log do workflow. A coleta é feita no browser, sem endpoint público de relatório, sem enviar conteúdo financeiro e sem persistir payloads CSP no backend. O baseline deve ser analisado antes de qualquer etapa de enforcement.
+
+Uma CSP nonce-based no Pages Router requer nonce único por requisição e renderização dinâmica; isso pode desativar otimizações estáticas/ISR e alterar o comportamento de CDN. O app também utiliza estilos inline de React e um shell offline gerenciado pelo Service Worker. Portanto, não trocar os headers de enforcement até que o E2E demonstre um conjunto de exceções controlado e a estratégia de cache/offline tenha sido aprovada.
 
 ## Validação
 
