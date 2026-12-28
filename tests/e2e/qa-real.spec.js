@@ -134,6 +134,88 @@ async function getBrowserState(page) {
   }).catch(error => ({ stateReadError: error?.message || String(error) }))
 }
 
+const vaultPassphrase = process.env.E2E_QA_VAULT_PASSPHRASE || 'E2E QA local vault phrase 2026'
+
+async function ensureVaultUnlocked(page) {
+  const gateTitle = page.getByRole('heading', { name: 'Cofre financeiro local' })
+  const signOut = page.getByRole('button', { name: /^Sair$/i })
+  const setupHeading = page.getByRole('heading', { name: 'Configure seu cofre' })
+  const unlockHeading = page.getByRole('heading', { name: 'Desbloqueie seu cofre' })
+  const appShell = page.locator('.app-bottom-nav')
+
+  await expect.poll(async () => (
+    await setupHeading.isVisible().catch(() => false)
+    || await unlockHeading.isVisible().catch(() => false)
+    || await appShell.isVisible().catch(() => false)
+  ), { timeout: 30_000 }).toBe(true)
+
+  if (await appShell.isVisible().catch(() => false)) {
+    await expect(signOut).toBeVisible({ timeout: 25_000 })
+    return
+  }
+
+  if (await setupHeading.isVisible().catch(() => false)) {
+    const inputs = page.locator('input[type="password"]')
+    await inputs.nth(0).fill(vaultPassphrase)
+    await inputs.nth(1).fill(vaultPassphrase)
+    await page.getByRole('button', { name: 'Criar cofre e gerar recuperação' }).click()
+    const recovery = page.locator('textarea[aria-label="Chave de recuperação do cofre"]')
+    await expect(recovery).toBeVisible()
+    expect(await recovery.inputValue()).toMatch(/^[A-Za-z0-9+/]+=*$/)
+    await page.getByRole('checkbox').check()
+    await page.getByRole('button', { name: 'Confirmar e ativar o cofre' }).click()
+  } else if (await unlockHeading.isVisible().catch(() => false)) {
+    await page.locator('input[type="password"]').fill(vaultPassphrase)
+    await page.getByRole('button', { name: 'Desbloquear', exact: true }).click()
+  } else {
+    throw new Error('Estado inesperado do cofre local durante o E2E read-only.')
+  }
+
+  await expect(gateTitle).toBeHidden({ timeout: 30_000 })
+  await expect(appShell).toBeVisible({ timeout: 30_000 })
+  await expect(signOut).toBeVisible({ timeout: 25_000 })
+}
+
+async function readVaultSnapshotMetadata(page) {
+  return page.evaluate(async () => {
+    const openRequest = indexedDB.open('contabilidade-pj-local-vault', 1)
+    const database = await new Promise((resolve, reject) => {
+      openRequest.onsuccess = () => resolve(openRequest.result)
+      openRequest.onerror = () => reject(openRequest.error)
+    })
+
+    return new Promise((resolve, reject) => {
+      const transaction = database.transaction('snapshots', 'readonly')
+      const request = transaction.objectStore('snapshots').getAll()
+      let result = null
+      request.onsuccess = () => {
+        const row = request.result.find(item => item.userId)
+        if (!row) return
+        result = {
+          userId: row.userId,
+          hasKeyring: Boolean(row.keyring),
+          hasCache: Boolean(row.cacheEnvelope),
+          hasQueue: Boolean(row.queueEnvelope),
+          serialized: JSON.stringify(row),
+        }
+      }
+      request.onerror = () => reject(request.error)
+      transaction.oncomplete = () => {
+        database.close()
+        resolve(result)
+      }
+      transaction.onerror = () => {
+        database.close()
+        reject(transaction.error)
+      }
+      transaction.onabort = () => {
+        database.close()
+        reject(transaction.error || new Error('Vault metadata read aborted'))
+      }
+    })
+  })
+}
+
 async function expectVisibleWithDiagnostics(locator, page, diagnostics, description) {
   try {
     await expect(locator).toBeVisible({ timeout: 15_000 })
@@ -157,12 +239,14 @@ test.describe('E2E produção — somente leitura', () => {
     await page.goto('/')
     await expect(page).toHaveTitle(/Marcus Vinícius Porto Souza LTDA/i)
     const signedOutButton = page.getByRole('button', { name: /^Sair$/i })
-    if (await signedOutButton.isVisible().catch(() => false)) return
     const authForm = page.locator('form').filter({ has: page.locator('input[type="email"]') })
-    await expectVisibleWithDiagnostics(authForm.locator('input[type="email"]'), page, diagnostics, 'A interface de autenticação não foi montada no navegador')
-    await authForm.locator('input[type="email"]').fill(email)
-    await authForm.locator('input[type="password"]').fill(password)
-    await authForm.locator('button[type="submit"]').click()
+    if (await authForm.isVisible().catch(() => false)) {
+      await expectVisibleWithDiagnostics(authForm.locator('input[type="email"]'), page, diagnostics, 'A interface de autenticação não foi montada no navegador')
+      await authForm.locator('input[type="email"]').fill(email)
+      await authForm.locator('input[type="password"]').fill(password)
+      await authForm.locator('button[type="submit"]').click()
+    }
+    await ensureVaultUnlocked(page)
     await expect(signedOutButton).toBeVisible({ timeout: 20_000 })
   })
 
@@ -254,6 +338,7 @@ test.describe('E2E produção — somente leitura', () => {
     const signOut = page.getByRole('button', { name: /^Sair$/i })
     await expect(signOut).toBeVisible()
     await page.reload()
+    await ensureVaultUnlocked(page)
     await expect(signOut).toBeVisible({ timeout: 15_000 })
   })
 
@@ -402,6 +487,7 @@ test.describe('E2E produção — somente leitura', () => {
       expect.objectContaining({ src: '/icon-512.png', sizes: '512x512' }),
     ]))
     await page.reload()
+    await ensureVaultUnlocked(page)
     const serviceWorker = await page.evaluate(async () => {
       if (!('serviceWorker' in navigator)) return null
       const registration = await navigator.serviceWorker.ready
@@ -415,7 +501,7 @@ test.describe('E2E produção — somente leitura', () => {
 
   test('PWA — Dados Anuais e DRE permanecem disponíveis após perda de rede', async ({ page, context }) => {
     await page.reload()
-    await expect(page.getByRole('button', { name: /^Sair$/i })).toBeVisible({ timeout: 15_000 })
+    await ensureVaultUnlocked(page)
 
     const annualTab = page.locator('.app-bottom-nav').getByText('Dados Anuais', { exact: true }).locator('..')
     await annualTab.click()
@@ -427,20 +513,12 @@ test.describe('E2E produção — somente leitura', () => {
     await context.setOffline(true)
     try {
       await page.reload()
+      await ensureVaultUnlocked(page)
       await expect(page).toHaveTitle(/Marcus Vinícius Porto Souza LTDA/i)
-      await expect(page.getByRole('button', { name: /^Sair$/i })).toBeVisible({ timeout: 15_000 })
 
-      const cachedFinancialData = await page.evaluate(() => {
-        const key = Object.keys(localStorage).find(item => item.startsWith('pj_app_state_cache_v3_'))
-        if (!key) return null
-        const envelope = JSON.parse(localStorage.getItem(key))
-        return {
-          transactionCount: envelope?.state?.pj_tx2?.length || 0,
-          payrollMonthCount: Object.keys(envelope?.state?.pj_pl || {}).length,
-        }
-      })
-      expect(cachedFinancialData).not.toBeNull()
-      expect(cachedFinancialData.transactionCount + cachedFinancialData.payrollMonthCount).toBeGreaterThan(0)
+      const cachedVault = await readVaultSnapshotMetadata(page)
+      expect(cachedVault).toMatchObject({ hasKeyring: true, hasCache: true })
+      expect(cachedVault.serialized).not.toContain('pj_tx2')
 
       const annualTabOffline = page.locator('.app-bottom-nav').getByText('Dados Anuais', { exact: true }).locator('..')
       await annualTabOffline.click()
@@ -508,7 +586,7 @@ test.describe('E2E produção — somente leitura', () => {
       if (!isVercelPreviewFeedbackCsp) errors.push(errorText)
     })
     await page.reload()
-    await expect(page.getByRole('button', { name: /^Sair$/i })).toBeVisible({ timeout: 15_000 })
+    await ensureVaultUnlocked(page)
     expect(errors).toEqual([])
   })
 })

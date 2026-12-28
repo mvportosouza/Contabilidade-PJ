@@ -31,6 +31,132 @@ function assertQaTarget() {
   }
 }
 
+const vaultPassphrase = process.env.E2E_QA_VAULT_PASSPHRASE || 'E2E QA local vault phrase 2026'
+
+async function ensureVaultUnlocked(page) {
+  const gateTitle = page.getByRole('heading', { name: 'Cofre financeiro local' })
+  const signOut = page.getByRole('button', { name: /^Sair$/i })
+  const setupHeading = page.getByRole('heading', { name: 'Configure seu cofre' })
+  const unlockHeading = page.getByRole('heading', { name: 'Desbloqueie seu cofre' })
+  const appShell = page.locator('.app-bottom-nav')
+
+  await expect.poll(async () => (
+    await setupHeading.isVisible().catch(() => false)
+    || await unlockHeading.isVisible().catch(() => false)
+    || await appShell.isVisible().catch(() => false)
+  ), { timeout: 30_000 }).toBe(true)
+
+  if (await appShell.isVisible().catch(() => false)) {
+    await expect(signOut).toBeVisible({ timeout: 25_000 })
+    return
+  }
+
+  if (await setupHeading.isVisible().catch(() => false)) {
+    const inputs = page.locator('input[type="password"]')
+    await inputs.nth(0).fill(vaultPassphrase)
+    await inputs.nth(1).fill(vaultPassphrase)
+    await page.getByRole('button', { name: 'Criar cofre e gerar recuperação' }).click()
+
+    const recovery = page.locator('textarea[aria-label="Chave de recuperação do cofre"]')
+    await expect(recovery).toBeVisible()
+    expect(await recovery.inputValue()).toMatch(/^[A-Za-z0-9+/]+=*$/)
+
+    await page.getByRole('checkbox').check()
+    await page.getByRole('button', { name: 'Confirmar e ativar o cofre' }).click()
+  } else if (await unlockHeading.isVisible().catch(() => false)) {
+    await page.locator('input[type="password"]').fill(vaultPassphrase)
+    await page.getByRole('button', { name: 'Desbloquear', exact: true }).click()
+  } else {
+    throw new Error('Estado inesperado do cofre local durante o E2E QA.')
+  }
+
+  await expect(gateTitle).toBeHidden({ timeout: 30_000 })
+  await expect(appShell).toBeVisible({ timeout: 30_000 })
+  await expect(signOut).toBeVisible({ timeout: 25_000 })
+}
+
+async function readVaultSnapshotMetadata(page) {
+  return page.evaluate(async () => {
+    const openRequest = indexedDB.open('contabilidade-pj-local-vault', 1)
+    const database = await new Promise((resolve, reject) => {
+      openRequest.onsuccess = () => resolve(openRequest.result)
+      openRequest.onerror = () => reject(openRequest.error)
+    })
+
+    return new Promise((resolve, reject) => {
+      const transaction = database.transaction('snapshots', 'readonly')
+      const request = transaction.objectStore('snapshots').getAll()
+      let result = null
+      request.onsuccess = () => {
+        const row = request.result.find(item => item.userId)
+        if (!row) return
+        result = {
+          userId: row.userId,
+          schemaVersion: row.schemaVersion,
+          hasKeyring: Boolean(row.keyring),
+          hasCache: Boolean(row.cacheEnvelope),
+          hasQueue: Boolean(row.queueEnvelope),
+          serialized: JSON.stringify(row),
+        }
+      }
+      request.onerror = () => reject(request.error)
+      transaction.oncomplete = () => {
+        database.close()
+        resolve(result)
+      }
+      transaction.onerror = () => {
+        database.close()
+        reject(transaction.error)
+      }
+      transaction.onabort = () => {
+        database.close()
+        reject(transaction.error || new Error('Vault metadata read aborted'))
+      }
+    })
+  })
+}
+
+async function clearVaultPayloadsPreservingKeyring(page) {
+  return page.evaluate(async () => {
+    const openRequest = indexedDB.open('contabilidade-pj-local-vault', 1)
+    const database = await new Promise((resolve, reject) => {
+      openRequest.onsuccess = () => resolve(openRequest.result)
+      openRequest.onerror = () => reject(openRequest.error)
+    })
+
+    return new Promise((resolve, reject) => {
+      const transaction = database.transaction('snapshots', 'readwrite')
+      const store = transaction.objectStore('snapshots')
+      const request = store.getAll()
+      let found = false
+      request.onsuccess = () => {
+        const row = request.result.find(item => item.userId)
+        if (!row?.keyring) return
+        found = true
+        row.cacheEnvelope = null
+        row.queueEnvelope = null
+        store.put(row)
+      }
+      request.onerror = () => {
+        database.close()
+        reject(request.error)
+      }
+      transaction.oncomplete = () => {
+        database.close()
+        resolve(found)
+      }
+      transaction.onerror = () => {
+        database.close()
+        reject(transaction.error)
+      }
+      transaction.onabort = () => {
+        database.close()
+        reject(transaction.error || new Error('Vault snapshot clear aborted'))
+      }
+    })
+  })
+}
+
 async function openTransactions(page) {
   const nav = page.locator('.app-bottom-nav')
   await expect(nav).toBeVisible()
@@ -79,16 +205,15 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     })
 
     await page.goto('/')
-    const signOut = page.getByRole('button', { name: /^Sair$/i })
-    if (!(await signOut.isVisible().catch(() => false))) {
-      const form = page.locator('form').filter({ has: page.locator('input[type="email"]') })
+    const form = page.locator('form').filter({ has: page.locator('input[type="email"]') })
+    if (await form.isVisible().catch(() => false)) {
       await expect(form.locator('input[type="email"]')).toBeVisible()
       await form.locator('input[type="email"]').fill(email)
       await form.locator('input[type="password"]').fill(password)
       await form.locator('button[type="submit"]').click()
-      await expect(signOut).toBeVisible({ timeout: 25_000 })
     }
 
+    await ensureVaultUnlocked(page)
     await expect.poll(
       () => observedSupabaseHosts.has(expectedSupabaseHost),
       { timeout: 10_000, message: `O navegador deve se conectar ao Supabase QA ${expectedSupabaseHost}.` }
@@ -101,7 +226,9 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     const transactionName = `${marker} Clínica`
     await openTransactions(page)
     const dialog = await openNewRevenue(page)
-    await fillRevenueForm(dialog, transactionName, '12345')
+    await dialog.getByPlaceholder('Ex: Clínica OralMax').fill(transactionName)
+    await dialog.locator('input[type="date"]').first().fill(new Date().toISOString().slice(0, 10))
+    await dialog.locator('input[placeholder="0,00"]').first().fill('12345')
     const card = page.locator('[data-testid="transaction-card"]').filter({ hasText: transactionName })
     await expect(card).toHaveCount(1, { timeout: 15_000 })
     try {
@@ -132,15 +259,57 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     }
   })
 
-  test('exporta, importa e recupera integralmente backup fiscal criptografado', async ({ page }) => {
+  test('logout bloqueia a chave em memória mas preserva o cofre e exige só um desbloqueio no login seguinte', async ({ page }) => {
+    const initial = await readVaultSnapshotMetadata(page)
+    expect(initial).toMatchObject({ hasKeyring: true })
+    const initialSerialized = initial.serialized
+
+    await page.getByRole('button', { name: /^Sair$/i }).click()
+    const loginForm = page.locator('form').filter({ has: page.locator('input[type="email"]') })
+    await expect(loginForm.locator('input[type="email"]')).toBeVisible({ timeout: 15_000 })
+
+    const afterLogout = await readVaultSnapshotMetadata(page)
+    expect(afterLogout).not.toBeNull()
+    expect(afterLogout.hasKeyring).toBe(true)
+    expect(afterLogout.serialized).toBe(initialSerialized)
+
+    await loginForm.locator('input[type="email"]').fill(email)
+    await loginForm.locator('input[type="password"]').fill(password)
+    await loginForm.locator('button[type="submit"]').click()
+    await ensureVaultUnlocked(page)
+
+    const afterUnlock = await readVaultSnapshotMetadata(page)
+    expect(afterUnlock).toMatchObject({ hasKeyring: true })
+    await expect(page.getByRole('heading', { name: 'Cofre financeiro local' })).toBeHidden()
+
+    // Repeated saves/syncs inside the unlocked session must not return to the
+    // unlock screen or ask for the local passphrase again.
+    await openTransactions(page)
+    for (let index = 0; index < 2; index += 1) {
+      const marker = `E2E QA SESSION ${Date.now()} ${index}`
+      const dialog = await openNewRevenue(page)
+      await fillRevenueForm(dialog, marker, String(1000 + index))
+      await expect(page.locator('[data-testid="transaction-card"]').filter({ hasText: marker }))
+        .toHaveCount(1, { timeout: 15_000 })
+      await expect(page.getByRole('heading', { name: 'Cofre financeiro local' })).toBeHidden()
+      const card = page.locator('[data-testid="transaction-card"]').filter({ hasText: marker })
+      await openCardActions(card)
+      await card.getByRole('button', { name: /Excluir/i }).click()
+      await expect(page.getByText(marker, { exact: true })).toHaveCount(0)
+      await expect(page.getByRole('heading', { name: 'Cofre financeiro local' })).toBeHidden()
+    }
+  })
+
+  test('exporta, importa e recupera backup fiscal criptografado sem expor plaintext no IndexedDB', async ({ page }) => {
     const marker = `E2E QA BACKUP ${Date.now()}`
+    const transactionName = `${marker} Clínica`
     const fiscal = {
       notaGerada: true,
       numeroNota: `NF-E2E-${Date.now()}`,
-      dataEmissao: '2026-12-08',
+      dataEmissao: new Date().toISOString().slice(0, 10),
       taxaISS: '2,00',
       informadoContab: true,
-      recebido: false,
+      recebido: true,
       municipioPrestacao: 'Aracaju/SE',
       cnae: '8630-5/04',
       codigoServico: '04.12.01',
@@ -152,6 +321,7 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
       issMunicipal: true,
       descricaoServico: `Prestação odontológica ${marker}`,
     }
+
     await page.addInitScript(() => {
       try {
         Object.defineProperty(Navigator.prototype, 'share', { configurable: true, value: undefined })
@@ -159,49 +329,32 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
       } catch {}
     })
     await page.reload()
-    await expect(page.getByRole('button', { name: /^Sair$/i })).toBeVisible({ timeout: 25_000 })
-    await expect.poll(async () => page.evaluate(() => {
-      const key = Object.keys(localStorage).find(k => k.startsWith('pj_app_state_cache_v3_'))
-      const envelope = key ? JSON.parse(localStorage.getItem(key) || 'null') : null
-      return Boolean(envelope?.state && Array.isArray(envelope.state.pj_tx2))
-    }), { timeout: 15_000 }).toBe(true)
+    await ensureVaultUnlocked(page)
 
-    const seeded = await page.evaluate(({ marker, fiscal }) => {
-      const key = Object.keys(localStorage).find(k => k.startsWith('pj_app_state_cache_v3_'))
-      if (!key) return false
-      const envelope = JSON.parse(localStorage.getItem(key) || 'null')
-      if (!envelope?.state || !Array.isArray(envelope.state.pj_tx2)) return false
-      const tx = {
-        id: marker, tipo: 'receita', valor: 321.45, data: '2026-12-08',
-        nome: marker, cnpj: '', telefone: '', cep: '', endereco: '', email: '',
-        especialidade: 'Ortodontia', dente: '', categoria: 'Receita',
-        descricao: fiscal.descricaoServico, ...fiscal,
-        createdAt: '2026-12-08T12:00:00.000Z', updatedAt: '2026-12-08T12:00:00.000Z',
-      }
-      envelope.state.pj_tx2.push(tx)
-      envelope.dirty = true
-      localStorage.setItem(key, JSON.stringify(envelope))
-      const userId = key.slice('pj_app_state_cache_v3_'.length)
-      localStorage.setItem(`pj_app_state_sync_queue_v2_${userId}`, JSON.stringify({
-        version: 3,
-        state: envelope.state,
-        baseUpdatedAt: envelope.remoteUpdatedAt || null,
-        queuedAt: new Date().toISOString(),
-      }))
-      return true
-    }, { marker, fiscal })
-    expect(seeded).toBe(true)
-    await page.reload()
-    await expect.poll(async () => page.evaluate(marker => {
-      const key = Object.keys(localStorage).find(k => k.startsWith('pj_app_state_cache_v3_'))
-      const envelope = JSON.parse(localStorage.getItem(key) || 'null')
-      return envelope?.dirty === false
-        && envelope?.state?.pj_tx2?.some(tx => tx.id === marker)
-        && !Object.keys(localStorage).some(k => k.startsWith('pj_app_state_sync_queue_v2_'))
-    }, marker), { timeout: 30_000 }).toBe(true)
     await openTransactions(page)
-    const seededCard = page.locator('[data-testid="transaction-card"]').filter({ hasText: marker })
+    const dialog = await openNewRevenue(page)
+    await fillRevenueForm(dialog, transactionName, '12345')
+    await dialog.getByPlaceholder('Descreva o serviço prestado e o período correspondente')
+      .fill(fiscal.descricaoServico)
+    await dialog.getByText('✅ Sim', { exact: true }).first().click()
+    await dialog.getByText('Informar desconto', { exact: true }).click()
+    await dialog.locator('select').last().selectOption('percentual')
+    await dialog.getByPlaceholder('0,00%').fill(fiscal.descontoValor)
+    await dialog.getByText('✅ Sim', { exact: true }).nth(1).click()
+    await dialog.getByText('✅ Emitida', { exact: true }).click()
+    await dialog.getByPlaceholder('Número da NF').fill(fiscal.numeroNota)
+    await dialog.locator('input[type="date"]').nth(1).fill(fiscal.dataEmissao)
+    await dialog.getByPlaceholder('Ex: 2.5 ou 5').fill(fiscal.taxaISS)
+    await dialog.getByText('✅ Sim', { exact: true }).last().click()
+    await dialog.getByRole('button', { name: 'Registrar Receita', exact: true }).click()
+    await dialog.getByRole('button', { name: 'Registrar Receita', exact: true }).click()
+
+    const seededCard = page.locator('[data-testid="transaction-card"]').filter({ hasText: transactionName })
     await expect(seededCard).toHaveCount(1, { timeout: 20_000 })
+    const seededVault = await readVaultSnapshotMetadata(page)
+    expect(seededVault).toMatchObject({ schemaVersion: 1, hasKeyring: true, hasCache: true, hasQueue: false })
+    expect(seededVault.serialized).not.toContain(marker)
+    expect(seededVault.serialized).not.toContain(fiscal.numeroNota)
 
     let promptCount = 0
     page.on('dialog', async dialog => {
@@ -224,7 +377,10 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     const downloadPath = await download.path()
     expect(downloadPath).toBeTruthy()
     const fileBuffer = await readFile(downloadPath)
-    const encryptedEnvelope = JSON.parse(fileBuffer.toString('utf8'))
+    const backupText = fileBuffer.toString('utf8')
+    const encryptedEnvelope = JSON.parse(backupText)
+    expect(backupText).not.toContain(marker)
+    expect(backupText).not.toContain(fiscal.numeroNota)
     expect(encryptedEnvelope).toMatchObject({
       format: 'contabilidade-pj-encrypted-backup',
       version: 2,
@@ -236,19 +392,13 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     expect(encryptedEnvelope.integrity.value).toMatch(/^[a-f0-9]{64}$/)
     expect(encryptedEnvelope.data).toBeTruthy()
 
-    // Export mantém o modal de Configurações aberto. Feche-o antes de navegar.
     await page.getByRole('dialog').getByRole('button', { name: '✕' }).click()
     await openTransactions(page)
-    const cardToRemove = page.locator('[data-testid="transaction-card"]').filter({ hasText: marker })
+    const cardToRemove = page.locator('[data-testid="transaction-card"]').filter({ hasText: transactionName })
     await expect(cardToRemove).toHaveCount(1)
     await openCardActions(cardToRemove)
     await cardToRemove.getByRole('button', { name: /Excluir/i }).click()
-    await expect(page.getByText(marker, { exact: true })).toHaveCount(0)
-    await expect.poll(async () => page.evaluate(marker => {
-      const key = Object.keys(localStorage).find(k => k.startsWith('pj_app_state_cache_v3_'))
-      const envelope = JSON.parse(localStorage.getItem(key) || 'null')
-      return envelope?.dirty === false && !envelope?.state?.pj_tx2?.some(tx => tx.id === marker)
-    }, marker), { timeout: 25_000 }).toBe(true)
+    await expect(page.getByText(transactionName, { exact: true })).toHaveCount(0)
 
     await page.getByRole('button', { name: 'Configurações' }).click()
     const importButton = page.getByRole('button').filter({ hasText: '📥 Importar dados' })
@@ -259,27 +409,26 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     await expect.poll(() => promptCount, { timeout: 10_000 }).toBe(3)
     await expect(page.getByText(/Backup importado e validado com sucesso/i)).toBeVisible({ timeout: 20_000 })
     await page.reload()
-    await expect(page.getByRole('button', { name: /^Sair$/i })).toBeVisible({ timeout: 25_000 })
+    await ensureVaultUnlocked(page)
     await openTransactions(page)
-    const restoredCard = page.locator('[data-testid="transaction-card"]').filter({ hasText: marker })
-    await expect(restoredCard).toHaveCount(1, { timeout: 20_000 })
-    const restored = await page.evaluate(marker => {
-      const key = Object.keys(localStorage).find(k => k.startsWith('pj_app_state_cache_v3_'))
-      const envelope = JSON.parse(localStorage.getItem(key) || 'null')
-      return envelope?.state?.pj_tx2?.find(tx => tx.id === marker) || null
-    }, marker)
-    expect(restored).toMatchObject({ id: marker, valor: 321.45, ...fiscal })
-    await expect.poll(async () => page.evaluate(marker => {
-      const key = Object.keys(localStorage).find(k => k.startsWith('pj_app_state_cache_v3_'))
-      const envelope = JSON.parse(localStorage.getItem(key) || 'null')
-      return envelope?.dirty === false && !Object.keys(localStorage).some(k => k.startsWith('pj_app_state_sync_queue_v2_'))
-    }, marker), { timeout: 25_000 }).toBe(true)
 
-    // Payload criptograficamente inválido deve ser rejeitado sem mutar dados.
-    const beforeInvalid = await page.evaluate(() => {
-      const key = Object.keys(localStorage).find(k => k.startsWith('pj_app_state_cache_v3_'))
-      return localStorage.getItem(key)
-    })
+    const restoredCard = page.locator('[data-testid="transaction-card"]').filter({ hasText: transactionName })
+    await expect(restoredCard).toHaveCount(1, { timeout: 20_000 })
+    await openCardActions(restoredCard)
+    await restoredCard.getByRole('button', { name: /Editar/i }).click()
+    const restoredDialog = page.getByRole('dialog').last()
+    await expect(restoredDialog.getByPlaceholder('Número da NF')).toHaveValue(fiscal.numeroNota)
+    await expect(restoredDialog.getByPlaceholder('Ex: 2.5 ou 5')).toHaveValue(fiscal.taxaISS)
+    await expect(restoredDialog.getByPlaceholder('0,00%')).toHaveValue(fiscal.descontoValor)
+    await expect(restoredDialog.getByPlaceholder('Descreva o serviço prestado e o período correspondente'))
+      .toHaveValue(fiscal.descricaoServico)
+    await restoredDialog.getByRole('button', { name: '✕' }).click()
+    const restoredVault = await readVaultSnapshotMetadata(page)
+    expect(restoredVault).toMatchObject({ schemaVersion: 1, hasKeyring: true, hasCache: true, hasQueue: false })
+    expect(restoredVault.serialized).not.toContain(marker)
+    expect(restoredVault.serialized).not.toContain(fiscal.numeroNota)
+
+    const beforeInvalid = restoredVault.serialized
     const corrupted = JSON.parse(JSON.stringify(encryptedEnvelope))
     corrupted.integrity.value = '0'.repeat(64)
     const corruptBuffer = Buffer.from(JSON.stringify(corrupted))
@@ -289,67 +438,56 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     })
     await expect.poll(() => promptCount, { timeout: 10_000 }).toBe(4)
     await expect(page.getByText(/Backup corrompido|integridade/i)).toBeVisible({ timeout: 15_000 })
-    const afterInvalid = await page.evaluate(() => {
-      const key = Object.keys(localStorage).find(k => k.startsWith('pj_app_state_cache_v3_'))
-      return localStorage.getItem(key)
-    })
-    expect(afterInvalid).toBe(beforeInvalid)
+    const afterInvalid = await readVaultSnapshotMetadata(page)
+    expect(afterInvalid.serialized).toBe(beforeInvalid)
 
-    // Limpa apenas o lançamento sintético criado por este teste.
     await page.getByRole('dialog').getByRole('button', { name: '✕' }).click()
     await openTransactions(page)
-    const finalCard = page.locator('[data-testid="transaction-card"]').filter({ hasText: marker })
+    const finalCard = page.locator('[data-testid="transaction-card"]').filter({ hasText: transactionName })
     await openCardActions(finalCard)
     await finalCard.getByRole('button', { name: /Excluir/i }).click()
-    await expect(page.getByText(marker, { exact: true })).toHaveCount(0)
+    await expect(page.getByText(transactionName, { exact: true })).toHaveCount(0)
   })
 
-  test('cria lançamento offline, sincroniza ao reconectar e confirma persistência na nuvem', async ({ page, context }) => {
+  test('cria lançamento offline, sincroniza ao reconectar e recupera da nuvem sem cache local', async ({ page, context }) => {
     const marker = `E2E QA OFFLINE ${Date.now()}`
     const transactionName = `${marker} Clínica`
-    const queuePrefix = 'pj_app_state_sync_queue_v2_'
-    await expect(page.getByRole('button', { name: /^Sair$/i })).toBeVisible()
+    await ensureVaultUnlocked(page)
     await openTransactions(page)
+
     await context.setOffline(true)
     try {
       const dialog = await openNewRevenue(page)
       await fillRevenueForm(dialog, transactionName, '9876')
       const card = page.locator('[data-testid="transaction-card"]').filter({ hasText: transactionName })
       await expect(card).toHaveCount(1, { timeout: 15_000 })
-      await expect.poll(async () => page.evaluate(({ prefix, marker }) => {
-        return Object.keys(localStorage).filter(key => key.startsWith(prefix)).some(key => {
-          try { const queue = JSON.parse(localStorage.getItem(key) || 'null'); return queue?.state?.pj_tx2?.some(tx => String(tx.nome || '').includes(marker)) } catch { return false }
-        })
-      }, { prefix: queuePrefix, marker }), { timeout: 10_000 }).toBe(true)
+
+      const offlineVault = await readVaultSnapshotMetadata(page)
+      expect(offlineVault).toMatchObject({ hasKeyring: true, hasCache: true, hasQueue: true })
+      expect(offlineVault.serialized).not.toContain(marker)
     } finally {
       await context.setOffline(false)
       if (!page.isClosed()) await page.evaluate(() => window.dispatchEvent(new Event('online'))).catch(() => {})
     }
-    await expect.poll(async () => page.evaluate(({ prefix, marker }) => {
-      return Object.keys(localStorage).filter(key => key.startsWith(prefix)).some(key => {
-        try { const queue = JSON.parse(localStorage.getItem(key) || 'null'); return queue?.state?.pj_tx2?.some(tx => String(tx.nome || '').includes(marker)) } catch { return false }
-      })
-    }, { prefix: queuePrefix, marker }), { timeout: 25_000 }).toBe(false)
-    await expect.poll(async () => page.evaluate(() => {
-      const key = Object.keys(localStorage).find(item => item.startsWith('pj_app_state_cache_v3_'))
-      try { return JSON.parse(localStorage.getItem(key) || 'null')?.dirty } catch { return null }
-    }), { timeout: 15_000 }).toBe(false)
-    // Clear only the app's local cache and sync queue. The next navigation
-    // must fetch the saved state from Supabase using the signed-in session/RLS.
-    const removedLocalSnapshot = await page.evaluate(() => {
-      const keys = Object.keys(localStorage).filter(key =>
-        key.startsWith('pj_app_state_cache_v3_') || key.startsWith('pj_app_state_sync_queue_v2_')
-      )
-      const hadCache = keys.some(key => key.startsWith('pj_app_state_cache_v3_'))
-      keys.forEach(key => localStorage.removeItem(key))
-      return hadCache
-    })
-    expect(removedLocalSnapshot).toBe(true)
+
+    await expect.poll(async () => (await readVaultSnapshotMetadata(page))?.hasQueue, { timeout: 25_000 }).toBe(false)
+    const syncedVault = await readVaultSnapshotMetadata(page)
+    expect(syncedVault).toMatchObject({ hasKeyring: true, hasCache: true, hasQueue: false })
+    expect(syncedVault.serialized).not.toContain(marker)
+
+    // Simulate an empty local snapshot while preserving the keyring. After
+    // reload the app must unlock once, fetch Supabase QA and rebuild encrypted cache.
+    expect(await clearVaultPayloadsPreservingKeyring(page)).toBe(true)
     await page.reload()
-    await expect(page.getByRole('button', { name: /^Sair$/i })).toBeVisible({ timeout: 25_000 })
+    await ensureVaultUnlocked(page)
     await openTransactions(page)
+
     const syncedCard = page.locator('[data-testid="transaction-card"]').filter({ hasText: transactionName })
     await expect(syncedCard).toHaveCount(1, { timeout: 20_000 })
+    const rehydrated = await readVaultSnapshotMetadata(page)
+    expect(rehydrated).toMatchObject({ hasKeyring: true, hasCache: true, hasQueue: false })
+    expect(rehydrated.serialized).not.toContain(marker)
+
     await openCardActions(syncedCard)
     const deleteButton = syncedCard.getByRole('button', { name: /Excluir/i })
     await expect(deleteButton).toBeVisible()
@@ -368,13 +506,13 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
       Boolean(navigator.serviceWorker?.controller)
     ), { timeout: 15_000 }).toBe(true)
     await page.reload()
-    await expect(signOut).toBeVisible({ timeout: 20_000 })
+    await ensureVaultUnlocked(page)
     await openTransactions(page)
 
     await context.setOffline(true)
     try {
       await page.reload()
-      await expect(signOut).toBeVisible({ timeout: 20_000 })
+      await ensureVaultUnlocked(page)
       await expect(page.locator('.app-bottom-nav')).toBeVisible()
       // A recarga offline volta ao Dashboard. Navegue para Lançamentos antes
       // de validar o formulário de Receita, que pertence a essa tela.
