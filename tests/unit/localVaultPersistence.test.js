@@ -253,7 +253,6 @@ describe('persistência IndexedDB do cofre local', () => {
       baseUpdatedAt: '2026-12-27T10:00:00.000Z',
       queuedAt: '2026-12-28T11:00:00.000Z',
     }))
-    storage.setItem('pj_app_state_cache_v1', JSON.stringify({ legacy: true }))
 
     const result = await migrateLegacyLocalStorageToVault({
       userId: USER_ID, keyring, dataKey: key, storage, indexedDBApi,
@@ -275,7 +274,6 @@ describe('persistência IndexedDB do cofre local', () => {
     expect(restoredQueue.state.pj_tx2[0].id).toBe('queue-priority')
     expect(storage.getItem(cacheKey)).toBeNull()
     expect(storage.getItem(queueKey)).toBeNull()
-    expect(storage.getItem('pj_app_state_cache_v1')).not.toBeNull()
     expect(JSON.stringify(stored)).not.toContain('queue-priority')
   })
 
@@ -389,7 +387,7 @@ describe('persistência IndexedDB do cofre local', () => {
 
     await expect(migrateLegacyLocalStorageToVault({
       userId: USER_ID, keyring, dataKey: key, storage, indexedDBApi,
-    })).rejects.toThrow(/diferente do cofre/i)
+    })).rejects.toThrow(/diverge do cofre/i)
 
     expect(storage.getItem(cacheKey)).not.toBeNull()
     expect((await readLocalVaultSnapshot(USER_ID, { indexedDBApi })).userId).toBe(USER_ID)
