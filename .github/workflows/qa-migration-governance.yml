@@ -128,7 +128,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "$QA_SUPABASE_DB_URL" ]; then
-            echo "::error::Configure QA_SUPABASE_DB_URL in GitHub Environment qa. This must be the direct connection string for iuthzochhxqhqawvymvu; no Production secret may be reused."
+            echo "::error::Configure QA_SUPABASE_DB_URL in GitHub Environment qa with the Supabase Session Pooler URI (IPv4-compatible) for project iuthzochhxqhqawvymvu; never reuse the Production secret."
             exit 1
           fi
           echo "::add-mask::$QA_SUPABASE_DB_URL"
@@ -141,11 +141,20 @@ jobs:
           if (!['postgres:', 'postgresql:'].includes(url.protocol)) {
             throw new Error('QA_SUPABASE_DB_URL must use PostgreSQL protocol.');
           }
+          if (!url.hostname.toLowerCase().endsWith('.pooler.supabase.com')) {
+            throw new Error('Use the Supabase Session Pooler URI (IPv4-compatible), not the direct IPv6 database host.');
+          }
+          if (url.port !== '5432') {
+            throw new Error('The Supabase Session Pooler URI must use port 5432.');
+          }
+          if (!username.toLowerCase().includes(expected)) {
+            throw new Error('The Session Pooler username must identify the approved QA project.');
+          }
           if (!target.includes(expected)) {
             throw new Error('QA_SUPABASE_DB_URL does not identify the approved QA project.');
           }
           if (!url.password) throw new Error('QA_SUPABASE_DB_URL must include a password.');
-          console.log('QA database connection target verified without printing credentials.');
+          console.log('IPv4-compatible QA Session Pooler target verified without printing credentials.');
           NODE
 
           # The command lists local and remote migration versions only.
