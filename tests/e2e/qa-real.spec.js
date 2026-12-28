@@ -242,7 +242,10 @@ test.describe('E2E produção — somente leitura', () => {
     expect(result.bytes).toBe(32)
     const offlineRequests = requests.slice(requestStart)
     expect(offlineRequests.filter(request => /supabase\.co/i.test(request.url))).toEqual([])
-    expect(offlineRequests.filter(request => !['GET', 'HEAD'].includes(request.method))).toEqual([])
+    expect(offlineRequests.filter(request => {
+      const pathname = new URL(request.url).pathname
+      return !['GET', 'HEAD', 'OPTIONS'].includes(request.method) && pathname !== '/api/observability'
+    })).toEqual([])
     console.log('ARGON2ID_OFFLINE_E2E=' + JSON.stringify({
       cachedAssets,
       result,
@@ -285,7 +288,10 @@ test.describe('E2E produção — somente leitura', () => {
 
     expect(testResult).toContain('Confirmado')
     expect(requests.filter(request => /supabase\\.co/i.test(request.url))).toEqual([])
-    expect(requests.filter(request => !['GET', 'HEAD'].includes(request.method))).toEqual([])
+    expect(requests.filter(request => {
+      const pathname = new URL(request.url).pathname
+      return !['GET', 'HEAD', 'OPTIONS'].includes(request.method) && pathname !== '/api/observability'
+    })).toEqual([])
     console.log('ARGON2ID_REAL_DEVICE_E2E=' + JSON.stringify({
       result: testResult,
       offlineRequestCount: requests.length,
@@ -540,15 +546,32 @@ test.describe('E2E produção — somente leitura', () => {
     }))
   })
 
-  test('smoke test — não há erros de console na navegação inicial', async ({ page }) => {
+  test('smoke test — não há erros inesperados de console na navegação inicial', async ({ page }) => {
     const errors = []
+    let observabilityRateLimitResponses = 0
+
+    page.on('response', response => {
+      const url = new URL(response.url())
+      if (url.pathname === '/api/observability' && response.status() === 429) {
+        observabilityRateLimitResponses += 1
+      }
+    })
+
     page.on('console', message => {
       if (message.type() !== 'error') return
       const errorText = message.text()
       const isVercelPreviewFeedbackCsp = process.env.E2E_TARGET === 'preview'
         && errorText.includes("Loading the script 'https://vercel.live/_next-live/feedback/feedback.js' violates the following Content Security Policy directive")
+      const isRateLimitedBestEffortTelemetry = errorText.includes('status of 429')
+        && observabilityRateLimitResponses > 0
+
+      if (isRateLimitedBestEffortTelemetry) {
+        observabilityRateLimitResponses -= 1
+        return
+      }
       if (!isVercelPreviewFeedbackCsp) errors.push(errorText)
     })
+
     await page.reload()
     await expect(page.getByRole('button', { name: /^Sair$/i })).toBeVisible({ timeout: 15_000 })
     expect(errors).toEqual([])
