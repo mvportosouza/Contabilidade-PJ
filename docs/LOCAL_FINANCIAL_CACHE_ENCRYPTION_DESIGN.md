@@ -151,3 +151,48 @@ Foi criado um módulo experimental `lib/localVaultCrypto.js` com testes unitári
 O custo de 600.000 PBKDF2 foi adotado como piso conservador de protótipo, não como decisão final de KDF. A orientação OWASP prefere Argon2id (ou scrypt quando Argon2id não estiver disponível) e cita PBKDF2-HMAC-SHA-256 600.000 em cenários com requisito FIPS-140; o algoritmo definitivo deve ser reavaliado antes da integração e medido no iPhone/Safari. Fonte: [OWASP Password Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html).
 
 Critério de avanço: benchmark no navegador alvo, decisão explícita de senha/recuperação, migração cache+queue em transação lógica e E2E QA com escrita/restore/offline antes de qualquer uso real.
+
+
+## 11. Benchmark real no iPhone e seleção do KDF — 2026-12-28
+
+O benchmark executado pelo usuário no iPhone (Safari/WebKit, Preview Vercel) retornou:
+
+| PBKDF2-HMAC-SHA-256 | Mediana | Faixa observada |
+|---:|---:|---:|
+| 600.000 iterações | 90 ms | 89–91 ms |
+| 800.000 iterações | 118 ms | 117–118 ms |
+| 1.000.000 iterações | 149 ms | 148–149 ms |
+| 1.200.000 iterações | 178 ms | 176–180 ms |
+
+O teste AES-GCM utilizou payload sintético de 1.000 registros (119,3 KB): criptografia 2 ms, descriptografia 1 ms e integridade confirmada. O benchmark não leu dados de negócio, não acessou Supabase e não persistiu resultados.
+
+### Decisão técnica após a medição
+
+Os tempos comprovam que PBKDF2 em até 1,2 milhão de iterações é operacionalmente viável nesse dispositivo, mas **não determinam o KDF final**. A recomendação OWASP atual prioriza Argon2id por ser memory-hard; PBKDF2-HMAC-SHA-256 com 600.000 iterações é a opção indicada na Cheat Sheet quando existe exigência FIPS-140. Este projeto não tem uma exigência FIPS identificada, logo não devemos escolher PBKDF2 apenas por já estar implementado.
+
+Próximo experimento obrigatório:
+- Comparar Argon2id WASM com os parâmetros mínimos OWASP `m=19 MiB, t=2, p=1` e também `m=46 MiB, t=1, p=1`, medindo tempo, pico de memória, impacto na interface e falhas do Safari/iOS.
+- A opção de biblioteca sob avaliação é `hash-wasm@4.13.0`: zero dependências, Argon2id v1.3, ~11 KB gzip para a primitiva, suporte a navegadores atuais e Web Workers. A execução deverá ocorrer em Web Worker para evitar bloquear a thread principal; a CSP precisa permitir WebAssembly de forma restrita e testada, sem abrir `unsafe-eval`.
+- Somente se Argon2id não for compatível ou não tiver desempenho aceitável no Safari/iOS, reavaliar PBKDF2-HMAC-SHA-256 com 1,2 milhão de iterações como fallback documentado, junto com uma frase-senha de alta entropia e chave de recuperação independente.
+
+### Recuperação e gerenciamento da chave
+
+O fluxo de produção proposto continua usando uma chave de dados aleatória (DEK) para criptografar cache e fila, com dois invólucros independentes: um derivado da frase-senha do dispositivo e outro de uma chave de recuperação aleatória. A senha de desbloqueio nunca é armazenada; a chave de recuperação deve ser exportada para o usuário e confirmada antes de apagar qualquer plaintext antigo. Trocar a senha local reempacota a mesma DEK; a chave de recuperação permite recuperar a DEK e escolher nova senha.
+
+O fluxo não pode:
+- armazenar a frase-senha, DEK ou chave de recuperação no localStorage/IndexedDB;
+- remover o cache/fila em plaintext até concluir gravação temporária, leitura de volta, descriptografia e comparação estrutural dos dois registros criptografados;
+- usar o Supabase Auth token como segredo de criptografia;
+- substituir uma fila offline pendente por dados remotos na falha de desbloqueio ou na perda de senha;
+- apresentar criptografia local como proteção contra XSS enquanto o app está desbloqueado.
+
+### Estado operacional
+
+- PR #216 (página estática de benchmark) foi fechado sem merge depois que o usuário executou o teste no Preview. A rota de diagnóstico não será publicada em Production.
+- A primitiva PBKDF2/AES-GCM em `lib/localVaultCrypto.js` permanece experimental e sem importação por `lib/storage.js`.
+- Nenhum dado existente foi criptografado, removido ou migrado.
+- Ainda não há uma política de KDF final nem uma decisão de UX de recuperação; estas serão fechadas após o teste Argon2id em iOS.
+
+Fontes técnicas:
+- [OWASP Password Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) — recomenda Argon2id com pelo menos 19 MiB, duas passagens e paralelismo 1; PBKDF2-HMAC-SHA-256 600.000 é referenciado para ambientes com requisito FIPS-140.
+- [hash-wasm — documentação oficial](https://github.com/Daninet/hash-wasm) — API Argon2id, distribuição WASM, execução em browsers e Web Workers.
