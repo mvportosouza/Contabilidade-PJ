@@ -16,23 +16,6 @@
     return value < 1000 ? `${Math.round(value)} ms` : `${(value / 1000).toFixed(2)} s`
   }
 
-  async function deriveKey(iterations, salt) {
-    const material = await crypto.subtle.importKey(
-      'raw',
-      encoder.encode(syntheticPassphrase),
-      { name: 'PBKDF2' },
-      false,
-      ['deriveKey'],
-    )
-    return crypto.subtle.deriveKey(
-      { name: 'PBKDF2', salt, iterations, hash: 'SHA-256' },
-      material,
-      { name: 'AES-GCM', length: 256 },
-      false,
-      ['encrypt', 'decrypt'],
-    )
-  }
-
   function createSyntheticPayload() {
     return {
       transactions: Array.from({ length: 1000 }, (_, index) => ({
