@@ -78,6 +78,29 @@ O E2E de produção somente leitura e o E2E Preview contra QA validam a presenç
 
 Uma CSP nonce-based no Pages Router requer nonce único por requisição e renderização dinâmica; isso pode desativar otimizações estáticas/ISR e alterar o comportamento de CDN. O app também utiliza estilos inline de React e um shell offline gerenciado pelo Service Worker. Portanto, não trocar os headers de enforcement até que o E2E demonstre um conjunto de exceções controlado e a estratégia de cache/offline tenha sido aprovada.
 
+### Baseline observado em 28/12/2026
+
+A política Report-Only foi validada em dois ambientes com Playwright, sem bloqueio de recursos:
+
+| Ambiente | Violações Report-Only | Directives observadas | Violações na política efetiva |
+|---|---:|---|---:|
+| Production | 3 | `script-src-elem`, `style-src-elem` | 0 |
+| Preview / QA | 4 | `script-src-elem`, `style-src-elem` | 1 (evento de recurso injetado pelo ambiente Preview; a próxima coleta registra URI/diretiva sem incluir conteúdo do recurso) |
+
+No Production, os três eventos Report-Only correspondem a script inline do documento, estilo inline do documento e estilo inline originado de chunk Next.js. Não houve bloqueios na CSP efetiva. No Preview foi observado ainda um evento adicional de script externo do domínio `vercel.live`, injetado pela infraestrutura de feedback da Vercel. O ambiente Preview não deve ser usado como baseline puro de aplicação para terceiros que só existam durante a visualização de Preview.
+
+Execuções:
+- Production pós-merge: [run 52319112837](https://github.com/mvportosouza/Contabilidade-PJ/actions/runs/52319112837) — 10/10 E2E aprovados.
+- Preview/QA: [run 52318836070](https://github.com/mvportosouza/Contabilidade-PJ/actions/runs/52318836070) — 10/10 E2E aprovados.
+
+Próxima etapa de CSP:
+1. Manter o baseline efetivo do Production (não o Preview) como referência.
+2. Inspecionar a origem do script e estilo inline gerados pelo Pages Router e componentes.
+3. Avaliar nonce por requisição apenas depois de medir o custo de renderização dinâmica e perda de cache/CDN.
+4. Tratar estilos inline de componentes separadamente: nonce em `<style>` não autoriza automaticamente atributos de estilo inline.
+
+A documentação oficial atual do Next.js Pages Router explica que nonces são gerados por requisição antes da renderização e requerem páginas dinamicamente renderizadas, desativando static optimization/ISR e cache CDN padrão. Essa troca precisa de análise de custo e compatibilidade offline antes de enforcement.
+
 ## Validação
 
 A versão atual deve passar CI completo (ESLint, testes unitários, build, lockfile, Deno check e auditoria npm), E2E Preview contra QA e E2E de produção somente leitura antes de qualquer release.
