@@ -361,6 +361,30 @@ test.describe('E2E produção — somente leitura', () => {
     }
   })
 
+  test('CSP — política sem unsafe-inline é observada em Report-Only sem bloquear o app', async ({ page }) => {
+    const response = await page.reload()
+    expect(response?.ok()).toBeTruthy()
+
+    const headers = await response.headers()
+    const reportOnlyPolicy = headers['content-security-policy-report-only'] || ''
+    expect(reportOnlyPolicy).toContain("script-src 'self'")
+    expect(reportOnlyPolicy).toContain("style-src 'self'")
+    expect(reportOnlyPolicy).not.toMatch(/unsafe-inline/i)
+
+    // The current enforcing policy remains unchanged. The stricter shadow
+    // policy must report violations only; it must not block login/hydration.
+    await expect(page.getByRole('button', { name: /^Sair$/i })).toBeVisible({ timeout: 15_000 })
+    await page.waitForTimeout(250)
+
+    const violations = await page.evaluate(() => window.__e2eSecurityPolicyViolations || [])
+    expect(violations.every(violation => violation.disposition === 'report')).toBe(true)
+    console.log('CSP_REPORT_ONLY_BASELINE=' + JSON.stringify({
+      count: violations.length,
+      directives: [...new Set(violations.map(violation => violation.directive))].sort(),
+      samples: violations.slice(0, 100),
+    }))
+  })
+
   test('smoke test — não há erros de console na navegação inicial', async ({ page }) => {
     const errors = []
     page.on('console', message => {
