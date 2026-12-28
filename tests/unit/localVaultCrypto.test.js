@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import {
   createLocalVaultKeyDescriptor,
   createLocalVaultKeyring,
@@ -12,6 +12,49 @@ import {
   LocalVaultUnlockError,
   LOCAL_VAULT_MIN_ITERATIONS,
 } from '../../lib/localVaultCrypto'
+
+class Argon2idWorkerMock {
+  constructor(url) {
+    if (url !== '/local-vault-kdf.worker.js') throw new Error('Unexpected Worker URL')
+    this.onmessage = null
+    this.onerror = null
+    this.terminated = false
+  }
+
+  postMessage(message) {
+    queueMicrotask(async () => {
+      if (Argon2idWorkerMock.failNext) {
+        Argon2idWorkerMock.failNext = false
+        this.onmessage?.({ data: { type: 'derived', ok: false } })
+        return
+      }
+
+      try {
+        const password = new TextEncoder().encode(message.passphrase)
+        const salt = new Uint8Array(message.saltBuffer)
+        const material = new Uint8Array(password.length + salt.length + 8)
+        material.set(password, 0)
+        material.set(salt, password.length)
+        const view = new DataView(material.buffer)
+        view.setUint32(material.length - 8, message.memoryKiB, false)
+        view.setUint32(material.length - 4, message.iterations, false)
+        const keyBuffer = await crypto.subtle.digest('SHA-256', material)
+        password.fill(0)
+        salt.fill(0)
+        material.fill(0)
+        this.onmessage?.({ data: { type: 'derived', ok: true, keyBuffer } })
+      } catch (error) {
+        this.onerror?.({ message: error?.message || 'Mock Worker failed' })
+      }
+    })
+  }
+
+  terminate() {
+    this.terminated = true
+  }
+
+  static failNext = false
+}
 
 const USER_ID = '11111111-1111-4111-8111-111111111111'
 const OTHER_USER_ID = '22222222-2222-4222-8222-222222222222'
@@ -38,7 +81,7 @@ describe('protótipo criptográfico do cofre local (sem integração ao storage)
   let queueEnvelope
 
   beforeAll(async () => {
-    descriptor = createLocalVaultKeyDescriptor()
+    descriptor = createLocalVaultKeyDescriptor({ kdf: 'PBKDF2' })
     key = await deriveLocalVaultKey(PASSPHRASE, descriptor)
     wrongKey = await deriveLocalVaultKey('Outra senha local que não corresponde', descriptor)
     cacheEnvelope = await encryptLocalVaultPayload({
@@ -56,7 +99,7 @@ describe('protótipo criptográfico do cofre local (sem integração ao storage)
   })
 
   it('gera metadados KDF com salt aleatório e custo mínimo documentado', () => {
-    const otherDescriptor = createLocalVaultKeyDescriptor()
+    const otherDescriptor = createLocalVaultKeyDescriptor({ kdf: 'PBKDF2' })
     expect(descriptor.kdf).toBe('PBKDF2')
     expect(descriptor.hash).toBe('SHA-256')
     expect(descriptor.iterations).toBe(LOCAL_VAULT_MIN_ITERATIONS)
@@ -146,7 +189,7 @@ describe('protótipo criptográfico do cofre local (sem integração ao storage)
   })
 
   it('rejeita custo PBKDF2 abaixo do mínimo antes de derivar uma chave', () => {
-    expect(() => createLocalVaultKeyDescriptor({ iterations: 1000 })).toThrow(LocalVaultError)
+    expect(() => createLocalVaultKeyDescriptor({ kdf: 'PBKDF2', iterations: 1000 })).toThrow(LocalVaultError)
   })
 
   it('rejeita conteúdo de fila/cache com tipos não previstos', async () => {
@@ -161,12 +204,87 @@ describe('protótipo criptográfico do cofre local (sem integração ao storage)
 
 
 describe('protótipo de keyring e recuperação independente', () => {
+  beforeAll(() => {
+    vi.stubGlobal('Worker', Argon2idWorkerMock)
+  })
+
+  afterAll(() => {
+    vi.unstubAllGlobals()
+  })
+
   const userId = '33333333-3333-4333-8333-333333333333'
   const passphrase = 'Frase local forte para o cofre 2026'
   const nextPassphrase = 'Nova frase local forte para o cofre 2026'
   const payload = {
     transactions: [{ id: 'keyring-test', value: 9876.54, description: 'Lançamento sintético protegido' }],
   }
+
+  it('seleciona Argon2id 46 MiB / t=1 / p=1 como KDF padrão', () => {
+    const descriptor = createLocalVaultKeyDescriptor()
+    expect(descriptor.kdf).toBe('Argon2id')
+    expect(descriptor.variant).toBe('1.3')
+    expect(descriptor.memoryKiB).toBe(47_104)
+    expect(descriptor.iterations).toBe(1)
+    expect(descriptor.parallelism).toBe(1)
+    expect(descriptor.salt).not.toBe(createLocalVaultKeyDescriptor().salt)
+    expect(() => createLocalVaultKeyDescriptor({ memoryKiB: 19_456, iterations: 2 }))
+      .toThrow(LocalVaultError)
+  })
+
+  it('falha fechado sem Worker e não faz downgrade silencioso', async () => {
+    const descriptor = createLocalVaultKeyDescriptor()
+    vi.stubGlobal('Worker', undefined)
+    await expect(deriveLocalVaultKey(passphrase, descriptor)).rejects.toBeInstanceOf(LocalVaultError)
+    vi.stubGlobal('Worker', Argon2idWorkerMock)
+  })
+
+  it('falha fechado quando o Worker Argon2id reporta erro', async () => {
+    const descriptor = createLocalVaultKeyDescriptor()
+    Argon2idWorkerMock.failNext = true
+    await expect(deriveLocalVaultKey(passphrase, descriptor))
+      .rejects.toBeInstanceOf(LocalVaultError)
+  })
+
+  it('continua aceitando descritores PBKDF2 legados', async () => {
+    const legacyDescriptor = createLocalVaultKeyDescriptor({ kdf: 'PBKDF2' })
+    const legacyKey = await deriveLocalVaultKey(passphrase, legacyDescriptor)
+    expect(legacyKey.extractable).toBe(false)
+    expect(legacyKey.algorithm.name).toBe('AES-GCM')
+  })
+
+  it('atualiza um keyring PBKDF2 legado para Argon2id sem trocar DEK ou recovery key', async () => {
+    const created = await createLocalVaultKeyring(passphrase, userId, { kdf: 'PBKDF2' })
+    const envelope = await encryptLocalVaultPayload({
+      payload,
+      key: created.dataKey,
+      userId,
+      recordType: 'cache',
+    })
+    const upgradedKeyring = await rewrapLocalVaultPassphrase({
+      keyring: created.keyring,
+      userId,
+      currentPassphrase: passphrase,
+      newPassphrase,
+    })
+    expect(upgradedKeyring.kdfDescriptor.kdf).toBe('Argon2id')
+
+    const reopened = await unlockLocalVaultKeyringWithPassphrase({
+      keyring: upgradedKeyring,
+      userId,
+      passphrase: newPassphrase,
+    })
+    const recovered = await unlockLocalVaultKeyringWithRecoveryKey({
+      keyring: upgradedKeyring,
+      userId,
+      recoveryKey: created.recoveryKey,
+    })
+    await expect(decryptLocalVaultPayload({
+      envelope, key: reopened, userId, recordType: 'cache',
+    })).resolves.toEqual(payload)
+    await expect(decryptLocalVaultPayload({
+      envelope, key: recovered, userId, recordType: 'cache',
+    })).resolves.toEqual(payload)
+  })
 
   it('cria DEK não extraível e dois invólucros independentes sem persistir recovery key', async () => {
     const result = await createLocalVaultKeyring(passphrase, userId)
