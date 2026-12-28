@@ -34,13 +34,15 @@ begin
      or has_table_privilege('service_role', 'public.app_state', 'TRUNCATE')
      or has_table_privilege('service_role', 'public.app_state', 'REFERENCES')
      or has_table_privilege('service_role', 'public.app_state', 'TRIGGER')
+     or has_table_privilege('service_role', 'public.app_state', 'MAINTAIN')
      or has_table_privilege('service_role', 'public.profiles', 'SELECT')
      or has_table_privilege('service_role', 'public.profiles', 'INSERT')
      or has_table_privilege('service_role', 'public.profiles', 'UPDATE')
      or has_table_privilege('service_role', 'public.profiles', 'DELETE')
      or has_table_privilege('service_role', 'public.profiles', 'TRUNCATE')
      or has_table_privilege('service_role', 'public.profiles', 'REFERENCES')
-     or has_table_privilege('service_role', 'public.profiles', 'TRIGGER') then
+     or has_table_privilege('service_role', 'public.profiles', 'TRIGGER')
+     or has_table_privilege('service_role', 'public.profiles', 'MAINTAIN') then
     raise exception 'service_role still has direct privileges on application tables';
   end if;
 
