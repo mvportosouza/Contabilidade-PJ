@@ -21,6 +21,11 @@ const connectSrc = supabaseUrl
   ? `connect-src 'self' ${supabaseOrigin} ${supabaseRealtimeOrigin}`
   : "connect-src 'self'"
 
+const cspScriptSrc = [
+  "script-src 'self' 'unsafe-inline'",
+  ...(process.env.VERCEL_ENV === 'preview' ? ["'wasm-unsafe-eval'"] : []),
+].join(' ')
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: false,
@@ -66,7 +71,7 @@ const nextConfig = {
               "object-src 'none'",
               "frame-ancestors 'none'",
               "form-action 'self'",
-              "script-src 'self' 'unsafe-inline'",
+              cspScriptSrc,
               "style-src 'self' 'unsafe-inline'",
               "img-src 'self' data: blob:",
               "font-src 'self' data:",
