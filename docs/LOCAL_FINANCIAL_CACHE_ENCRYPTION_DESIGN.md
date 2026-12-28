@@ -253,3 +253,22 @@ Essa escolha é **provisória para o protótipo**, não liberação de produçã
 O PR #222 é exclusivamente a ferramenta temporária de diagnóstico e será fechado sem merge. A página, o Worker de benchmark, o bundle de diagnóstico e a exceção CSP de Preview não serão promovidos à Production.
 
 **Estado do repositório após esta medição:** `lib/localVaultCrypto.js` ainda usa PBKDF2; sua DEK/recovery key continua um protótipo não importado por `lib/storage.js`. Cache v3, fila v2, Supabase, PWA e dados financeiros permanecem inalterados.
+
+
+## 15. Protótipo Argon2id em Worker e pré-cache offline — 2026-12-28
+
+O protótipo isolado de `lib/localVaultCrypto.js` passa a criar descritores Argon2id v1.3 por padrão, usando o perfil medido no iPhone: 47.104 KiB, t=1, p=1, salt aleatório de 16 bytes e saída de 32 bytes.
+
+- A derivação real acontece em `public/local-vault-kdf.worker.js`; o Worker carrega o bundle self-hosted `hash-wasm@4.13.0` (MIT) por `importScripts`.
+- O Worker valida estritamente o perfil, retorna somente os 32 bytes derivados por transferable ArrayBuffer; o chamador importa os bytes como AES-GCM `CryptoKey` não extraível e tenta zerar o buffer em melhor esforço.
+- Erro de Worker, timeout, indisponibilidade do Worker ou falha WASM resulta em erro explícito. Não existe fallback automático para PBKDF2.
+- Descritores PBKDF2 v1 já existentes continuam aceitos para leitura; podem ser atualizados para Argon2id pelo fluxo de rewrap sem mudar DEK, ciphertexts ou recovery wrapper.
+- O Service Worker v14 pré-carrega worker e bundle no app shell e usa cache-first/fallback offline para esses assets estáticos.
+- A permissão `'wasm-unsafe-eval'` é adicionada apenas ao CSP efetivo de Preview neste PR. Production CSP permanece sem a diretiva.
+- Não há integração com `lib/storage.js`, nem migração ou cifra do cache/fila atual. O protótipo não altera Supabase ou dados.
+
+Testes:
+- Unitários usam Worker controlado para verificar descriptor, validação, derivação AES-GCM não extraível, PBKDF2 legado, falha fechada e rewrap para Argon2id.
+- E2E Preview verifica que Worker e bundle são pré-cacheados pelo SW e que a derivação real Argon2id (46 MiB) funciona após ficar offline, sem chamadas Supabase ou requisições de escrita.
+
+Este protótipo não deve ser promovido à Production antes de teste em dispositivo com menos memória, retorno de app em background, validação de cache/restore offline em QA e fluxo de migração recoverable de cache + fila.

@@ -152,7 +152,7 @@ test.describe('E2E produção — somente leitura', () => {
     browserDiagnostics = attachBrowserDiagnostics(page)
     const diagnostics = browserDiagnostics
     await installReadOnlyGuard(context, attemptedDatabaseWrites)
-    if (testInfo.title.startsWith('acesso sem autenticação')) return
+    if (testInfo.title.startsWith('acesso sem autenticação') || testInfo.title.startsWith('Argon2id KDF offline')) return
     if (!email || !password) throw new Error('Configure os secrets E2E_EMAIL e E2E_PASSWORD no GitHub Actions.')
     await page.goto('/')
     await expect(page).toHaveTitle(/Marcus Vinícius Porto Souza LTDA/i)
@@ -168,6 +168,86 @@ test.describe('E2E produção — somente leitura', () => {
 
   test.afterEach(async () => {
     expect(attemptedDatabaseWrites, `O E2E read-only tentou realizar operações de escrita: ${attemptedDatabaseWrites.join('; ')}`).toEqual([])
+  })
+
+  test('Argon2id KDF offline — Worker e bundle WASM são pré-cacheados e derivam sem rede', async ({ page, context }) => {
+    test.skip(process.env.E2E_TARGET !== 'preview', 'O KDF Argon2id ainda é um protótipo restrito ao Preview.')
+    test.setTimeout(90_000)
+
+    const requests = []
+    page.on('request', request => requests.push({
+      url: request.url(),
+      method: request.method(),
+    }))
+
+    await page.goto('/')
+    await page.waitForFunction(async () => {
+      if (!('serviceWorker' in navigator)) return false
+      const registration = await navigator.serviceWorker.ready
+      return Boolean(registration.active)
+    })
+    await page.reload()
+    await page.waitForFunction(() => Boolean(navigator.serviceWorker?.controller))
+
+    const cachedAssets = await page.evaluate(async () => {
+      const cache = await caches.open('contabilidade-pj-v14')
+      return {
+        worker: Boolean(await cache.match('/local-vault-kdf.worker.js')),
+        wasm: Boolean(await cache.match('/vendor/hash-wasm-4.13.0/argon2.umd.min.js')),
+      }
+    })
+    expect(cachedAssets).toEqual({ worker: true, wasm: true })
+
+    const requestStart = requests.length
+    let result
+    try {
+      await context.setOffline(true)
+      result = await page.evaluate(async () => new Promise((resolve, reject) => {
+        const worker = new Worker('/local-vault-kdf.worker.js')
+        const salt = crypto.getRandomValues(new Uint8Array(16))
+        const timeout = setTimeout(() => {
+          worker.terminate()
+          reject(new Error('KDF offline excedeu o tempo limite.'))
+        }, 30_000)
+
+        worker.onmessage = event => {
+          clearTimeout(timeout)
+          worker.terminate()
+          const message = event.data || {}
+          if (!message.ok || !(message.keyBuffer instanceof ArrayBuffer)) {
+            reject(new Error('Worker Argon2id offline falhou.'))
+            return
+          }
+          resolve({ bytes: message.keyBuffer.byteLength })
+        }
+        worker.onerror = event => {
+          clearTimeout(timeout)
+          worker.terminate()
+          reject(new Error(event.message || 'Worker Argon2id offline falhou.'))
+        }
+
+        worker.postMessage({
+          type: 'derive',
+          passphrase: 'Senha sintética do teste offline 2026',
+          saltBuffer: salt.buffer,
+          memoryKiB: 47_104,
+          iterations: 1,
+          parallelism: 1,
+        }, [salt.buffer])
+      }))
+    } finally {
+      await context.setOffline(false)
+    }
+
+    expect(result.bytes).toBe(32)
+    const offlineRequests = requests.slice(requestStart)
+    expect(offlineRequests.filter(request => /supabase\.co/i.test(request.url))).toEqual([])
+    expect(offlineRequests.filter(request => !['GET', 'HEAD'].includes(request.method))).toEqual([])
+    console.log('ARGON2ID_OFFLINE_E2E=' + JSON.stringify({
+      cachedAssets,
+      result,
+      offlineRequestCount: offlineRequests.length,
+    }))
   })
 
   test('autenticação — sessão permanece válida após atualizar a página', async ({ page }) => {
