@@ -135,3 +135,19 @@ As migrações históricas atuais devem permanecer legíveis até a conclusão d
 ## 8. Estado
 
 Este documento é somente uma proposta de projeto e threat model. **Nenhuma criptografia, chave, prompt de senha, migração ou alteração de armazenamento está implementada por ele.** O armazenamento v3 e a fila atual permanecem inalterados. Não promover uma mudança para Production até os critérios acima passarem.
+
+## 9. Protótipo isolado de Web Crypto — 2026-12-28
+
+Foi criado um módulo experimental `lib/localVaultCrypto.js` com testes unitários para validar a mecânica criptográfica sem conectar o recurso ao fluxo atual de persistência:
+
+- PBKDF2-HMAC-SHA-256 com custo inicial de 600.000 iterações e salt de 128 bits aleatório por cofre.
+- Chave AES-GCM de 256 bits, não extraível, derivada apenas em memória; IV novo de 96 bits por gravação e tag de autenticação de 128 bits.
+- AAD vincula o ciphertext ao usuário e ao tipo de registro (`cache` ou `sync-queue`), impedindo troca entre contas/propósitos.
+- Senha errada, ciphertext alterado, conta errada e tipo de registro errado falham fechados com erro de desbloqueio genérico.
+- O descritor KDF (salt/custo) é metadado não secreto; a passphrase e CryptoKey nunca são persistidas pelo módulo.
+
+**Limite do protótipo:** o módulo não é importado por `lib/storage.js`; nenhum valor atual de `localStorage` foi migrado, apagado ou cifrado. Ele valida a primitiva e o contexto autenticado em Node/Web Crypto, mas não prova desempenho de Safari/iOS, UX de desbloqueio, recuperação, migração transacional nem resistência a XSS. Não é uma feature pronta para produção.
+
+O custo de 600.000 PBKDF2 foi adotado como piso conservador de protótipo, não como decisão final de KDF. A orientação OWASP prefere Argon2id (ou scrypt quando Argon2id não estiver disponível) e cita PBKDF2-HMAC-SHA-256 600.000 em cenários com requisito FIPS-140; o algoritmo definitivo deve ser reavaliado antes da integração e medido no iPhone/Safari. Fonte: [OWASP Password Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html).
+
+Critério de avanço: benchmark no navegador alvo, decisão explícita de senha/recuperação, migração cache+queue em transação lógica e E2E QA com escrita/restore/offline antes de qualquer uso real.
