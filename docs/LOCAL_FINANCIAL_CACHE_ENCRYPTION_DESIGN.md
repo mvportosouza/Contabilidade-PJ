@@ -272,3 +272,16 @@ Testes:
 - E2E Preview verifica que Worker e bundle são pré-cacheados pelo SW e que a derivação real Argon2id (46 MiB) funciona após ficar offline, sem chamadas Supabase ou requisições de escrita.
 
 Este protótipo não deve ser promovido à Production antes de teste em dispositivo com menos memória, retorno de app em background, validação de cache/restore offline em QA e fluxo de migração recoverable de cache + fila.
+
+
+## 17. Hardening de buffers temporários — etapa anterior à integração (2026-12-28)
+
+A revisão do módulo crypto identificou quatro caminhos em que bytes temporários de plaintext ou de chave podiam permanecer referenciados após o uso. O hardening proposto:
+- guarda o buffer UTF-8 entregue a Web Crypto e sobrescreve seus bytes em `finally` após cifrar;
+- guarda o buffer retornado por `subtle.decrypt` e sobrescreve seus bytes em `finally` após parse, inclusive quando o JSON é inválido;
+- sobrescreve bytes do desembrulho da DEK quando a autenticação falha ou o comprimento não é 32 bytes;
+- garante que a tentativa de recovery key com comprimento inválido também percorra o `finally` de limpeza.
+
+Os testes usam Web Crypto mockado para verificar que os mesmos buffers ficam zerados após sucesso ou falha. Isso é **best effort**: strings JavaScript são imutáveis e o motor do navegador pode manter cópias internas; não prometer apagamento físico da memória, proteção contra XSS ou isolamento contra código malicioso executando na mesma origem.
+
+Esta etapa ainda não altera `lib/storage.js`, `AuthGate`, localStorage, IndexedDB, Supabase ou os dados financeiros. A implementação de persistência/migração continua bloqueada por seus próprios testes de failpoint e QA.

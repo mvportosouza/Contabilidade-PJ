@@ -116,11 +116,92 @@ describe('protótipo criptográfico do cofre local (sem integração ao storage)
     expect(restored).toEqual(PAYLOAD)
   })
 
+  it('zera o buffer de texto claro após criptografar com sucesso', async () => {
+    let plaintextBuffer
+    const originalEncrypt = globalThis.crypto.subtle.encrypt.bind(globalThis.crypto.subtle)
+    const spy = vi.spyOn(globalThis.crypto.subtle, 'encrypt').mockImplementation((...args) => {
+      plaintextBuffer = args[2]
+      return originalEncrypt(...args)
+    })
+
+    try {
+      await encryptLocalVaultPayload({
+        payload: PAYLOAD,
+        key,
+        userId: USER_ID,
+        recordType: 'cache',
+      })
+    } finally {
+      spy.mockRestore()
+    }
+
+    expect(plaintextBuffer).toBeInstanceOf(Uint8Array)
+    expect(plaintextBuffer.every((byte) => byte === 0)).toBe(true)
+  })
+
+  it('zera o buffer de texto claro mesmo quando a criptografia falha', async () => {
+    let plaintextBuffer
+    const spy = vi.spyOn(globalThis.crypto.subtle, 'encrypt').mockImplementation((...args) => {
+      plaintextBuffer = args[2]
+      return Promise.reject(new Error('Falha sintética de Web Crypto'))
+    })
+
+    try {
+      await expect(encryptLocalVaultPayload({
+        payload: PAYLOAD,
+        key,
+        userId: USER_ID,
+        recordType: 'cache',
+      })).rejects.toThrow('Falha sintética de Web Crypto')
+    } finally {
+      spy.mockRestore()
+    }
+
+    expect(plaintextBuffer).toBeInstanceOf(Uint8Array)
+    expect(plaintextBuffer.every((byte) => byte === 0)).toBe(true)
+  })
+
   it('não deixa conteúdo financeiro legível no envelope', () => {
     const serialized = JSON.stringify(cacheEnvelope)
     expect(serialized).not.toContain('Clínica São João')
     expect(serialized).not.toContain('1234.56')
     expect(serialized).not.toContain('00.000.000/0000-00')
+  })
+
+  it('zera o buffer descriptografado após interpretar o snapshot', async () => {
+    const plaintextBuffer = new TextEncoder().encode(JSON.stringify(PAYLOAD)).buffer
+    const spy = vi.spyOn(globalThis.crypto.subtle, 'decrypt').mockResolvedValue(plaintextBuffer)
+
+    try {
+      await expect(decryptLocalVaultPayload({
+        envelope: cacheEnvelope,
+        key,
+        userId: USER_ID,
+        recordType: 'cache',
+      })).resolves.toEqual(PAYLOAD)
+    } finally {
+      spy.mockRestore()
+    }
+
+    expect(new Uint8Array(plaintextBuffer).every((byte) => byte === 0)).toBe(true)
+  })
+
+  it('zera o buffer descriptografado quando o JSON é inválido', async () => {
+    const plaintextBuffer = new TextEncoder().encode('{invalid json').buffer
+    const spy = vi.spyOn(globalThis.crypto.subtle, 'decrypt').mockResolvedValue(plaintextBuffer)
+
+    try {
+      await expect(decryptLocalVaultPayload({
+        envelope: cacheEnvelope,
+        key,
+        userId: USER_ID,
+        recordType: 'cache',
+      })).rejects.toBeInstanceOf(LocalVaultUnlockError)
+    } finally {
+      spy.mockRestore()
+    }
+
+    expect(new Uint8Array(plaintextBuffer).every((byte) => byte === 0)).toBe(true)
   })
 
   it('gera IV independente a cada gravação com a mesma chave', async () => {
@@ -321,6 +402,24 @@ describe('protótipo de keyring e recuperação independente', () => {
     await expect(decryptLocalVaultPayload({
       envelope, key: byRecovery, userId, recordType: 'cache',
     })).resolves.toEqual(payload)
+  })
+
+  it('zera bytes de uma DEK inválida retornada pelo desembrulho', async () => {
+    const created = await createLocalVaultKeyring(passphrase, userId)
+    const invalidPlaintext = new Uint8Array(31).fill(0x7b)
+    const spy = vi.spyOn(globalThis.crypto.subtle, 'decrypt').mockResolvedValue(invalidPlaintext.buffer)
+
+    try {
+      await expect(unlockLocalVaultKeyringWithPassphrase({
+        keyring: created.keyring,
+        userId,
+        passphrase,
+      })).rejects.toBeInstanceOf(LocalVaultUnlockError)
+    } finally {
+      spy.mockRestore()
+    }
+
+    expect(invalidPlaintext.every((byte) => byte === 0)).toBe(true)
   })
 
   it('falha fechado para frase-senha e recovery key incorretas', async () => {
