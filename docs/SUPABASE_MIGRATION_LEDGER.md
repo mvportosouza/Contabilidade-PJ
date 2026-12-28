@@ -558,7 +558,8 @@ A dedicated workflow, `.github/workflows/qa-migration-governance.yml`, runs only
 
 - Pull requests targeting `qa` validate the QA project ref, the QA ledger table in Appendix A, unique remote version identifiers, new migration filename format, and immutability of existing SQL migration files.
 - Pushes and pull requests to `qa` validate the QA target, migration filename format, ledger structure, and immutability of existing migration files.
-- After an individually reviewed QA migration has been manually applied, dispatch the workflow from the `qa` branch to perform the read-only remote comparison against Appendix A.
+- Pull requests targeting `qa` perform static checks only. After a reviewed QA migration and its corresponding Appendix A ledger entry are merged into `qa` (the migration must already have been manually applied), the push workflow performs the read-only remote comparison against the QA database automatically.
+- A manual `workflow_dispatch` remains available for an immediate re-check without requiring another commit.
 - The live check uses the GitHub Environment `qa` secret `QA_SUPABASE_DB_URL`, which must be the PostgreSQL connection string for project `iuthzochhxqhqawvymvu`. It must never reuse the Production `SUPABASE_DB_URL`.
 - The workflow reads the migration history with `supabase migration list`. It never applies or repairs a migration and never executes DDL/DML.
 - If a push modifies migration files but the QA database URL secret is missing or points to another project, the job fails closed with an actionable message. PR static checks do not require database credentials.
