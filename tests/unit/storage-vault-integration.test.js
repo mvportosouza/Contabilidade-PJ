@@ -1,0 +1,329 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const USER_ID = '11111111-1111-4111-8111-111111111111'
+const UPDATED_AT = '2026-12-28T18:00:00.000Z'
+
+const { mockSupabase } = vi.hoisted(() => ({
+  mockSupabase: {
+    auth: { getSession: vi.fn() },
+    rpc: vi.fn(),
+    from: vi.fn(),
+  },
+}))
+
+vi.mock('../../lib/supabaseClient', () => ({ supabase: mockSupabase }))
+
+class MemoryStorage {
+  constructor() { this.values = new Map() }
+  getItem(key) { return this.values.has(key) ? this.values.get(key) : null }
+  setItem(key, value) { this.values.set(String(key), String(value)) }
+  removeItem(key) { this.values.delete(String(key)) }
+}
+
+function clone(value) {
+  return value === undefined ? undefined : structuredClone(value)
+}
+
+class FakeTransaction {
+  constructor(records, mode) {
+    this.originalRecords = records
+    this.records = mode === 'readwrite' ? new Map(records) : records
+    this.mode = mode
+    this.pending = 0
+    this.completed = false
+    this.aborted = false
+    this.error = null
+  }
+
+  objectStore() {
+    return {
+      get: key => this.request(() => clone(this.records.get(key))),
+      put: value => this.request(() => {
+        if (this.mode !== 'readwrite') throw new Error('Readonly transaction')
+        this.records.set(value.userId, clone(value))
+        return value.userId
+      }),
+      delete: key => this.request(() => {
+        if (this.mode !== 'readwrite') throw new Error('Readonly transaction')
+        this.records.delete(key)
+        return key
+      }),
+    }
+  }
+
+  request(operation) {
+    const request = { result: undefined, error: null, onsuccess: null, onerror: null }
+    this.pending += 1
+    queueMicrotask(() => {
+      if (this.aborted) return
+      try {
+        request.result = operation()
+        request.onsuccess?.({ target: request })
+      } catch (error) {
+        request.error = error
+        this.error = error
+        request.onerror?.({ target: request })
+        this.abort(error)
+      } finally {
+        this.pending -= 1
+        this.scheduleCompletion()
+      }
+    })
+    return request
+  }
+
+  abort(error) {
+    if (this.aborted || this.completed) return
+    this.aborted = true
+    this.error = error || this.error
+    setTimeout(() => this.onabort?.({ target: this }), 0)
+  }
+
+  scheduleCompletion() {
+    if (this.pending || this.completed || this.aborted) return
+    setTimeout(() => {
+      if (this.pending || this.completed || this.aborted) return
+      if (this.mode === 'readwrite') {
+        this.originalRecords.clear()
+        for (const [key, value] of this.records.entries()) {
+          this.originalRecords.set(key, clone(value))
+        }
+      }
+      this.completed = true
+      this.oncomplete?.({ target: this })
+    }, 0)
+  }
+}
+
+function createFakeIndexedDB() {
+  const databases = new Map()
+  return {
+    open(name) {
+      const request = { result: null, error: null, onupgradeneeded: null, onsuccess: null, onerror: null }
+      queueMicrotask(() => {
+        let database = databases.get(name)
+        const isNew = !database
+        if (!database) {
+          const stores = new Map()
+          database = {
+            objectStoreNames: { contains: storeName => stores.has(storeName) },
+            createObjectStore(storeName) { stores.set(storeName, new Map()); return {} },
+            transaction(storeName, mode) {
+              const records = stores.get(storeName)
+              if (!records) throw new Error('Missing object store')
+              return new FakeTransaction(records, mode)
+            },
+            close() {},
+          }
+          databases.set(name, database)
+        }
+        request.result = database
+        if (isNew) request.onupgradeneeded?.({ target: request })
+        request.onsuccess?.({ target: request })
+      })
+      return request
+    },
+  }
+}
+
+function setupBrowserEnvironment() {
+  const localStorage = new MemoryStorage()
+  const listeners = new Map()
+  globalThis.localStorage = localStorage
+  globalThis.window = {
+    localStorage,
+    addEventListener(type, listener) { listeners.set(type, listener) },
+    removeEventListener(type) { listeners.delete(type) },
+    dispatchEvent() { return true },
+  }
+  globalThis.document = {
+    visibilityState: 'hidden',
+    addEventListener() {},
+    removeEventListener() {},
+  }
+  globalThis.CustomEvent = class CustomEvent {
+    constructor(type, init = {}) { this.type = type; this.detail = init.detail }
+  }
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { onLine: false },
+  })
+  vi.stubGlobal('indexedDB', createFakeIndexedDB())
+  return localStorage
+}
+
+async function createDataKey() {
+  return crypto.subtle.generateKey(
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt'],
+  )
+}
+
+const keyring = {
+  format: 'contabilidade-pj-local-vault-keyring',
+  version: 1,
+  kdfDescriptor: {
+    version: 1, kdf: 'PBKDF2', hash: 'SHA-256',
+    iterations: 600000, salt: 'AAAAAAAAAAAAAAAAAAAAAA==',
+  },
+  passphraseWrappedKey: {
+    format: 'contabilidade-pj-local-vault', version: 1,
+    algorithm: 'AES-GCM-256', iv: 'AAAAAAAAAAAAAAAA',
+    ciphertext: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+  },
+  recoveryWrappedKey: {
+    format: 'contabilidade-pj-local-vault', version: 1,
+    algorithm: 'AES-GCM-256', iv: 'BBBBBBBBBBBBBBBB',
+    ciphertext: 'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',
+  },
+}
+
+describe('integração do storage com o cofre local', () => {
+  let storage
+  let dataKey
+
+  beforeEach(async () => {
+    vi.resetModules()
+    vi.clearAllMocks()
+    storage = setupBrowserEnvironment()
+    dataKey = await createDataKey()
+    mockSupabase.auth.getSession.mockResolvedValue({
+      data: { session: { user: { id: USER_ID } } },
+      error: null,
+    })
+    mockSupabase.rpc.mockResolvedValue({
+      data: { status: 'saved', updated_at: UPDATED_AT },
+      error: null,
+    })
+  })
+
+  afterEach(async () => {
+    const vault = await import('../../lib/localVaultSession')
+    vault.lockLocalVaultSession({ reason: 'test-cleanup' })
+    vi.unstubAllGlobals()
+  })
+
+  it('preserva fila offline, grava cache e sincroniza sem gravar dados em texto claro', async () => {
+    const cacheKey = `pj_app_state_cache_v3_${USER_ID}`
+    const queueKey = `pj_app_state_sync_queue_v2_${USER_ID}`
+    const originalCache = {
+      pj_tx2: [{ id: 'cache-original', tipo: 'receita', valor: 100 }],
+      pj_pl: {},
+      pj_plm: {},
+      pj_ctb: {},
+      pj_irrf: {},
+      pj_das_paid: {},
+      pj_socios: [],
+      pj_empresa: {},
+    }
+    const pendingQueue = {
+      pj_tx2: [{ id: 'queue-pending', tipo: 'receita', valor: 250 }],
+      pj_pl: {},
+      pj_plm: {},
+      pj_ctb: {},
+      pj_irrf: {},
+      pj_das_paid: {},
+      pj_socios: [],
+      pj_empresa: {},
+    }
+
+    storage.setItem(cacheKey, JSON.stringify({
+      version: 3,
+      state: originalCache,
+      remoteUpdatedAt: '2026-12-27T10:00:00.000Z',
+      localUpdatedAt: '2026-12-28T10:00:00.000Z',
+      dirty: true,
+    }))
+    storage.setItem(queueKey, JSON.stringify({
+      version: 3,
+      state: pendingQueue,
+      baseUpdatedAt: '2026-12-27T10:00:00.000Z',
+      queuedAt: '2026-12-28T11:00:00.000Z',
+    }))
+
+    const { migrateLegacyLocalStorageToVault } = await import('../../lib/localVaultMigration')
+    await migrateLegacyLocalStorageToVault({
+      userId: USER_ID,
+      keyring,
+      dataKey,
+      storage,
+      indexedDBApi: globalThis.indexedDB,
+    })
+
+    const { unlockLocalVaultSession } = await import('../../lib/localVaultSession')
+    unlockLocalVaultSession({ userId: USER_ID, dataKey, idleTimeoutMs: 60_000 })
+
+    const appStorage = await import('../../lib/storage')
+    expect(await appStorage.sGet('pj_tx2')).toEqual(pendingQueue.pj_tx2)
+    expect(storage.getItem(cacheKey)).toBeNull()
+    expect(storage.getItem(queueKey)).toBeNull()
+
+    const changedProfitShare = { '2026-12': 8750 }
+    await appStorage.sSet('pj_pl', changedProfitShare)
+    expect(mockSupabase.rpc).not.toHaveBeenCalled()
+
+    const { readLocalVaultSnapshot } = await import('../../lib/localVaultIndexedDb')
+    const { decryptLocalVaultPayload } = await import('../../lib/localVaultCrypto')
+    let snapshot = await readLocalVaultSnapshot(USER_ID)
+    let storedCache = await decryptLocalVaultPayload({
+      envelope: snapshot.cacheEnvelope,
+      key: dataKey,
+      userId: USER_ID,
+      recordType: 'cache',
+    })
+    let storedQueue = await decryptLocalVaultPayload({
+      envelope: snapshot.queueEnvelope,
+      key: dataKey,
+      userId: USER_ID,
+      recordType: 'sync-queue',
+    })
+
+    expect(storedCache.state.pj_tx2).toEqual(pendingQueue.pj_tx2)
+    expect(storedCache.state.pj_pl).toEqual(changedProfitShare)
+    expect(storedQueue.state.pj_tx2).toEqual(pendingQueue.pj_tx2)
+    expect(JSON.stringify(snapshot)).not.toContain('queue-pending')
+    expect(JSON.stringify(snapshot)).not.toContain('8750')
+
+    Object.defineProperty(globalThis.navigator, 'onLine', {
+      configurable: true,
+      value: true,
+    })
+    expect(await appStorage.syncPendingChanges()).toBe(true)
+    expect(mockSupabase.rpc).toHaveBeenCalledTimes(1)
+
+    snapshot = await readLocalVaultSnapshot(USER_ID)
+    storedCache = await decryptLocalVaultPayload({
+      envelope: snapshot.cacheEnvelope,
+      key: dataKey,
+      userId: USER_ID,
+      recordType: 'cache',
+    })
+    expect(snapshot.queueEnvelope).toBeNull()
+    expect(storedCache.dirty).toBe(false)
+    expect(storedCache.state.pj_tx2).toEqual(pendingQueue.pj_tx2)
+    expect(storedCache.state.pj_pl).toEqual(changedProfitShare)
+    expect(storage.getItem(cacheKey)).toBeNull()
+    expect(storage.getItem(queueKey)).toBeNull()
+    expect(mockSupabase.rpc).toHaveBeenCalledWith('save_app_state', expect.objectContaining({
+      p_state: expect.objectContaining({
+        pj_tx2: pendingQueue.pj_tx2,
+        pj_pl: changedProfitShare,
+      }),
+    }))
+  })
+
+  it('bloqueia as gravações protegidas quando o registro do cofre desaparece durante a sessão', async () => {
+    const { writeLocalVaultSnapshot } = await import('../../lib/localVaultIndexedDb')
+    await writeLocalVaultSnapshot({ userId: USER_ID, keyring }, { indexedDBApi: globalThis.indexedDB })
+    const { unlockLocalVaultSession } = await import('../../lib/localVaultSession')
+    unlockLocalVaultSession({ userId: USER_ID, dataKey, idleTimeoutMs: 60_000 })
+
+    const { deleteVaultForUser } = await import('../../lib/localVaultStorageAdapter')
+    await deleteVaultForUser(USER_ID)
+
+    const appStorage = await import('../../lib/storage')
+    await expect(appStorage.sSet('pj_pl', { '2026-12': 1000 })).rejects.toThrow(/registro do cofre/i)
+    expect(storage.getItem(`pj_app_state_cache_v3_${USER_ID}`)).toBeNull()
+  })
+})

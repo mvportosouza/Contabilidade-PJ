@@ -5,6 +5,7 @@ import {
   unlockLocalVaultKeyringWithPassphrase,
   unlockLocalVaultKeyringWithRecoveryKey,
   rewrapLocalVaultPassphrase,
+  rewrapLocalVaultPassphraseWithRecoveryKey,
   decryptLocalVaultPayload,
   deriveLocalVaultKey,
   encryptLocalVaultPayload,
@@ -467,6 +468,47 @@ describe('protótipo de keyring e recuperação independente', () => {
     })).resolves.toEqual(payload)
     await expect(decryptLocalVaultPayload({
       envelope, key: recoveryKey, userId, recordType: 'cache',
+    })).resolves.toEqual(payload)
+  })
+
+  it('recupera o DEK com recovery key e atualiza a frase-senha sem recifrar o payload', async () => {
+    const created = await createLocalVaultKeyring(passphrase, userId)
+    const envelope = await encryptLocalVaultPayload({
+      payload,
+      key: created.dataKey,
+      userId,
+      recordType: 'cache',
+    })
+
+    const recovered = await rewrapLocalVaultPassphraseWithRecoveryKey({
+      keyring: created.keyring,
+      userId,
+      recoveryKey: created.recoveryKey,
+      newPassphrase: nextPassphrase,
+    })
+
+    await expect(unlockLocalVaultKeyringWithPassphrase({
+      keyring: recovered.keyring,
+      userId,
+      passphrase,
+    })).rejects.toBeInstanceOf(LocalVaultUnlockError)
+
+    const reopened = await unlockLocalVaultKeyringWithPassphrase({
+      keyring: recovered.keyring,
+      userId,
+      passphrase: nextPassphrase,
+    })
+    const recoveryStillWorks = await unlockLocalVaultKeyringWithRecoveryKey({
+      keyring: recovered.keyring,
+      userId,
+      recoveryKey: created.recoveryKey,
+    })
+
+    await expect(decryptLocalVaultPayload({
+      envelope, key: reopened, userId, recordType: 'cache',
+    })).resolves.toEqual(payload)
+    await expect(decryptLocalVaultPayload({
+      envelope, key: recoveryStillWorks, userId, recordType: 'cache',
     })).resolves.toEqual(payload)
   })
 

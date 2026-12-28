@@ -299,3 +299,45 @@ Foi preparada uma camada isolada de persistência, ainda sem conectar o fluxo fi
 - Testes cobrem gravação/leitura, isolamento por usuário, prioridade da fila, reconstrução de fila perdida, migração idempotente e falha da transação sem apagar dados de origem; também cobrem timeout e troca de usuário.
 
 **Limite desta etapa:** estes módulos ainda não são chamados por `lib/storage.js` nem por `AuthGate`. Portanto, o cache v3 e a fila v2 continuam sendo lidos e gravados pelo mecanismo antigo; a proteção não está ativada no uso real. A integração requer um passo posterior que faça os métodos de leitura/gravação assíncronos e o fluxo de desbloqueio uma única vez por sessão, com E2E QA de escrita/backup/restore/offline antes de qualquer ativação.
+
+
+## 19. Integração candidata ao AuthGate e ao storage — 2026-12-28
+
+Esta etapa prepara a primeira integração funcional em branch isolada; não está promovida à Production.
+
+### Acesso e desbloqueio
+- `components/LocalVaultGate.jsx` envolve os filhos autenticados do `AuthGate`.
+- Em dispositivo sem keyring: exige frase-senha local de pelo menos 12 caracteres, gera recovery key independente e exige confirmação explícita de que foi guardada antes de iniciar a migração.
+- Com keyring existente: solicita a frase-senha local uma vez ao abrir/recarregar a sessão.
+- A recuperação permite usar a recovery key para abrir a DEK existente e gravar um novo invólucro de frase-senha, preservando a recovery wrapper e os ciphertexts.
+- A DEK fica em memória. O bloqueio automático é de 30 minutos de inatividade; interação do usuário renova o prazo.
+- A senha do Supabase e a frase-senha local são independentes.
+
+### Integração do storage
+- `lib/localVaultStorageAdapter.js` lê e grava envelopes de cache e fila.
+- `lib/storage.js` encaminha cache/fila ao IndexedDB quando o snapshot do cofre existe e a sessão está desbloqueada.
+- `sSet`, `replaceState`, sincronização bem-sucedida e resolução de conflito atualizam cache e fila no mesmo snapshot transacional.
+- Se o cofre estiver desbloqueado mas seu registro IndexedDB desaparecer, as operações falham fechadas; não voltam silenciosamente para localStorage em texto claro.
+- Logout descarta a chave em memória e fecha a conexão, mantendo keyring e ciphertexts locais. A exclusão explícita de todos os dados apaga o snapshot local depois da exclusão remota.
+
+### Legado e atribuição
+- Cache/fila versionados e vinculados ao userId são migrados e conferidos antes da remoção.
+- Chaves globais antigas sem userId (`pj_tx2`, `pj_empresa`, `pj_app_state_cache_v1` e outras) interrompem a migração e permanecem intactas. Não serão atribuídas automaticamente à conta conectada, pois podem pertencer a uma sessão/conta anterior.
+- Caso uma cópia versionada restante divirja do snapshot criptografado em uma tentativa repetida, a migração interrompe a limpeza e preserva a cópia divergente para revisão.
+
+### CSP
+- A diretiva efetiva adiciona `'wasm-unsafe-eval'` a `script-src` em Preview e Production para permitir a compilação WebAssembly do Argon2id no Worker.
+- Não adiciona `'unsafe-eval'`; a permissão é para WebAssembly, não para avaliação dinâmica de JavaScript.
+- Esta mudança só entra em Production quando o código integrado for aprovado e mesclado.
+
+### Critérios que ainda precisam ser comprovados antes da promoção
+- CI unitário e build verdes.
+- QA E2E com cofre ativo: CRUD, backup/restore, fila offline, retry, sincronização, logout/login, troca de usuário, recuperação de frase-senha e bloqueio após inatividade.
+- Teste real em iPhone após a integração (não basta o benchmark da etapa anterior).
+- Confirmar que o dispositivo-alvo não possui dados globais legados sem identificação; se existirem, revisar antes de prosseguir.
+
+
+### Hardening adicional da migração
+- Se cache v2 e v3 coexistirem, ou fila v1 e v2 coexistirem, as versões são normalizadas e comparadas semanticamente. Conteúdos divergentes interrompem a migração e preservam todas as cópias.
+- Se o registro criptografado já existir após uma tentativa interrompida, as cópias antigas restantes são comparadas ao conteúdo descriptografado antes de concluir a limpeza.
+- Teste de integração cobre migração, gravação offline no vault, sincronização Supabase sem prompts adicionais e falha fechada caso o registro IndexedDB desapareça durante uma sessão desbloqueada.
