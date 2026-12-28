@@ -216,3 +216,20 @@ Testes adicionados:
 - isolamento por `userId`.
 
 O protótipo ainda herda PBKDF2 e não define o KDF final. A próxima etapa compara Argon2id em Web Worker, conforme a seção 11.
+
+
+## 13. Experimento Argon2id WebAssembly em Worker — 2026-12-28
+
+Foi criada uma página temporária de benchmark em `/local-vault-argon2-benchmark`, separada do runtime do cofre e do armazenamento real.
+
+- Dependência fixada somente nesta branch de teste: `hash-wasm@4.13.0` (MIT, sem dependências de runtime); a versão distribui Argon2id v1.3, suporta browsers e Web Workers.
+- Worker dedicado executa dois perfis mínimos OWASP: `m=19.456 KiB, t=2, p=1` e `m=47.104 KiB, t=1, p=1`.
+- Três repetições por perfil, cada uma com salt aleatório independente.
+- Também testa AES-GCM de 1.000 lançamentos sintéticos derivados da primeira chave, validando round-trip.
+- Não solicita senha real, não lê `localStorage`, `IndexedDB`, `lib/storage.js`, cache ou fila; não chama Supabase, não grava dados, não gera telemetria.
+- A página é uma rota de diagnóstico em Preview, sem login/AuthGate, usando assets e Worker locais.
+- O Preview adiciona `'wasm-unsafe-eval'` à CSP efetiva temporariamente. Essa diretiva permite compilar WebAssembly, mas não habilita `eval()` ou o construtor `Function()`. A mudança existe apenas nesta branch/Preview e não foi aplicada à Production.
+
+A OWASP recomenda Argon2id com pelo menos 19 MiB de memória, duas passagens e paralelismo 1; também reconhece o perfil de 46 MiB/1 passagem/1 paralelismo como configuração mínima equivalente. A biblioteca `hash-wasm` declara suporte a browsers e Workers e zero dependências. Referências: [OWASP Password Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html), [hash-wasm README](https://github.com/Daninet/hash-wasm), [MDN CSP — wasm-unsafe-eval](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy).
+
+A alteração de CSP é temporária em Preview. Não promover `'wasm-unsafe-eval'` para Production até decidir o KDF e revisar a necessidade real de WebAssembly, a política de CSP e os efeitos em todas as rotas. O cofre ainda não está ligado ao `storage.js`.
