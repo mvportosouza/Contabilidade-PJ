@@ -188,7 +188,7 @@ test.describe('E2E produção — somente leitura', () => {
       .toBeVisible({ timeout: 45_000 })
     await expect(page.locator('#benchmark-results tr')).toHaveCount(4)
     await expect(page.locator('#integrity')).toHaveText('Confirmada')
-    expect(requests.filter(request => /supabase\\.co/i.test(request.url))).toEqual([])
+    expect(requests.filter(request => /supabase\.co/i.test(request.url))).toEqual([])
     expect(requests.filter(request => !['GET', 'HEAD'].includes(request.method))).toEqual([])
   })
 
