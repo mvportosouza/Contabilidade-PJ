@@ -10,9 +10,16 @@ const manifest = JSON.parse(
 
 describe('PWA / Lote O', () => {
   it('mantém cache versionado e limpa apenas caches antigos do próprio app', () => {
-    expect(serviceWorker).toContain("const CACHE_NAME = 'contabilidade-pj-v13'")
+    expect(serviceWorker).toContain("const CACHE_NAME = 'contabilidade-pj-v14'")
     expect(serviceWorker).toContain("key.startsWith('contabilidade-pj-')")
     expect(serviceWorker).toContain("key !== CACHE_NAME")
+  })
+
+  it('pré-carrega o Worker e o bundle Argon2id para desbloqueio offline', () => {
+    expect(serviceWorker).toContain("'/local-vault-kdf.worker.js'")
+    expect(serviceWorker).toContain("'/vendor/hash-wasm-4.13.0/argon2.umd.min.js'")
+    expect(serviceWorker).toContain("url.pathname === '/local-vault-kdf.worker.js'")
+    expect(serviceWorker).toContain("url.pathname === '/vendor/hash-wasm-4.13.0/argon2.umd.min.js'")
   })
 
   it('cacheia os assets estáticos do build do Next', () => {
