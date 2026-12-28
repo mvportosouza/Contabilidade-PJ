@@ -121,7 +121,7 @@ jobs:
           echo "QA migration immutability and filename checks passed."
 
       - name: Verify QA remote history against the QA ledger (read-only)
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
         env:
           QA_SUPABASE_DB_URL: ${{ secrets.QA_SUPABASE_DB_URL }}
         shell: bash
@@ -207,7 +207,7 @@ jobs:
           NODE
 
       - name: Explain skipped live parity when no database check was requested
-        if: github.event_name != 'workflow_dispatch'
+        if: github.event_name == 'pull_request'
         shell: bash
         run: |
           {
@@ -215,7 +215,7 @@ jobs:
             echo ""
             echo "- QA project ref verified: `iuthzochhxqhqawvymvu`."
             echo "- Migration filename/immutability and QA ledger checks completed."
-            echo "- Live remote parity is run by manual dispatch after the reviewed QA migration has been applied."
+            echo "- Live remote parity runs automatically after QA migration/ledger changes are pushed to `qa`; manual dispatch remains available for re-checks."
             echo "- No migration was applied or repaired."
           } >> "$GITHUB_STEP_SUMMARY"
 
