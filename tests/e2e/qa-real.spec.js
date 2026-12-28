@@ -401,11 +401,20 @@ test.describe('E2E produção — somente leitura', () => {
       && !violation.originalPolicy.includes('unsafe-inline')
     )
     expect(reportOnlyViolations.length).toBeGreaterThan(0)
+    const enforcingPolicyViolations = violations.filter(violation => violation.disposition === 'enforce')
+    if (process.env.E2E_TARGET === 'production') {
+      expect(enforcingPolicyViolations).toEqual([])
+    }
     console.log('CSP_REPORT_ONLY_BASELINE=' + JSON.stringify({
       reportOnlyCount: reportOnlyViolations.length,
       reportOnlyDirectives: [...new Set(reportOnlyViolations.map(violation => violation.directive))].sort(),
       reportOnlySamples: reportOnlyViolations.slice(0, 100),
-      enforcingPolicyViolationCount: violations.filter(violation => violation.disposition === 'enforce').length,
+      enforcingPolicyViolationCount: enforcingPolicyViolations.length,
+      enforcingPolicyViolations: enforcingPolicyViolations.map(({ directive, blockedURI, sourceFile }) => ({
+        directive,
+        blockedURI,
+        sourceFile,
+      })),
     }))
   })
 
