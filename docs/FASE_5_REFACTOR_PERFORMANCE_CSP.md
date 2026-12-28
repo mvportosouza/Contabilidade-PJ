@@ -87,7 +87,7 @@ A política Report-Only foi validada em dois ambientes com Playwright, sem bloqu
 | Production | 3 | `script-src-elem`, `style-src-elem` | 0 |
 | Preview / QA | 4 | `script-src-elem`, `style-src-elem` | 1 (evento de recurso injetado pelo ambiente Preview; a próxima coleta registra URI/diretiva sem incluir conteúdo do recurso) |
 
-No Production, os três eventos Report-Only correspondem a script inline do documento, estilo inline do documento e estilo inline originado de chunk Next.js. Não houve bloqueios na CSP efetiva. No Preview foi observado ainda um evento adicional de script externo do domínio `vercel.live`, injetado pela infraestrutura de feedback da Vercel. O ambiente Preview não deve ser usado como baseline puro de aplicação para terceiros que só existam durante a visualização de Preview.
+No Production, os três eventos Report-Only correspondem a script inline do documento, estilo inline do documento e estilo inline originado de chunk Next.js. Não houve bloqueios na CSP efetiva. No Preview foi observado um evento adicional de script externo do domínio `vercel.live`, injetado pela infraestrutura de feedback da Vercel. A coleta detalhada seguinte confirmou que o único evento de enforcement do Preview também corresponde a `script-src-elem` bloqueando `https://vercel.live/_next-live/feedback/feedback.js`; Production teve zero eventos de enforcement. Esse recurso de feedback é próprio do Preview, não uma dependência de runtime do app. O ambiente Preview não deve ser usado como baseline puro de aplicação para terceiros que só existam durante a visualização de Preview.
 
 Execuções:
 - Production pós-merge: [run 52319112837](https://github.com/mvportosouza/Contabilidade-PJ/actions/runs/52319112837) — 10/10 E2E aprovados.
