@@ -152,7 +152,7 @@ test.describe('E2E produção — somente leitura', () => {
     browserDiagnostics = attachBrowserDiagnostics(page)
     const diagnostics = browserDiagnostics
     await installReadOnlyGuard(context, attemptedDatabaseWrites)
-    if (testInfo.title.startsWith('acesso sem autenticação') || testInfo.title.startsWith('Argon2id KDF offline')) return
+    if (testInfo.title.startsWith('acesso sem autenticação') || testInfo.title.startsWith('Argon2id KDF offline') || testInfo.title.startsWith('Argon2id device check')) return
     if (!email || !password) throw new Error('Configure os secrets E2E_EMAIL e E2E_PASSWORD no GitHub Actions.')
     await page.goto('/')
     await expect(page).toHaveTitle(/Marcus Vinícius Porto Souza LTDA/i)
@@ -247,6 +247,48 @@ test.describe('E2E produção — somente leitura', () => {
       cachedAssets,
       result,
       offlineRequestCount: offlineRequests.length,
+    }))
+  })
+
+  test('Argon2id device check — KDF real cifra e decifra sem rede', async ({ page, context }) => {
+    test.skip(process.env.E2E_TARGET !== 'preview', 'Teste de dispositivo restrito ao Preview.')
+    test.setTimeout(90_000)
+
+    const requests = []
+    page.on('request', request => requests.push({
+      url: request.url(),
+      method: request.method(),
+    }))
+
+    await page.goto('/')
+    await page.waitForFunction(async () => {
+      if (!('serviceWorker' in navigator)) return false
+      const registration = await navigator.serviceWorker.ready
+      return Boolean(registration.active)
+    })
+    await page.waitForFunction(() => Boolean(navigator.serviceWorker?.controller))
+    await page.goto('/local-vault-kdf-device-check')
+    await expect(page.getByRole('heading', { name: 'Validação do cofre offline' })).toBeVisible()
+    await expect(page.getByText('Pronto. O Service Worker controla esta página e os dois assets KDF estão no cache v14.'))
+      .toBeVisible({ timeout: 15_000 })
+
+    let testResult
+    try {
+      await context.setOffline(true)
+      await expect(page.locator('#device-network')).toHaveText('Offline / modo avião')
+      await page.getByRole('button', { name: 'Executar teste offline' }).click()
+      await expect(page.locator('#device-test-integrity')).toHaveText('Confirmada', { timeout: 60_000 })
+      testResult = await page.locator('#device-test-results').innerText()
+    } finally {
+      await context.setOffline(false)
+    }
+
+    expect(testResult).toContain('Confirmado')
+    expect(requests.filter(request => /supabase\\.co/i.test(request.url))).toEqual([])
+    expect(requests.filter(request => !['GET', 'HEAD'].includes(request.method))).toEqual([])
+    console.log('ARGON2ID_REAL_DEVICE_E2E=' + JSON.stringify({
+      result: testResult,
+      offlineRequestCount: requests.length,
     }))
   })
 
