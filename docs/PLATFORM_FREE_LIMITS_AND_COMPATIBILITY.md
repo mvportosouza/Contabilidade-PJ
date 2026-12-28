@@ -23,7 +23,7 @@ As Edge Functions usam dependências Deno separadas do lockfile npm da aplicaç�
 
 ## PostgreSQL Production e QA
 
-No inventário de 26/12/2026, Production estava em PostgreSQL 17.6 e QA em 17.12. Ambos permanecem na major 17; a diferença é de patch e é administrada pelo Supabase.
+No inventário live de 28/12/2026, Production estava em PostgreSQL 17.6.1.155 e QA em 17.12.0.002. Ambos permanecem na major 17; a diferença de patch é administrada pelo Supabase.
 
 O código não deve tentar atualizar PostgreSQL por SQL, migrations ou extensões. Não alterar configuração de compute/plano para forçar alinhamento e não contratar upgrade. Reavaliar no painel Supabase quando houver uma opção de manutenção disponível no plano Free, preservando backup e janela segura.
 
@@ -106,3 +106,17 @@ As rulesets exigem PR, checks e resolução de conversas, mas não exigem aprova
 - private.edge_rate_limits mantém RLS habilitado e nenhuma policy específica; o acesso segue restrito à RPC backend-only.
 - Vercel continua no plano Hobby.
 - Nenhuma funcionalidade que dependa de cobrança ou upgrade de plano deve ser habilitada.
+
+
+## Inventário de extensões gerenciadas — 2026-12-28
+
+A leitura direta de `pg_extension` em Production e QA confirmou:
+
+| Extensão | Production | QA |
+|---|---:|---:|
+| `pg_stat_statements` | 1.11 | 1.11 |
+| `pgcrypto` | 1.3 | 1.3 |
+| `supabase_vault` | 0.3.1 | 0.3.2 |
+| `uuid-ossp` | 1.1 | 1.1 |
+
+A diferença de patch em `supabase_vault` é monitorada e tratada como plataforma-gerenciada. Não executar `ALTER EXTENSION`, não usar migration para forçar versões, e não alterar compute/planos para obter alinhamento. Reavaliar somente quando o painel Supabase oferecer manutenção suportada e segura nos dois projetos.
