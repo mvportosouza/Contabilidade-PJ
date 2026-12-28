@@ -1,0 +1,137 @@
+# Proposta de criptografia do cache financeiro local
+
+**Status:** desenho técnico para revisão; nenhuma alteração de armazenamento foi aplicada.  
+**Data da inspeção:** 2026-12-28  
+**Escopo:** cache do navegador/PWA e fila de sincronização offline.
+
+## 1. Inventário confirmado no código
+
+A inspeção de `lib/storage.js` na linha principal confirmou:
+
+- O snapshot financeiro é salvo em `localStorage` na chave `pj_app_state_cache_v3_<userId>`.
+- A fila offline guarda outro snapshot completo em `pj_app_state_sync_queue_v2_<userId>`.
+- Os dois envelopes são serializados com `JSON.stringify`; portanto, os valores do estado financeiro ficam legíveis para qualquer código com acesso à origem.
+- Ainda existem caminhos de leitura/migração de chaves antigas: cache `v2`, fila `v1` e chaves legadas `pj_tx2`, `pj_favs2`, `pj_pl`, `pj_plm`, `pj_ctb`, `pj_irrf`, `pj_das_paid`, `pj_socios` e `pj_empresa`.
+- O estado mantém `STORAGE_VERSION = 3`; cache e fila são separados e ambos precisam ser tratados numa migração.
+- O Supabase Auth usa `storageKey: 'contabilidade-pj-auth'` com sessão persistida, auto-refresh e PKCE. Essa sessão não deve ser confundida com a chave criptográfica do cofre.
+- O Service Worker `public/sw.js` não intercepta `/api/` e não cacheia respostas Supabase. Seu cache versionado contém shell, assets estáticos e arquivos `/_next/static/`, não snapshots financeiros.
+- Logout chama `clearStorageCache()` com `clearLocal=true`; a exclusão explícita da conta também limpa o estado local após excluir o registro remoto.
+
+**Conclusão do inventário:** criptografar somente o cache principal é insuficiente. A fila de sincronização também contém dados financeiros completos e precisa ser criptografada na mesma transação lógica.
+
+## 2. Modelo de ameaça e limites
+
+### O que a criptografia local deve proteger
+
+1. Cópias dos valores financeiros extraídas isoladamente do `localStorage` sem o segredo de desbloqueio.
+2. Inspeção casual dos envelopes e da fila em ferramentas do navegador.
+3. Cópias de armazenamento que não incluam o segredo mantido fora do storage persistente do site.
+
+### O que não deve ser prometido
+
+- **Não protege contra XSS ou JavaScript malicioso na própria origem enquanto o cofre estiver desbloqueado.** Esse código pode chamar a rotina legítima de descriptografia ou ler os dados em memória.
+- Não protege contra extensão de navegador com permissão ampla, malware ativo, keylogger, comprometimento da conta ou dispositivo desbloqueado.
+- Não equivale a criptografia integral do disco ou do perfil do navegador.
+- Não criptografa a cópia remota no Supabase; o RLS e os controles do servidor continuam sendo a fronteira de acesso da nuvem.
+- Um `CryptoKey` não extraível guardado no IndexedDB, sem um segredo externo, não é considerado suficiente: o JavaScript da mesma origem ainda pode solicitar operações de descriptografia. Não deve ser anunciado como proteção contra XSS nem contra cópia integral do perfil do navegador.
+
+## 3. Alternativas avaliadas
+
+| Alternativa | Vantagem | Limitação | Decisão |
+|---|---|---|---|
+| `CryptoKey` não extraível no IndexedDB | Baixa fricção e integração simples com Web Crypto | A mesma origem pode usar a chave; não oferece uma fronteira suficiente contra XSS ou cópia de todo o perfil | Não usar isoladamente como solução de segurança |
+| Chave derivada de access/refresh token Supabase | Não cria uma senha adicional | Tokens mudam, expiram/renovam, são parte da sessão persistida e não são um segredo independente do mesmo storage | Rejeitada |
+| Chave derivada de senha local exclusiva do cofre | O segredo não precisa ficar armazenado no site; funciona offline após desbloqueio | Exige novo segredo por dispositivo, desbloqueio e recuperação explícita; perder a senha pode tornar alterações offline irrecuperáveis | Opção preferida para protótipo |
+| Chave exclusivamente no servidor | Gestão central e recuperação de acesso | Não permite descriptografar cache quando o dispositivo está offline | Incompatível com o requisito offline |
+
+## 4. Arquitetura proposta para protótipo
+
+### Segredo e derivação
+
+- Cada dispositivo recebe um salt aleatório, não secreto, gerado com `crypto.getRandomValues`.
+- A pessoa define uma senha/frase própria para desbloquear o cofre local. Ela é distinta do token Supabase e não deve ser salva em `localStorage`, `sessionStorage`, cookies ou IndexedDB.
+- Derivar uma chave AES-GCM de 256 bits com PBKDF2-HMAC-SHA-256 e parâmetros de custo calibrados em Safari/iOS e navegadores desktop. O número de iterações só será fechado após benchmark nos dispositivos-alvo; não usar número arbitrário que prejudique o iPhone.
+- A chave derivada permanece apenas em memória durante o período desbloqueado e deve ser descartada nas transições de logout/lock. JavaScript não oferece garantia de zeroização física da memória.
+
+### Formato do envelope
+
+Proposta de envelope versionado, sem plaintext financeiro:
+
+```json
+{
+  "version": 4,
+  "crypto": "AES-GCM",
+  "kdf": "PBKDF2-SHA-256",
+  "salt": "<base64>",
+  "iterations": "<calibrated integer>",
+  "iv": "<unique 96-bit nonce, base64>",
+  "ciphertext": "<authenticated ciphertext, base64>",
+  "remoteUpdatedAt": "<timestamp or null>",
+  "localUpdatedAt": "<timestamp>",
+  "dirty": true
+}
+```
+
+- Gerar IV novo e imprevisível a cada gravação; nunca reutilizar IV com a mesma chave.
+- Autenticar como AAD o identificador do usuário, tipo do payload (`cache` ou `sync-queue`) e versão do envelope para impedir troca entre contas/tipos.
+- Criptografar snapshot e fila separadamente, ambos com o mesmo contexto de dispositivo/usuário.
+- Manter somente metadados mínimos fora do ciphertext; nenhum lançamento, valor, pró-labore, tributo, CNPJ ou conteúdo de empresa deve ficar em texto claro.
+- A autenticação AES-GCM deve fazer qualquer senha incorreta, IV alterado ou ciphertext adulterado falhar fechado.
+
+### Desbloqueio e ciclo de vida
+
+- Após autenticar a conta Supabase, solicitar o segredo local se existir cache criptografado.
+- Sem conexão, permitir desbloqueio com a senha local já configurada naquele dispositivo e carregar a fila pendente.
+- Bloquear automaticamente após logout; avaliar timeout de inatividade e mudança de usuário em fase posterior.
+- Em outro dispositivo, o cofre é criado de forma independente. A chave/senha local não é sincronizada pelo backend.
+- Perder a senha local não pode ser disfarçado como cache vazio: mostrar estado explícito de cofre bloqueado. Com internet, permitir descartar somente o cache local e rehidratar a cópia remota após confirmação; sem internet, não apagar ou substituir a única cópia de alterações pendentes.
+
+## 5. Migração sem perda de dados
+
+A migração v3 → v4 precisa preservar a regra atual de prioridade da fila pendente.
+
+1. Detectar cache e fila antigas antes de qualquer limpeza. Nunca consultar a nuvem e substituir estado local quando `dirty=true` ou a fila existe.
+2. Solicitar/configurar o segredo do cofre.
+3. Normalizar os envelopes antigos em memória, sem apagar nenhuma chave v1/v2/v3.
+4. Criptografar cache e fila num novo par de chaves v4, cada um com IV independente.
+5. Gravar ambos como temporários e ler novamente; descriptografar e comparar igualdade estrutural com os estados originais.
+6. Somente após a validação de ambos, promover os envelopes v4 e confirmar leitura por `sGet`/rotina interna.
+7. Somente depois da confirmação, remover os envelopes antigos em plaintext.
+8. Se qualquer etapa falhar, manter os originais intactos e sinalizar erro recuperável. Nunca converter falha de descriptografia em `emptyState()` e nunca limpar uma fila pendente para “recuperar” a interface.
+
+As migrações históricas atuais devem permanecer legíveis até a conclusão da verificação. Não fazer limpeza de dados por tentativa.
+
+## 6. Requisitos de testes
+
+### Unitários
+
+- Round-trip com acentos, arrays, mapas, nulos e valores monetários decimais.
+- Senha incorreta, ciphertext truncado, IV inválido e AAD de usuário/tipo diferente falham sem devolver estado parcial.
+- IV diferente a cada gravação.
+- Migração de cache v2/v3 e fila v1/v2.
+- Migração com `dirty=true` preserva exatamente snapshot, `baseUpdatedAt`, fila e timestamps.
+- Falha em cada ponto de gravação mantém a origem antiga íntegra.
+- Logout limpa chave em memória sem apagar dados remotos.
+- Troca de usuário nunca permite abrir o cache da conta anterior.
+
+### Integração/E2E
+
+- Login online e desbloqueio do cofre.
+- Edição offline, fechamento/reabertura do PWA, novo desbloqueio e dados íntegros.
+- Sincronização após voltar online, sem duplicar lançamentos.
+- Conflito remoto conserva o snapshot criptografado pendente.
+- Perda da senha online rehidrata a cópia remota apenas após confirmação explícita; perda da senha offline não destrói ciphertext ou fila.
+- Safari/iOS PWA, Chrome desktop, duas abas, atualização do Service Worker, baixa quota e queda de rede.
+- Verificar que `localStorage` e fila não contêm o texto de lançamento/empresa/valores em v4.
+
+## 7. Critérios de aceite antes de implementar
+
+1. Decisão de UX: senha local exclusiva ou reuso consciente da senha de conta, com efeitos de redefinição documentados. A recomendação é senha local exclusiva para que reset de credencial Supabase não destrua o cofre.
+2. Definição de recuperação. Sem recuperação criptográfica do ciphertext, o fluxo precisa deixar explícito que uma senha esquecida não recupera alterações exclusivamente offline.
+3. Protótipo validado em iOS Safari/PWA e Desktop com benchmark do KDF, persistência e retomada offline.
+4. E2E de escrita QA aprovado 4/4 ou extensão específica da suíte com casos de cofre.
+5. Backup/exportação: manter o mecanismo de backup criptografado existente independente do cache local, e testar importação após migração.
+
+## 8. Estado
+
+Este documento é somente uma proposta de projeto e threat model. **Nenhuma criptografia, chave, prompt de senha, migração ou alteração de armazenamento está implementada por ele.** O armazenamento v3 e a fila atual permanecem inalterados. Não promover uma mudança para Production até os critérios acima passarem.
