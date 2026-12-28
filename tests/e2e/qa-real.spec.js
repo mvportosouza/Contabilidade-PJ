@@ -152,7 +152,7 @@ test.describe('E2E produção — somente leitura', () => {
     browserDiagnostics = attachBrowserDiagnostics(page)
     const diagnostics = browserDiagnostics
     await installReadOnlyGuard(context, attemptedDatabaseWrites)
-    if (testInfo.title.startsWith('acesso sem autenticação')) return
+    if (testInfo.title.startsWith('acesso sem autenticação') || testInfo.title.startsWith('benchmark Argon2id local')) return
     if (!email || !password) throw new Error('Configure os secrets E2E_EMAIL e E2E_PASSWORD no GitHub Actions.')
     await page.goto('/')
     await expect(page).toHaveTitle(/Marcus Vinícius Porto Souza LTDA/i)
@@ -168,6 +168,22 @@ test.describe('E2E produção — somente leitura', () => {
 
   test.afterEach(async () => {
     expect(attemptedDatabaseWrites, `O E2E read-only tentou realizar operações de escrita: ${attemptedDatabaseWrites.join('; ')}`).toEqual([])
+  })
+
+  test('benchmark Argon2id local — usa Worker, payload sintético e nenhuma escrita', async ({ page }) => {
+    const requests = []
+    page.on('request', request => requests.push({ url: request.url(), method: request.method() }))
+    const response = await page.goto('/local-vault-argon2-benchmark')
+    expect(response?.status()).toBe(200)
+    expect((await response.headers())['content-security-policy']).toContain("'wasm-unsafe-eval'")
+    await expect(page.getByRole('heading', { name: 'Benchmark Argon2id local' })).toBeVisible()
+    await page.getByRole('button', { name: 'Executar comparação Argon2id' }).click()
+    await expect(page.getByText('Concluído. Nenhum dado real foi lido, salvo ou enviado.'))
+      .toBeVisible({ timeout: 60_000 })
+    await expect(page.locator('#argon2-results tr')).toHaveCount(2)
+    await expect(page.locator('#argon2-integrity')).toHaveText('Confirmada')
+    expect(requests.filter(request => /supabase\.co/i.test(request.url))).toEqual([])
+    expect(requests.filter(request => !['GET', 'HEAD'].includes(request.method))).toEqual([])
   })
 
   test('autenticação — sessão permanece válida após atualizar a página', async ({ page }) => {
