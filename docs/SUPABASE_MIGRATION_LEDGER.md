@@ -231,7 +231,7 @@ The QA bootstrap includes owner-scoped SELECT/INSERT/UPDATE policies for `public
 
 ### QA migration ledger — live verification 2026-12-26
 
-The QA project's remote migration ledger contains 12 applied entries. The list below is the complete live history; it is separate from Production and must not be merged into Section 6.
+The QA project's remote migration ledger contains 13 applied entries, verified live on 2026-12-28. The list below is the complete live history; it is separate from Production and must not be merged into Section 6.
 
 | QA remote version | Migration name | Repository correspondence |
 |---|---|---|
@@ -247,7 +247,7 @@ The QA project's remote migration ledger contains 12 applied entries. The list b
 | `20261224142016` | `retire_darf_documents_bucket` | `supabase/migrations/20261224142016_retire_darf_documents_bucket.sql` |
 | `20261226223607` | `qa_enable_rls_ddl_event_trigger` | `supabase/migrations/20261226193108_qa_enable_rls_ddl_event_trigger.sql` (remote timestamp generated at apply time) |
 | `20261228001658` | `qa_restrict_service_role_public_app_privileges` | `supabase/migrations/20261227140000_qa_restrict_service_role_public_app_privileges.sql` (remote timestamp generated at apply time) |
-
+| `20261228084022` | `qa_revoke_unused_service_role_function_execute` | `supabase/migrations/20261228080000_qa_revoke_unused_service_role_function_execute.sql` (remote timestamp generated at apply time) |
 The QA-only RLS event-trigger migration aligns automatic RLS activation with the existing Production mechanism. It creates `public.rls_auto_enable()` as SECURITY DEFINER with `search_path=pg_catalog`, enables `ensure_rls` for public table creation, denies EXECUTE to browser roles, and retains EXECUTE for `service_role` to match Production. A transaction-scoped smoke test created a public table, confirmed RLS was enabled automatically, then rolled the transaction back; no test table remained.
 
 ### QA service_role least-privilege reconciliation (2026-12-27)
@@ -262,6 +262,19 @@ QA migration `20261228001658 / qa_restrict_service_role_public_app_privileges` w
 - `supabase_admin` defaults, platform-managed schemas, `private.edge_rate_limits`, Auth settings, financial rows, and application data were not changed.
 
 The applied migration includes fail-closed assertions for the permission contract and RLS state. The separate synthetic-account write workflow remains the final application-level validation step before promoting the equivalent Production migration.
+
+### QA function EXECUTE least-privilege reconciliation (2026-12-28)
+
+QA migration `20261228084022 / qa_revoke_unused_service_role_function_execute` was applied after PR #204 was merged (merge commit `614b2050409d4eecc450ea8fe6f82df34a63a537`). It revokes only the historical `service_role` EXECUTE grants on:
+
+- `public.save_app_state(jsonb, timestamptz, boolean)` — the browser's signed-in client continues to execute this SECURITY INVOKER RPC as `authenticated`; `auth.uid()` remains mandatory; `anon` and `service_role` are denied.
+- `public.set_updated_at()` — direct EXECUTE by `service_role` is removed; the existing `app_state_set_updated_at` and `profiles_set_updated_at` triggers remain enabled and continue to invoke the trigger function.
+
+The grants required for backend operation remain intact: `service_role` retains EXECUTE on `public.consume_edge_rate_limit(text, integer, integer)` and `public.rls_auto_enable()`. The `ensure_rls` event trigger remains enabled. RLS stays enabled on `public.app_state` and `public.profiles`, and all seven owner-scoped policies remain unchanged.
+
+A transaction-scoped application-path smoke test ran on QA as `authenticated`: `save_app_state` executed, the profile update trigger set `updated_at`, and the transaction was rolled back. Post-rollback counts remained `app_state=1` and `profiles=0`; the synthetic smoke payload did not persist. Post-migration ACL checks confirmed both excess EXECUTE grants are absent and the required grants remain.
+
+The dedicated workflow `.github/workflows/e2e-qa-isolated.yml` is manually dispatched and was not executed as part of this PR. Its full synthetic-account suite remains the final application-level QA gate before Production promotion; no Production migration has been prepared for application yet.
 
 ### QA security and health verification
 
