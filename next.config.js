@@ -40,6 +40,25 @@ const nextConfig = {
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
           { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
           {
+            key: 'Content-Security-Policy-Report-Only',
+            value: [
+              "default-src 'self'",
+              "base-uri 'self'",
+              "object-src 'none'",
+              "frame-ancestors 'none'",
+              "form-action 'self'",
+              "script-src 'self'",
+              "style-src 'self'",
+              "img-src 'self' data: blob:",
+              "font-src 'self' data:",
+              connectSrc,
+              "worker-src 'self' blob:",
+              "manifest-src 'self'",
+              "frame-src 'none'",
+              "media-src 'self'",
+            ].join('; '),
+          },
+          {
             key: 'Content-Security-Policy',
             value: [
               "default-src 'self'",
