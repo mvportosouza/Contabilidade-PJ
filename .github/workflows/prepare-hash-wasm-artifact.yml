@@ -1,0 +1,34 @@
+name: Prepare pinned hash-wasm browser package
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/prepare-hash-wasm-artifact.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Download and inspect hash-wasm 4.13.0
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Setup Node.js
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+
+      - name: Download exact npm package tarball
+        run: |
+          mkdir -p artifacts
+          npm pack hash-wasm@4.13.0 --pack-destination artifacts
+          tar -tzf artifacts/hash-wasm-4.13.0.tgz | grep -E '^package/(dist/argon2\.umd\.min\.js|LICENSE|package\.json)$'
+
+      - name: Upload package artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: hash-wasm-4.13.0-package
+          path: artifacts/hash-wasm-4.13.0.tgz
+          if-no-files-found: error
+          retention-days: 3
