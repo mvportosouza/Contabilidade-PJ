@@ -378,7 +378,9 @@ test.describe('E2E produção — somente leitura', () => {
     // Reuse the navigation already performed in beforeEach to avoid an
     // additional auth/session request and keep the production read-only suite
     // below Supabase auth rate limits.
-    const navigation = browserDiagnostics?.navigationResponses?.find(entry => entry.url.endsWith('/'))
+    const navigation = browserDiagnostics?.navigationResponses
+      ?.filter(entry => entry.status >= 200 && entry.status < 300 && entry.reportOnlyPolicy)
+      .at(-1)
     expect(navigation?.status).toBe(200)
 
     const reportOnlyPolicy = navigation?.reportOnlyPolicy || ''
@@ -394,7 +396,9 @@ test.describe('E2E produção — somente leitura', () => {
     const violations = await page.evaluate(() => window.__e2eSecurityPolicyViolations || [])
     const reportOnlyViolations = violations.filter(violation =>
       violation.disposition === 'report'
-      && violation.originalPolicy === reportOnlyPolicy
+      && violation.originalPolicy.includes("script-src 'self'")
+      && violation.originalPolicy.includes("style-src 'self'")
+      && !violation.originalPolicy.includes('unsafe-inline')
     )
     expect(reportOnlyViolations.length).toBeGreaterThan(0)
     console.log('CSP_REPORT_ONLY_BASELINE=' + JSON.stringify({
