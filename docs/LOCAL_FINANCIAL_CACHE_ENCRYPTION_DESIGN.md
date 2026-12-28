@@ -216,3 +216,30 @@ Testes adicionados:
 - isolamento por `userId`.
 
 O protótipo ainda herda PBKDF2 e não define o KDF final. A próxima etapa compara Argon2id em Web Worker, conforme a seção 11.
+
+
+## 13. Comparação Argon2id em Web Worker — 2026-12-28
+
+Foi preparada uma ferramenta temporária de Preview para comparar os resultados PBKDF2 medidos pelo usuário no iPhone com Argon2id real, sem solicitar segredo pessoal nem acessar o cache:
+
+- PBKDF2-HMAC-SHA-256: 600.000 e 1.200.000 iterações.
+- Argon2id: `memorySize=19.456 KiB, iterations=2, parallelism=1` (19 MiB, t=2, p=1).
+- Argon2id: `memorySize=47.104 KiB, iterations=1, parallelism=1` (46 MiB, t=1, p=1).
+- Três execuções independentes por cenário; cada teste cria e encerra um Web Worker novo, exibindo mediana, faixa e tempo total incluindo inicialização do Worker.
+- Usa frase-senha e salts sintéticos gerados localmente. Não persiste, não envia e não lê dados do usuário.
+- O bundle oficial `hash-wasm@4.13.0` é hospedado na própria origem em `public/vendor/hash-wasm-4.13.0/argon2.umd.min.js`, preservando a licença MIT. SHA-256 do bundle: `acfe11b015852f593aaddc51116f71dc7850e4551e6b34d42c1f88cf39635f03`. O artefato veio do tarball oficial e seu hash foi verificado no workflow de empacotamento.
+- O Worker importa o bundle same-origin e chama `hashwasm.argon2id` com saída binária de 32 bytes, zerada em melhor esforço ao final.
+
+### CSP e isolamento
+
+A compilação WebAssembly requer a permissão CSP específica `'wasm-unsafe-eval'`. Ela foi habilitada somente quando `VERCEL_ENV === 'preview'`, na diretiva `script-src` da política efetiva. Não foi adicionada a permissão ampla `'unsafe-eval'`, não foi alterada a CSP de Production e o report-only continua sem essa permissão para registrar o uso no Preview.
+
+O E2E de Preview verifica:
+- que a página e o Worker executam os quatro cenários;
+- que o Argon2id retorna exatamente 32 bytes;
+- que Worker e bundle vêm da mesma origem;
+- ausência de requisições ao Supabase.
+
+A página e o Worker são ferramentas de diagnóstico, não fazem parte da experiência de Production. O PR será fechado sem merge após a medição do iPhone, mantendo a rota e a permissão WebAssembly fora de Production.
+
+A medição em desktop serve apenas como teste técnico. A decisão do KDF exige o resultado real do Safari/iOS e consideração de memória, tempo, estabilidade, recuperação e threat model.
