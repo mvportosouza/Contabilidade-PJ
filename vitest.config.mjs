@@ -7,5 +7,14 @@ export default defineConfig({
     globals: false,
     clearMocks: true,
     restoreMocks: true,
+    coverage: {
+      provider: 'v8',
+      include: [
+        'components/**/*.{js,jsx}',
+        'lib/**/*.js',
+        'pages/**/*.{js,jsx}',
+      ],
+      reporter: ['text-summary', 'json-summary', 'html'],
+    },
   },
 })
