@@ -18,7 +18,7 @@ A configuração foi consolidada em `playwright.config.js`. Removido `playwright
 
 ## 3. Histórico de migrations
 
-O workflow `Supabase Migration Governance` executa a comparação remota em disparo manual, agendado ou após push na branch `main`, usando `supabase migration list` e o secret `SUPABASE_DB_URL`. Esse secret deve apontar exclusivamente para o banco de **PRODUÇÃO**; não use a connection string do projeto QA nessa verificação.
+O workflow `Supabase Migration Governance` da branch `main` executa a comparação de Production após push, por agenda e manualmente, usando `supabase migration list` e `SUPABASE_DB_URL` exclusivo de Production. Separadamente, `.github/workflows/qa-migration-governance.yml` executa comparação QA automaticamente após push na branch `qa` e também permite `workflow_dispatch`; usa somente `QA_SUPABASE_DB_URL` no GitHub Environment `qa`. Esse secret deve conter a URI do Supabase Session Pooler, compatível com IPv4 (porta 5432, usuário que identifique o projeto `iuthzochhxqhqawvymvu`), e nunca a conexão direta IPv6 nem o segredo de Production.
 
 A comparação de histórico remoto é feita exclusivamente contra a Seção 6 de `docs/SUPABASE_MIGRATION_LEDGER.md`. As entradas de QA no apêndice são excluídas. O job falha se houver versão remota de produção sem registro no ledger ou versão documentada que não exista no histórico remoto. Divergências históricas entre timestamps/nomes locais e remotos, arquivos SQL históricos ausentes e versões locais não aplicadas são reportadas como informativas, pois já estão documentadas; não são corrigidas nem renomeadas automaticamente.
 
