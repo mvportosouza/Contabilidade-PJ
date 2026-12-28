@@ -231,7 +231,7 @@ describe('protótipo de keyring e recuperação independente', () => {
       keyring: created.keyring,
       userId,
       currentPassphrase: passphrase,
-      newPassphrase,
+      newPassphrase: nextPassphrase,
     })
 
     await expect(unlockLocalVaultKeyringWithPassphrase({
