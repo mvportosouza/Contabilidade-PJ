@@ -216,3 +216,40 @@ Testes adicionados:
 - isolamento por `userId`.
 
 O protótipo ainda herda PBKDF2 e não define o KDF final. A próxima etapa compara Argon2id em Web Worker, conforme a seção 11.
+
+
+## 14. Resultado real Argon2id × PBKDF2 no iPhone — 2026-12-28
+
+O usuário executou a comparação na página temporária pelo Safari/WebKit do iPhone. A ferramenta completou 12/12 Workers; todos os cenários Argon2id retornaram 32 bytes. Foram três amostras independentes por perfil, com um Worker novo a cada amostra.
+
+| Perfil | Mediana KDF | Faixa KDF | Mediana total Worker |
+|---|---:|---:|---:|
+| PBKDF2-HMAC-SHA-256 · 600.000 | 98 ms | 96–113 ms | 181 ms |
+| PBKDF2-HMAC-SHA-256 · 1.200.000 | 184 ms | 183–217 ms | 273 ms |
+| Argon2id · 19 MiB · t=2 · p=1 | 143 ms | 133–319 ms | 266 ms |
+| Argon2id · 46 MiB · t=1 · p=1 | 148 ms | 134–154 ms | 229 ms |
+
+### Análise e decisão provisória
+
+A medição de 46 MiB ficou 50 ms acima de PBKDF2 600k, mas 36 ms abaixo de PBKDF2 1,2 milhão; a mediana de KDF foi 148 ms e o tempo total do Worker foi 229 ms. A faixa de três amostras foi relativamente estreita (134–154 ms).
+
+O perfil de 19 MiB apresentou mediana ligeiramente menor (143 ms), porém uma faixa muito mais larga (133–319 ms), apesar de o tempo total do Worker (266 ms) também ter sido semelhante. Com apenas três amostras por perfil, isso é um sinal de variabilidade, não uma prova estatística de instabilidade persistente.
+
+A OWASP lista `m=47104 KiB, t=1, p=1` e `m=19456 KiB, t=2, p=1` como configurações mínimas equivalentes em defesa, representando a troca entre mais RAM e menos passagens versus menos RAM e mais CPU. Fonte: [OWASP Password Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html).
+
+**Decisão para o próximo protótipo: Argon2id v1.3, m=47.104 KiB (46 MiB), t=1, p=1, saída de 32 bytes e salt aleatório de 16 bytes.** Motivos: o iPhone testado concluiu 12/12 Workers; o tempo mediano é compatível com a UX esperada; o tempo total de 229 ms inclui a criação/carregamento do Worker e ficou abaixo do PBKDF2 1,2M (273 ms); a variação observada foi menor que a do perfil de 19 MiB.
+
+Essa escolha é **provisória para o protótipo**, não liberação de produção. Uma única família de iPhone e três amostras não medem pico de RAM, pressão de memória, comportamento térmico, dispositivos mais antigos ou retomada PWA offline. Não concluir que o perfil de 46 MiB é adequado para todos os dispositivos sem ensaios adicionais.
+
+### Próximos gates obrigatórios
+
+1. Implementar Argon2id por Web Worker com `CryptoKey` não extraível no chamador, sem enviar a chave em texto claro a storage. Tratar timeout, worker error, encerramento e ausência de WebAssembly como falha explícita; não fazer downgrade silencioso para PBKDF2.
+2. Tornar o script do Worker e o bundle WASM disponíveis offline após instalação/atualização do Service Worker. O caminho de unlock offline não pode depender de CDN/rede.
+3. Medir em mais um iPhone/iPad de classe inferior ou com memória limitada e em desktop. Incluir teste de pressão de memória, app em background e retorno ao foreground; medir mediana, p95 e falhas, não só três amostras.
+4. Validar que a CSP de Production permite apenas a compilação WASM necessária, sem `unsafe-eval`, e manter testes E2E de CSP/enforcement.
+5. Desenvolver migração recoverable de cache e fila, com temporary write, read-back, decrypt, comparação estrutural e commit atômico lógico. Nenhuma origem plaintext pode ser apagada antes de ambos os payloads cifrados e validados.
+6. Passar E2E QA de escrita/backup/restore/offline e validar a recuperação por chave independente antes da integração ao armazenamento real.
+
+O PR #222 é exclusivamente a ferramenta temporária de diagnóstico e será fechado sem merge. A página, o Worker de benchmark, o bundle de diagnóstico e a exceção CSP de Preview não serão promovidos à Production.
+
+**Estado do repositório após esta medição:** `lib/localVaultCrypto.js` ainda usa PBKDF2; sua DEK/recovery key continua um protótipo não importado por `lib/storage.js`. Cache v3, fila v2, Supabase, PWA e dados financeiros permanecem inalterados.
