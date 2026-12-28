@@ -285,3 +285,17 @@ A revisão do módulo crypto identificou quatro caminhos em que bytes temporári
 Os testes usam Web Crypto mockado para verificar que os mesmos buffers ficam zerados após sucesso ou falha. Isso é **best effort**: strings JavaScript são imutáveis e o motor do navegador pode manter cópias internas; não prometer apagamento físico da memória, proteção contra XSS ou isolamento contra código malicioso executando na mesma origem.
 
 Esta etapa ainda não altera `lib/storage.js`, `AuthGate`, localStorage, IndexedDB, Supabase ou os dados financeiros. A implementação de persistência/migração continua bloqueada por seus próprios testes de failpoint e QA.
+
+
+## 18. Fundação de persistência IndexedDB e migração recoverable — 2026-12-28
+
+Foi preparada uma camada isolada de persistência, ainda sem conectar o fluxo financeiro de `lib/storage.js`:
+
+- `lib/localVaultIndexedDb.js`: um único registro por usuário no IndexedDB contém keyring, envelope do cache e envelope da fila. O commit usa uma única transação `readwrite` e uma única operação `put`, evitando snapshots parciais entre cache e fila.
+- `lib/localVaultMigration.js`: lê apenas as chaves versionadas e vinculadas ao usuário (cache v2/v3 e fila v1/v2), prioriza a fila pendente, reconstrói fila quando o cache está `dirty` e a fila foi perdida, cifra com AAD separado por tipo de registro, grava em IndexedDB, lê de volta e descriptografa para conferir equivalência.
+- As chaves antigas só são removidas depois da conferência. Falha na transação ou no read-back mantém as cópias antigas. Se uma limpeza antiga falhar após o commit criptografado verificado, o novo registro é mantido e a próxima execução repete a verificação antes de tentar finalizar a limpeza.
+- Chaves globais sem identificação de usuário (como `pj_app_state_cache_v1`) não são removidas nem migradas automaticamente, para evitar atribuir dados de uma pessoa a outra.
+- `lib/localVaultSession.js`: mantém a DEK exclusivamente em memória, restringe o acesso ao mesmo `userId`, bloqueia ao trocar de usuário e renova o timeout de inatividade de 30 minutos. Logout/lock descarta a referência da chave sem apagar ciphertexts.
+- Testes cobrem gravação/leitura, isolamento por usuário, prioridade da fila, reconstrução de fila perdida, migração idempotente e falha da transação sem apagar dados de origem; também cobrem timeout e troca de usuário.
+
+**Limite desta etapa:** estes módulos ainda não são chamados por `lib/storage.js` nem por `AuthGate`. Portanto, o cache v3 e a fila v2 continuam sendo lidos e gravados pelo mecanismo antigo; a proteção não está ativada no uso real. A integração requer um passo posterior que faça os métodos de leitura/gravação assíncronos e o fluxo de desbloqueio uma única vez por sessão, com E2E QA de escrita/backup/restore/offline antes de qualquer ativação.

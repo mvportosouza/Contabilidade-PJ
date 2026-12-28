@@ -1,0 +1,311 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import { encryptLocalVaultPayload, decryptLocalVaultPayload } from '../../lib/localVaultCrypto'
+import {
+  readLocalVaultSnapshot,
+  writeLocalVaultSnapshot,
+  deleteLocalVaultSnapshot,
+} from '../../lib/localVaultIndexedDb'
+import { migrateLegacyLocalStorageToVault } from '../../lib/localVaultMigration'
+
+const USER_ID = '11111111-1111-4111-8111-111111111111'
+const OTHER_USER_ID = '22222222-2222-4222-8222-222222222222'
+
+class MemoryStorage {
+  constructor() { this.values = new Map() }
+  getItem(key) { return this.values.has(key) ? this.values.get(key) : null }
+  setItem(key, value) { this.values.set(String(key), String(value)) }
+  removeItem(key) { this.values.delete(String(key)) }
+}
+
+function clone(value) {
+  return value === undefined ? undefined : structuredClone(value)
+}
+
+class FakeTransaction {
+  constructor(records, mode, options) {
+    this.originalRecords = records
+    this.records = mode === 'readwrite' ? new Map(records) : records
+    this.mode = mode
+    this.options = options
+    this.pending = 0
+    this.completed = false
+    this.aborted = false
+    this.error = null
+  }
+
+  objectStore() {
+    return {
+      get: key => this.request(() => clone(this.records.get(key))),
+      put: value => this.request(() => {
+        if (this.mode !== 'readwrite') throw new Error('Readonly transaction')
+        if (this.options.failNextPut) {
+          this.options.failNextPut = false
+          throw new Error('Synthetic IndexedDB write failure')
+        }
+        this.records.set(value.userId, clone(value))
+        return value.userId
+      }),
+      delete: key => this.request(() => {
+        if (this.mode !== 'readwrite') throw new Error('Readonly transaction')
+        this.records.delete(key)
+        return key
+      }),
+    }
+  }
+
+  request(operation) {
+    const request = { result: undefined, error: null, onsuccess: null, onerror: null }
+    this.pending += 1
+    queueMicrotask(() => {
+      if (this.aborted) return
+      try {
+        request.result = operation()
+        request.onsuccess?.({ target: request })
+      } catch (error) {
+        request.error = error
+        this.error = error
+        request.onerror?.({ target: request })
+        this.abort(error)
+      } finally {
+        this.pending -= 1
+        this.scheduleCompletion()
+      }
+    })
+    return request
+  }
+
+  abort(error) {
+    if (this.aborted || this.completed) return
+    this.aborted = true
+    this.error = error || this.error
+    setTimeout(() => this.onabort?.({ target: this }), 0)
+  }
+
+  scheduleCompletion() {
+    if (this.pending || this.completed || this.aborted) return
+    setTimeout(() => {
+      if (this.pending || this.completed || this.aborted) return
+      if (this.mode === 'readwrite') {
+        this.originalRecords.clear()
+        for (const [key, value] of this.records.entries()) {
+          this.originalRecords.set(key, clone(value))
+        }
+      }
+      this.completed = true
+      this.oncomplete?.({ target: this })
+    }, 0)
+  }
+}
+
+function createFakeIndexedDB(options = {}) {
+  const databases = new Map()
+  return {
+    open(name) {
+      const request = { result: null, error: null, onupgradeneeded: null, onsuccess: null, onerror: null }
+      queueMicrotask(() => {
+        let database = databases.get(name)
+        const isNew = !database
+        if (!database) {
+          const stores = new Map()
+          database = {
+            objectStoreNames: { contains: storeName => stores.has(storeName) },
+            createObjectStore(storeName) { stores.set(storeName, new Map()); return {} },
+            transaction(storeName, mode) {
+              const records = stores.get(storeName)
+              if (!records) throw new Error('Missing object store')
+              return new FakeTransaction(records, mode, options)
+            },
+            close() {},
+          }
+          databases.set(name, database)
+        }
+        request.result = database
+        if (isNew) request.onupgradeneeded?.({ target: request })
+        request.onsuccess?.({ target: request })
+      })
+      return request
+    },
+  }
+}
+
+async function createKey() {
+  return crypto.subtle.generateKey(
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt'],
+  )
+}
+
+function createKeyring() {
+  return {
+    format: 'contabilidade-pj-local-vault-keyring',
+    version: 1,
+    kdfDescriptor: {
+      version: 1, kdf: 'PBKDF2', hash: 'SHA-256',
+      iterations: 600000, salt: 'AAAAAAAAAAAAAAAAAAAAAA==',
+    },
+    passphraseWrappedKey: {
+      format: 'contabilidade-pj-local-vault', version: 1,
+      algorithm: 'AES-GCM-256', iv: 'AAAAAAAAAAAAAAAA',
+      ciphertext: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+    },
+    recoveryWrappedKey: {
+      format: 'contabilidade-pj-local-vault', version: 1,
+      algorithm: 'AES-GCM-256', iv: 'BBBBBBBBBBBBBBBB',
+      ciphertext: 'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',
+    },
+  }
+}
+
+describe('persistência IndexedDB do cofre local', () => {
+  let indexedDBApi
+  let key
+  let keyring
+
+  beforeEach(async () => {
+    indexedDBApi = createFakeIndexedDB()
+    key = await createKey()
+    keyring = createKeyring()
+  })
+
+  it('grava keyring, cache e fila em um único registro por usuário', async () => {
+    const cache = { state: { pj_tx2: [{ id: 'cache-01', valor: 10 }] }, dirty: true }
+    const queue = { state: { pj_tx2: [{ id: 'queue-01', valor: 20 }] }, baseUpdatedAt: null }
+    const cacheEnvelope = await encryptLocalVaultPayload({
+      payload: cache, key, userId: USER_ID, recordType: 'cache',
+    })
+    const queueEnvelope = await encryptLocalVaultPayload({
+      payload: queue, key, userId: USER_ID, recordType: 'sync-queue',
+    })
+
+    await writeLocalVaultSnapshot({
+      userId: USER_ID, keyring, cacheEnvelope, queueEnvelope,
+    }, { indexedDBApi })
+
+    const stored = await readLocalVaultSnapshot(USER_ID, { indexedDBApi })
+    expect(stored.userId).toBe(USER_ID)
+    expect(stored.keyring).toEqual(keyring)
+    expect(stored.cacheEnvelope).toEqual(cacheEnvelope)
+    expect(stored.queueEnvelope).toEqual(queueEnvelope)
+    expect(JSON.stringify(stored)).not.toContain('cache-01')
+    expect(JSON.stringify(stored)).not.toContain('queue-01')
+  })
+
+  it('isola registros de usuários e permite exclusão individual', async () => {
+    await writeLocalVaultSnapshot({ userId: USER_ID, keyring }, { indexedDBApi })
+    await writeLocalVaultSnapshot({ userId: OTHER_USER_ID, keyring }, { indexedDBApi })
+    await deleteLocalVaultSnapshot(USER_ID, { indexedDBApi })
+
+    expect(await readLocalVaultSnapshot(USER_ID, { indexedDBApi })).toBeNull()
+    expect(await readLocalVaultSnapshot(OTHER_USER_ID, { indexedDBApi }))
+      .toMatchObject({ userId: OTHER_USER_ID })
+  })
+
+  it('migra cache e fila e só remove cópias antigas depois da conferência', async () => {
+    const storage = new MemoryStorage()
+    const cacheState = { pj_tx2: [{ id: 'cache-snapshot', valor: 10 }] }
+    const queuedState = { pj_tx2: [{ id: 'queue-priority', valor: 20 }] }
+    const cacheKey = `pj_app_state_cache_v3_${USER_ID}`
+    const queueKey = `pj_app_state_sync_queue_v2_${USER_ID}`
+
+    storage.setItem(cacheKey, JSON.stringify({
+      version: 3, state: cacheState,
+      remoteUpdatedAt: '2026-12-27T10:00:00.000Z',
+      localUpdatedAt: '2026-12-28T10:00:00.000Z',
+      dirty: true,
+    }))
+    storage.setItem(queueKey, JSON.stringify({
+      version: 3, state: queuedState,
+      baseUpdatedAt: '2026-12-27T10:00:00.000Z',
+      queuedAt: '2026-12-28T11:00:00.000Z',
+    }))
+    storage.setItem('pj_app_state_cache_v1', JSON.stringify({ legacy: true }))
+
+    const result = await migrateLegacyLocalStorageToVault({
+      userId: USER_ID, keyring, dataKey: key, storage, indexedDBApi,
+      now: () => '2026-12-28T12:00:00.000Z',
+    })
+    const stored = await readLocalVaultSnapshot(USER_ID, { indexedDBApi })
+    const restoredCache = await decryptLocalVaultPayload({
+      envelope: stored.cacheEnvelope, key, userId: USER_ID, recordType: 'cache',
+    })
+    const restoredQueue = await decryptLocalVaultPayload({
+      envelope: stored.queueEnvelope, key, userId: USER_ID, recordType: 'sync-queue',
+    })
+
+    expect(result.migrated).toBe(true)
+    expect(result.cachePresent).toBe(true)
+    expect(result.queuePresent).toBe(true)
+    expect(restoredCache.state).toEqual(cacheState)
+    expect(restoredQueue.state).toEqual(queuedState)
+    expect(restoredQueue.state.pj_tx2[0].id).toBe('queue-priority')
+    expect(storage.getItem(cacheKey)).toBeNull()
+    expect(storage.getItem(queueKey)).toBeNull()
+    expect(storage.getItem('pj_app_state_cache_v1')).not.toBeNull()
+    expect(JSON.stringify(stored)).not.toContain('queue-priority')
+  })
+
+  it('reconstrói a fila se o cache estiver dirty e a fila antiga estiver ausente', async () => {
+    const storage = new MemoryStorage()
+    const state = { pj_tx2: [{ id: 'dirty-without-queue', valor: 99 }] }
+    const cacheKey = `pj_app_state_cache_v3_${USER_ID}`
+    storage.setItem(cacheKey, JSON.stringify({
+      version: 3,
+      state,
+      remoteUpdatedAt: '2026-12-27T10:00:00.000Z',
+      localUpdatedAt: '2026-12-28T10:00:00.000Z',
+      dirty: true,
+    }))
+
+    await migrateLegacyLocalStorageToVault({
+      userId: USER_ID, keyring, dataKey: key, storage, indexedDBApi,
+    })
+    const stored = await readLocalVaultSnapshot(USER_ID, { indexedDBApi })
+    const queue = await decryptLocalVaultPayload({
+      envelope: stored.queueEnvelope, key, userId: USER_ID, recordType: 'sync-queue',
+    })
+
+    expect(queue.state).toEqual(state)
+    expect(queue.baseUpdatedAt).toBe('2026-12-27T10:00:00.000Z')
+  })
+
+  it('preserva todos os dados originais quando a transação IndexedDB falha', async () => {
+    const storage = new MemoryStorage()
+    const cacheKey = `pj_app_state_cache_v3_${USER_ID}`
+    const queueKey = `pj_app_state_sync_queue_v2_${USER_ID}`
+    storage.setItem(cacheKey, JSON.stringify({
+      version: 3, state: { pj_tx2: [{ id: 'keep-cache' }] }, dirty: true,
+    }))
+    storage.setItem(queueKey, JSON.stringify({
+      state: { pj_tx2: [{ id: 'keep-queue' }] }, baseUpdatedAt: null,
+    }))
+    const failingIndexedDB = createFakeIndexedDB({ failNextPut: true })
+
+    await expect(migrateLegacyLocalStorageToVault({
+      userId: USER_ID, keyring, dataKey: key, storage, indexedDBApi: failingIndexedDB,
+    })).rejects.toThrow()
+
+    expect(storage.getItem(cacheKey)).not.toBeNull()
+    expect(storage.getItem(queueKey)).not.toBeNull()
+  })
+
+  it('é idempotente e completa a limpeza antiga quando o snapshot já existe', async () => {
+    const storage = new MemoryStorage()
+    const state = { pj_tx2: [{ id: 'already-migrated' }] }
+    const cacheKey = `pj_app_state_cache_v3_${USER_ID}`
+    storage.setItem(cacheKey, JSON.stringify({ version: 3, state, dirty: false }))
+
+    const first = await migrateLegacyLocalStorageToVault({
+      userId: USER_ID, keyring, dataKey: key, storage, indexedDBApi,
+    })
+    storage.setItem(cacheKey, JSON.stringify({ version: 3, state, dirty: false }))
+    const second = await migrateLegacyLocalStorageToVault({
+      userId: USER_ID, keyring, dataKey: key, storage, indexedDBApi,
+    })
+
+    expect(first.migrated).toBe(true)
+    expect(second.alreadyPresent).toBe(true)
+    expect(storage.getItem(cacheKey)).toBeNull()
+    expect((await readLocalVaultSnapshot(USER_ID, { indexedDBApi })).userId).toBe(USER_ID)
+  })
+})
