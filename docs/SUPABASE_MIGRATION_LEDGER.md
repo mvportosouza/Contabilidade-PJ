@@ -106,7 +106,7 @@ The prior baseline recorded no `TRUNCATE`, `TRIGGER`, or `REFERENCES` privileges
 
 ## 6. Production migration history vs repository
 
-The production migration history contains **24 applied entries**, verified live on 2026-12-28 after the `service_role` privilege reconciliation:
+The production migration history contains **25 applied entries**, verified live on 2026-12-28 after both `service_role` privilege reconciliations:
 
 | Production version | Production migration name | Repository correspondence / current status |
 |---|---|---|
@@ -235,7 +235,7 @@ The QA bootstrap includes owner-scoped SELECT/INSERT/UPDATE policies for `public
 
 ### QA migration ledger
 
-After the Lote 03 addition, the QA project's remote migration ledger contains three entries. The first two are the original bootstrap entries:
+Historical snapshot (2026-12-09): after the Lote 03 addition, the QA project's remote migration ledger contained three entries. The current 13-entry live ledger is recorded in Appendix A below:
 
 | QA version | Migration name |
 |---|---|
@@ -252,7 +252,7 @@ After the Lote 03 addition, the QA project's remote migration ledger contains th
 
 ### Important migration safety boundary
 
-The QA project's remote ledger currently contains the two bootstrap entries above. The repository's `supabase/migrations/` directory still contains ten historical SQL files for the production migration lineage, and those ten versions are **not** recorded as applied in the QA project's remote ledger.
+At the 2026-12-09 checkpoint, the QA remote ledger contained only its bootstrap entries and Lote 03. That statement is historical and is superseded by the current 13-entry live ledger in Appendix A. The ten historical production-lineage files were intentionally not bulk-applied to QA; the later QA-only migrations are listed separately in Appendix A.
 
 Therefore:
 
@@ -320,7 +320,7 @@ This audit changed only the GitHub workflow and governance documentation in a de
 
 ### QA deployment
 
-The forward migration `20261209205522_lote_03_distributed_edge_rate_limit.sql` was applied to QA project `iuthzochhxqhqawvymvu`. The QA migration ledger contains three entries:
+The forward migration `20261209205522_lote_03_distributed_edge_rate_limit.sql` was applied to QA project `iuthzochhxqhqawvymvu`. At the 2026-12-09 checkpoint, the QA migration ledger contained three entries; the current 13-entry live ledger is recorded in Appendix A:
 
 | QA version | Migration name |
 |---|---|
@@ -498,7 +498,7 @@ Read-only SQL against Production confirmed:
 
 ### Existing function grants not changed by this migration
 
-The migration intentionally changes table grants and future default ACLs only. It does not revoke existing function EXECUTE grants retroactively. The post-migration inventory still shows `service_role` with EXECUTE on the four existing public functions `consume_edge_rate_limit`, `rls_auto_enable`, `save_app_state` and `set_updated_at`. The first two are required by the current backend design; `save_app_state` is SECURITY INVOKER and requires `auth.uid()`; `set_updated_at` is a trigger function. Any further reduction of these historical function grants requires a separate dependency review and forward migration.
+Historical observation immediately after the table/default-ACL migration and before PR #206: `service_role` still had EXECUTE on four public functions. That observation was superseded on 2026-12-28 by the separately reviewed forward function-ACL migration documented in Section 21; do not treat the old four-function grant set as current.
 
 ### Accepted security constraints preserved
 
@@ -507,3 +507,99 @@ The Security Advisor continues to report only the two previously accepted condit
 - `rls_enabled_no_policy` on `private.edge_rate_limits`: intentional backend-only table design.
 
 No policy was added to `private.edge_rate_limits`; no Auth setting, user row, financial record, Supabase-managed default ACL or billing setting was changed.
+
+
+---
+
+## 21. Final function EXECUTE least-privilege reconciliation and QA governance (2026-12-28)
+
+### Matched function permissions in Production and QA
+
+The follow-up least-privilege change was first applied and verified in QA, then separately reviewed and applied in Production after the QA write E2E passed 4/4.
+
+| Environment | Remote migration version | Migration name | Repository SQL |
+|---|---|---|---|
+| QA | `20261228084022` | `qa_revoke_unused_service_role_function_execute` | `supabase/migrations/20261228080000_qa_revoke_unused_service_role_function_execute.sql` |
+| Production | `20261228085405` | `restrict_unused_service_role_function_execute` | `supabase/migrations/20261228100000_restrict_unused_service_role_function_execute.sql` |
+
+Production migration was promoted through PR #206, merged as part of mainline commit `8653bf15a0305383632a94625b2aa044ce042c20`. The documentation-only ledger update was subsequently merged through PR #208.
+
+Live read-only SQL verification after application confirmed the same permission contract in both environments:
+
+- `service_role` cannot execute `public.save_app_state(jsonb, timestamptz, boolean)` or `public.set_updated_at()`.
+- `authenticated` retains EXECUTE on `save_app_state`; `anon` remains denied.
+- `save_app_state` remains SECURITY INVOKER.
+- `service_role` retains EXECUTE on `public.consume_edge_rate_limit(text, integer, integer)` and `public.rls_auto_enable()`.
+- Both `set_updated_at` triggers remain enabled on `app_state` and `profiles`.
+- The `ensure_rls` event trigger remains enabled; all seven owner-scoped policies remain present and RLS remains enabled on both application tables.
+
+### Runtime and release verification
+
+- QA write E2E: 4/4 passed in workflow run [52260211407](https://github.com/mvportosouza/Contabilidade-PJ/actions/runs/52260211407). This suite deliberately remains manually dispatched with the explicit `SIM — CONTA EXCLUSIVA` confirmation because it creates, edits, restores and deletes synthetic records.
+- Production read-only E2E: 9/9 passed in workflow run [52261303691](https://github.com/mvportosouza/Contabilidade-PJ/actions/runs/52261303691).
+- CI on the release mainline commit: 187/187 unit tests passed; lint, build, lockfile reproducibility, Deno type-check and dependency audit passed.
+- Vercel Production deployment for the post-PR #208 mainline commit is READY.
+
+### Current project versions and managed extension differences
+
+Live project inventory on 2026-12-28:
+
+| Environment | Project ref | PostgreSQL version | Status | Remote migrations |
+|---|---|---|---|---:|
+| Production | `qthvrxnldlttvyspnesc` | `17.6.1.155` | ACTIVE_HEALTHY | 25 |
+| QA | `iuthzochhxqhqawvymvu` | `17.12.0.002` | ACTIVE_HEALTHY | 13 |
+
+Live extension inventory:
+
+| Extension | Production | QA |
+|---|---:|---:|
+| `pg_stat_statements` | 1.11 | 1.11 |
+| `pgcrypto` | 1.3 | 1.3 |
+| `supabase_vault` | 0.3.1 | 0.3.2 |
+| `uuid-ossp` | 1.1 | 1.1 |
+
+The PostgreSQL patch-level and `supabase_vault` differences are managed by Supabase. They are monitoring items, not instructions to run `ALTER EXTENSION`, execute database upgrades, change compute settings, or purchase an add-on. Reassess only when a supported maintenance action is offered by the platform and a safe backup/window is available.
+
+### QA automatic migration governance
+
+PR #207 introduced `.github/workflows/qa-migration-governance.yml` automatic read-only parity validation after pushes to `qa`; manual dispatch remains available for rechecks. The workflow uses only the GitHub Environment `qa` secret `QA_SUPABASE_DB_URL`, targeted to project `iuthzochhxqhqawvymvu`, and runs `supabase migration list`; it never applies or repairs migrations.
+
+After the QA Session Pooler connection string was configured, workflow run [52261292795, attempt 4](https://github.com/mvportosouza/Contabilidade-PJ/actions/runs/52261292795) passed and confirmed exact parity: 13 ledger versions, 13 remote versions, zero missing and zero undocumented entries. The Session Pooler is used for IPv4 compatibility on GitHub-hosted runners; the direct endpoint is IPv6-only on the current Free setup.
+
+### Accepted findings retained
+
+- `auth_leaked_password_protection` remains a known Free-plan limitation.
+- `private.edge_rate_limits` remains RLS-enabled without a policy by deliberate backend-only design; access is through the dedicated RPC.
+- No performance or health advisor findings were returned in the 2026-12-28 check.
+- No financial row, user record, UI/layout, or Supabase billing/compute setting was changed by these least-privilege and governance changes.
+
+---
+
+## Appendix A — QA live migration ledger (verified 2026-12-28)
+
+This is the current QA remote migration history. It is separate from Production and must not be merged into Section 6.
+
+| QA remote version | Migration name | Repository correspondence |
+|---|---|---|
+| `20261209152409` | `qa_bootstrap_schema_and_security` | Original QA bootstrap; no standalone repository SQL file |
+| `20261209152436` | `qa_bootstrap_privilege_hardening` | Original QA bootstrap; no standalone repository SQL file |
+| `20261209205522` | `lote_03_distributed_edge_rate_limit` | `supabase/migrations/20261209205522_lote_03_distributed_edge_rate_limit.sql` |
+| `20261220124511` | `create_read_only_analytics_layer` | `supabase/migrations/20261220124511_create_read_only_analytics_layer.sql` |
+| `20261220124635` | `fix_das_payment_analytics_keys` | `supabase/migrations/20261220124635_fix_das_payment_analytics_keys.sql` |
+| `20261221010556` | `export_authenticated_analytics_bundle` | `supabase/migrations/20261221010556_export_authenticated_analytics_bundle.sql` |
+| `20261221224724` | `refine_read_only_analytics_received_state` | `supabase/migrations/20261221224724_refine_read_only_analytics_received_state.sql` |
+| `20261224135320` | `reconcile_financial_analytics_views` | `supabase/migrations/20261224125200_reconcile_financial_analytics_views.sql` (remote timestamp differs) |
+| `20261224141940` | `remove_darf_document_reconciliation` | `supabase/migrations/20261224141000_remove_darf_document_reconciliation.sql` (remote timestamp differs) |
+| `20261224142016` | `retire_darf_documents_bucket` | `supabase/migrations/20261224142016_retire_darf_documents_bucket.sql` |
+| `20261226223607` | `qa_enable_rls_ddl_event_trigger` | `supabase/migrations/20261226193108_qa_enable_rls_ddl_event_trigger.sql` (remote timestamp generated at apply time) |
+| `20261228001658` | `qa_restrict_service_role_public_app_privileges` | `supabase/migrations/20261227140000_qa_restrict_service_role_public_app_privileges.sql` (remote timestamp generated at apply time) |
+| `20261228084022` | `qa_revoke_unused_service_role_function_execute` | `supabase/migrations/20261228080000_qa_revoke_unused_service_role_function_execute.sql` (remote timestamp generated at apply time) |
+
+### QA automatic RLS event-trigger alignment
+
+QA migration `20261226223607 / qa_enable_rls_ddl_event_trigger` installs the `ensure_rls` event trigger and `public.rls_auto_enable()` helper, aligned with the Production mechanism. Live verification confirmed the event trigger is enabled, browser roles cannot execute the helper, `service_role` retains the required EXECUTE permission, the seven owner-scoped policies are preserved, and RLS is active on `app_state` and `profiles`.
+
+### QA migration governance workflow
+
+The QA-only workflow validates the project target and migration/ledger immutability, then automatically performs a read-only remote comparison after pushes to `qa`. Pull requests targeting QA run static checks only; they do not attempt remote parity before a migration is applied. The separate `workflow_dispatch` remains available for manual rechecks. Production uses its own `SUPABASE_DB_URL` and Section 6 ledger; the two environments are never compared as if their migration histories should be identical.
+
