@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1020">
+<meta name="robots" content="noindex,nofollow">
+<title>Benchmark Argon2id — Contabilidade-PJ</title>
+<link rel="stylesheet" href="/local-vault-argon2-benchmark.css">
+<script src="/local-vault-argon2-benchmark.js" defer></script>
+</head>
+<body>
+<main class="page">
+<header>
+<p class="eyebrow">CONTABILIDADE-PJ · DIAGNÓSTICO DE SEGURANÇA</p>
+<h1>Comparação Argon2id × PBKDF2</h1>
+<p class="lead">Medição do custo de derivação da chave no Safari/WebKit deste dispositivo, sem acessar sua conta ou dados financeiros.</p>
+</header>
+<section class="notice">
+<strong>Teste sintético e local</strong>
+<p>Não solicita senha, não lê o cache da aplicação, não acessa o Supabase e não transmite resultados. Usa uma frase e salts fictícios gerados exclusivamente para o benchmark. Cada derivação roda em um Web Worker isolado.</p>
+</section>
+<section class="panel">
+<h2>1. Disponibilidade do navegador</h2>
+<dl class="facts">
+<div><dt>Contexto seguro (HTTPS)</dt><dd id="secure-context">Verificando…</dd></div>
+<div><dt>Web Crypto</dt><dd id="web-crypto">Verificando…</dd></div>
+<div><dt>Web Worker</dt><dd id="worker-support">Verificando…</dd></div>
+<div><dt>WebAssembly</dt><dd id="wasm-support">Verificando…</dd></div>
+<div><dt>Dispositivo</dt><dd id="device">Verificando…</dd></div>
+</dl>
+</section>
+<section class="panel">
+<h2>2. Parâmetros comparados</h2>
+<div class="parameter"><strong>PBKDF2-HMAC-SHA-256</strong><p>600.000 e 1.200.000 iterações, como referência do teste anterior no iPhone.</p></div>
+<div class="parameter"><strong>Argon2id · 19 MiB · t=2 · p=1</strong><p>19 MiB de memória, duas passagens e paralelismo 1.</p></div>
+<div class="parameter"><strong>Argon2id · 46 MiB · t=1 · p=1</strong><p>46 MiB de memória e uma passagem.</p></div>
+<p class="footnote">Três execuções independentes por cenário. Exibe mediana, faixa e tempo total incluindo inicialização do Worker.</p>
+</section>
+<section class="panel">
+<h2>3. Executar comparação</h2>
+<button id="run-benchmark" type="button">Executar comparação</button>
+<p id="run-status" class="status" role="status" aria-live="polite">Pronto. Mantenha a página em primeiro plano durante o teste.</p>
+<div class="table-wrap">
+<table>
+<thead><tr><th>Algoritmo / configuração</th><th>Mediana KDF</th><th>Faixa</th><th>Total Worker</th></tr></thead>
+<tbody id="results"><tr><td colspan="4">Nenhuma medição realizada.</td></tr></tbody>
+</table>
+</div>
+<dl class="facts result-facts">
+<div><dt>Argon2id / WebAssembly</dt><dd id="wasm-result">Aguardando</dd></div>
+<div><dt>Workers concluídos</dt><dd id="worker-count">0 / 12</dd></div>
+</dl>
+</section>
+<section class="panel">
+<h2>4. Como interpretar</h2>
+<p>Argon2id exige memória além de tempo de CPU. O tempo de desbloqueio, pico de memória, estabilidade do Safari e capacidade de executar em Worker serão considerados em conjunto. Não escolha o KDF apenas pela menor duração.</p>
+<p>O bundle é servido pelo próprio Preview, sem CDN externa. O resultado fica somente nesta página. O módulo não lê nem modifica o armazenamento atual.</p>
+<p class="footnote">Ferramenta temporária de diagnóstico. Não é funcionalidade do cofre e não protege o cache atual.</p>
+</section>
+<footer>Contabilidade-PJ · Benchmark local · Nenhum dado financeiro acessado</footer>
+</main>
+</body>
+</html>
