@@ -231,7 +231,7 @@ The QA bootstrap includes owner-scoped SELECT/INSERT/UPDATE policies for `public
 
 ### QA migration ledger — live verification 2026-12-26
 
-The QA project's remote migration ledger contains 11 applied entries. The list below is the complete live history; it is separate from Production and must not be merged into Section 6.
+The QA project's remote migration ledger contains 12 applied entries. The list below is the complete live history; it is separate from Production and must not be merged into Section 6.
 
 | QA remote version | Migration name | Repository correspondence |
 |---|---|---|
@@ -246,8 +246,22 @@ The QA project's remote migration ledger contains 11 applied entries. The list b
 | `20261224141940` | `remove_darf_document_reconciliation` | `supabase/migrations/20261224141000_remove_darf_document_reconciliation.sql` (remote timestamp differs) |
 | `20261224142016` | `retire_darf_documents_bucket` | `supabase/migrations/20261224142016_retire_darf_documents_bucket.sql` |
 | `20261226223607` | `qa_enable_rls_ddl_event_trigger` | `supabase/migrations/20261226193108_qa_enable_rls_ddl_event_trigger.sql` (remote timestamp generated at apply time) |
+| `20261228001658` | `qa_restrict_service_role_public_app_privileges` | `supabase/migrations/20261227140000_qa_restrict_service_role_public_app_privileges.sql` (remote timestamp generated at apply time) |
 
 The QA-only RLS event-trigger migration aligns automatic RLS activation with the existing Production mechanism. It creates `public.rls_auto_enable()` as SECURITY DEFINER with `search_path=pg_catalog`, enables `ensure_rls` for public table creation, denies EXECUTE to browser roles, and retains EXECUTE for `service_role` to match Production. A transaction-scoped smoke test created a public table, confirmed RLS was enabled automatically, then rolled the transaction back; no test table remained.
+
+### QA service_role least-privilege reconciliation (2026-12-27)
+
+QA migration `20261228001658 / qa_restrict_service_role_public_app_privileges` was applied after PR #199 was merged. Read-only verification against project `iuthzochhxqhqawvymvu` confirmed:
+
+- `service_role` has no direct SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER, or MAINTAIN privileges on `public.app_state` or `public.profiles`.
+- `authenticated` retains SELECT, INSERT, UPDATE, DELETE on `public.app_state`; it retains SELECT, INSERT, UPDATE but not DELETE on `public.profiles`.
+- RLS remains enabled on both tables, with the existing owner-scoped policies unchanged.
+- Defaults owned by `postgres` in schema `public` no longer grant privileges to `service_role` for new tables, sequences, or functions.
+- Explicit EXECUTE for `service_role` on `public.consume_edge_rate_limit(text, integer, integer)` and `public.rls_auto_enable()` remains available. Browser roles remain denied on the rate-limit RPC.
+- `supabase_admin` defaults, platform-managed schemas, `private.edge_rate_limits`, Auth settings, financial rows, and application data were not changed.
+
+The applied migration includes fail-closed assertions for the permission contract and RLS state. The separate synthetic-account write workflow remains the final application-level validation step before promoting the equivalent Production migration.
 
 ### QA security and health verification
 
