@@ -263,7 +263,8 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     })
     expect(encryptedEnvelope.integrity.value).toMatch(/^[a-f0-9]{64}$/)
     expect(encryptedEnvelope.data).toBeTruthy()
-    expect(encryptedEnvelope.backupVersion).toBe(9)
+    // Keep the E2E assertion aligned with lib/validators.js BACKUP_VERSION (11).
+    expect(encryptedEnvelope.backupVersion).toBe(11)
 
     // Export mantém o modal de Configurações aberto. Feche-o antes de navegar.
     await page.getByRole('dialog').getByRole('button', { name: '✕' }).click()
