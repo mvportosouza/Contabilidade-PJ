@@ -1,5 +1,6 @@
 import Head from 'next/head'
 import { useEffect, useRef, useState } from 'react'
+import styles from './local-vault-argon2-benchmark.module.css'
 
 function formatMs(value) {
   return value < 1000 ? `${Math.round(value)} ms` : `${(value / 1000).toFixed(2)} s`
@@ -15,7 +16,7 @@ function identifyDevice() {
 
 export default function LocalVaultArgon2Benchmark() {
   const workerRef = useRef(null)
-  const [device, setDevice] = useState('Verificando…')
+  const [device] = useState(() => identifyDevice())
   const [status, setStatus] = useState('Pronto para medir. Mantenha esta página em primeiro plano.')
   const [running, setRunning] = useState(false)
   const [results, setResults] = useState([])
@@ -23,7 +24,6 @@ export default function LocalVaultArgon2Benchmark() {
   const [error, setError] = useState('')
 
   useEffect(() => {
-    setDevice(identifyDevice())
     const worker = new Worker(
       new URL('../workers/local-vault-argon2.worker.js', import.meta.url),
       { type: 'module', name: 'local-vault-argon2-benchmark' },
@@ -78,19 +78,18 @@ export default function LocalVaultArgon2Benchmark() {
         <title>Benchmark Argon2id — Contabilidade-PJ</title>
         <meta name="robots" content="noindex,nofollow" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <link rel="stylesheet" href="/local-vault-argon2-benchmark.css" />
       </Head>
-      <main className="page">
+      <main className={styles.page}>
         <header>
-          <p className="eyebrow">CONTABILIDADE-PJ · FERRAMENTA TÉCNICA</p>
+          <p className={styles.eyebrow}>CONTABILIDADE-PJ · FERRAMENTA TÉCNICA</p>
           <h1>Benchmark Argon2id local</h1>
-          <p className="lead">
+          <p className={styles.lead}>
             Comparação de derivação de chave no seu dispositivo com WebAssembly,
             executada em Web Worker para não bloquear a interface.
           </p>
         </header>
 
-        <section className="notice">
+        <section className={styles.notice}>
           <strong>Teste sintético e local</strong>
           <p>
             Não solicita senha, não lê o cache do APP, não acessa o Supabase,
@@ -99,9 +98,9 @@ export default function LocalVaultArgon2Benchmark() {
           </p>
         </section>
 
-        <section className="panel">
+        <section className={styles.panel}>
           <h2>1. Disponibilidade</h2>
-          <dl className="facts">
+          <dl className={styles.facts}>
             <div><dt>Contexto seguro</dt><dd>{typeof window !== 'undefined' && window.isSecureContext ? 'Sim' : 'Verificando…'}</dd></div>
             <div><dt>Web Worker</dt><dd>{typeof Worker !== 'undefined' ? 'Disponível' : 'Indisponível'}</dd></div>
             <div><dt>WebAssembly</dt><dd>{typeof WebAssembly !== 'undefined' ? 'Disponível' : 'Indisponível'}</dd></div>
@@ -119,9 +118,9 @@ export default function LocalVaultArgon2Benchmark() {
           <button id="run-argon2-benchmark" type="button" onClick={run} disabled={running}>
             {running ? 'Executando…' : 'Executar comparação Argon2id'}
           </button>
-          <p className="status" role="status" aria-live="polite">{status}</p>
-          {error ? <p className="error" role="alert">{error}</p> : null}
-          <div className="table-wrap">
+          <p className={styles.status} role="status" aria-live="polite">{status}</p>
+          {error ? <p className={styles.error} role="alert">{error}</p> : null}
+          <div className={styles.tableWrap}>
             <table>
               <thead><tr><th>Perfil</th><th>Mediana</th><th>Variação</th></tr></thead>
               <tbody id="argon2-results">
@@ -158,12 +157,12 @@ export default function LocalVaultArgon2Benchmark() {
             da chave. A decisão final precisa equilibrar tempo, memória, CSP
             e suporte do Safari/iOS.
           </p>
-          <p className="footnote">
+          <p className={styles.footnote}>
             Ferramenta temporária. Não é um recurso de desbloqueio e não protege
             o cache atual. Feche a página ao terminar.
           </p>
         </section>
-        <footer>Contabilidade-PJ · Diagnóstico local · Nenhum dado enviado</footer>
+        <footer className={styles.footer}>Contabilidade-PJ · Diagnóstico local · Nenhum dado enviado</footer>
       </main>
     </>
   )
