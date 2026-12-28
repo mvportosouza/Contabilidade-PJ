@@ -152,7 +152,10 @@ test.describe('E2E produção — somente leitura', () => {
     browserDiagnostics = attachBrowserDiagnostics(page)
     const diagnostics = browserDiagnostics
     await installReadOnlyGuard(context, attemptedDatabaseWrites)
-    if (testInfo.title.startsWith('acesso sem autenticação')) return
+    if (
+      testInfo.title.startsWith('acesso sem autenticação')
+      || testInfo.title.startsWith('benchmark Argon2id —')
+    ) return
     if (!email || !password) throw new Error('Configure os secrets E2E_EMAIL e E2E_PASSWORD no GitHub Actions.')
     await page.goto('/')
     await expect(page).toHaveTitle(/Marcus Vinícius Porto Souza LTDA/i)
@@ -168,6 +171,31 @@ test.describe('E2E produção — somente leitura', () => {
 
   test.afterEach(async () => {
     expect(attemptedDatabaseWrites, `O E2E read-only tentou realizar operações de escrita: ${attemptedDatabaseWrites.join('; ')}`).toEqual([])
+  })
+
+  test('benchmark Argon2id — deriva chaves em Worker sem acessar dados ou Supabase', async ({ page }) => {
+    test.skip(process.env.E2E_TARGET !== 'preview', 'O benchmark Argon2id é restrito ao Preview; Production CSP permanece inalterada.')
+    test.setTimeout(120_000)
+    const requests = []
+    page.on('request', request => requests.push({ url: request.url(), method: request.method() }))
+
+    const response = await page.goto('/local-vault-argon2-benchmark.html')
+    expect(response?.status()).toBe(200)
+    const csp = response?.headers()['content-security-policy'] || ''
+    expect(csp).toContain("'wasm-unsafe-eval'")
+    expect(csp).not.toContain("'unsafe-eval'")
+
+    await expect(page.getByRole('heading', { name: 'Comparação Argon2id × PBKDF2' })).toBeVisible()
+    await page.getByRole('button', { name: 'Executar comparação' }).click()
+    await expect(page.locator('#run-status')).toContainText('Concluído', { timeout: 100_000 })
+    await expect(page.locator('#results tr')).toHaveCount(4)
+    await expect(page.locator('#wasm-result')).toContainText('Argon2id executou com saída de 32 bytes')
+
+    const requestUrls = requests.map(request => request.url)
+    expect(requestUrls.some(url => url.includes('/local-vault-argon2-benchmark.worker.js'))).toBe(true)
+    expect(requestUrls.some(url => url.includes('/vendor/hash-wasm-4.13.0/argon2.umd.min.js'))).toBe(true)
+    expect(requestUrls.filter(url => url.includes('supabase.co'))).toEqual([])
+    console.log('ARGON2ID_PREVIEW_E2E=' + JSON.stringify({ summary: await page.locator('#results').innerText(), requestCount: requests.length }))
   })
 
   test('autenticação — sessão permanece válida após atualizar a página', async ({ page }) => {
