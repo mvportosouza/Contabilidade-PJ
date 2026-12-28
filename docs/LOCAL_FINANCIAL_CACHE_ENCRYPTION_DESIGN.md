@@ -272,3 +272,139 @@ Testes:
 - E2E Preview verifica que Worker e bundle são pré-cacheados pelo SW e que a derivação real Argon2id (46 MiB) funciona após ficar offline, sem chamadas Supabase ou requisições de escrita.
 
 Este protótipo não deve ser promovido à Production antes de teste em dispositivo com menos memória, retorno de app em background, validação de cache/restore offline em QA e fluxo de migração recoverable de cache + fila.
+
+## 16. Plano de integração ao storage e migração recoverable — 2026-12-28
+
+Esta seção converte o inventário atual em uma especificação de implementação. Ela **não altera o storage atual**. A primeira integração só poderá ocorrer em um PR separado, depois de UX de configuração/recuperação aprovada e do workflow manual E2E QA de escrita/backup/restore/offline aprovado.
+
+### 16.1 Contrato do storage atual que deve ser preservado
+
+A inspeção de lib/storage.js (859 linhas na revisão de 2026-12-28) confirmou o caminho crítico:
+
+| Responsabilidade | Funções atuais | Invariante obrigatório |
+|---|---|---|
+| Ler cache | readLocalEnvelope(userId) | Cache local pertence ao userId; dirty não pode ser substituído pela nuvem |
+| Gravar cache | writeLocalEnvelope(userId, envelope) | Persistência local precisa retornar sucesso verificável |
+| Ler fila | readSyncQueue(userId) | A fila guarda snapshot completo e baseUpdatedAt |
+| Gravar fila | writeSyncQueue(userId, state, baseUpdatedAt) | Mudança offline precisa ser durável antes de liberar o save |
+| Sincronizar | syncQueue(userId) | Conflito ou falha de rede mantém a fila; sucesso atualiza cache e só depois remove fila |
+| Inicializar | loadStateInternal() | Se queue existe, ela ganha prioridade sobre qualquer leitura remota |
+| Snapshot/backup | replaceState(nextState) | Online é remote-first; offline substitui local + fila como operação lógica |
+| Chaves individuais | sGet(key), sSet(key, value) | Toda leitura/gravação passa por um único snapshot normalizado |
+| Limpeza | removeLocalState(userId), clearStorageCache(), deleteAllAppData() | Logout, lock e exclusão de conta não são a mesma operação |
+
+Fontes de risco identificadas:
+- readLocalEnvelope migra cache legado v2 e pode apagar a chave antiga.
+- readSyncQueue migra fila v1 e pode apagar a fila antiga.
+- loadStateInternal reconstrói fila ausente quando cache tem dirty=true.
+- syncQueue grava cache limpo e remove fila após retorno remoto saved.
+- sSet grava cache e fila antes de iniciar sincronização.
+- replaceState é usado no caminho de restauração/importação e não pode tornar um backup parcialmente aplicado.
+- AuthGate chama syncPendingChanges() imediatamente quando a sessão é restaurada; com cofre configurado, essa chamada deve aguardar unlock.
+- AuthGate.signOut chama clearStorageCache() sem parâmetros; o significado atual não pode acidentalmente apagar ciphertext de uma conta que apenas está fazendo logout.
+
+### 16.2 Estado explícito do cofre
+
+O módulo de storage deve expor uma máquina de estados, separada do status de sincronização:
+
+| Estado do cofre | Comportamento |
+|---|---|
+| unconfigured | Comportamento legado somente até o usuário optar por configurar o cofre; não misturar silenciosamente usuários |
+| setup-required | Existem fontes plaintext e nenhuma migração foi iniciada |
+| migration-pending | Há staging ou journal de migração; retomar/validar antes de abrir dados |
+| locked | Existe keyring/ciphertext, mas não há DEK em memória; não carregar estado vazio nem sincronizar |
+| unlocked | DEK não extraível está em memória para exatamente um userId |
+| recovery-required | Passphrase não abre o wrapper; exigir recovery key, sem descartar ciphertexts |
+| integrity-error | Wrapper, cache ou fila falhou na autenticação/validação; preservar todos os bytes para diagnóstico/recuperação |
+
+O estado atual currentStatus.state (idle, offline, syncing, pending, conflict, error) continua sendo o status de sync. Não sobrepor os conceitos de “cofre bloqueado” e “fila pendente”.
+
+### 16.3 Limites de persistência e transação
+
+**Recomendação para v4: IndexedDB como store transacional de ciphertext**, mantendo os keys v1/v2/v3 em localStorage como fontes somente durante a migração. IndexedDB permite commit de metadata/keyring, cache e fila na mesma transação; criptografia/descriptografia deve ocorrer antes da transação, porque awaits de Web Crypto dentro de transações IndexedDB podem permitir que elas fechem automaticamente.
+
+Estrutura lógica proposta (nomes sujeitos à implementação):
+- database contabilidade-pj-vault, versão 1;
+- object store vault_meta: keyring persistível, userId, vault schema/version e migration marker;
+- object store encrypted_records: cache e sync-queue separados, com version, IV, ciphertext e metadados mínimos;
+- índices/chaves isolados por userId e tipo de registro; AAD inclui os mesmos dois campos.
+
+Nunca persistir no IndexedDB ou localStorage:
+- passphrase;
+- recovery key em claro;
+- raw DEK ou bytes da chave AES;
+- estado financeiro plaintext após a conclusão da migração.
+
+Persistir somente:
+- salt/KDF params (não secretos);
+- wrappers AES-GCM da DEK;
+- ciphertexts autenticados de cache e fila;
+- timestamps/baseUpdatedAt e marker mínimo necessário para recuperação.
+
+### 16.4 Migração v3/plaintext → vault v4 sem perda
+
+O código legado de leitura/migração não pode ser invocado antes de capturar fontes originais: suas rotinas v2/v1 atuais podem mover dados e remover a origem. Implementar um migrator separado, idempotente e testável.
+
+1. **Snapshot e inventário:** bloquear sync automático; capturar bytes originais de cache v3, cache legado v2/v1, fila v2/v1 e todas as chaves legadas de negócio. Não normalizar/apagar fontes em lugar algum ainda.
+2. **Classificação:** determinar snapshot atual e fila pendente usando as mesmas regras de prioridade de loadStateInternal; se queue existir, queue é a fonte local prioritária. Se cache tem dirty=true sem queue, reconstruir em memória como ocorre hoje, sem limpar origem.
+3. **Configuração:** criar keyring Argon2id e recovery key; exigir que o usuário exporte a recovery key e conclua confirmação antes de iniciar migração de plaintext.
+4. **Derivação:** criar DEK aleatória e wrappers independentes da passphrase e recovery key. Guardar a DEK apenas em memória.
+5. **Criptografia pré-commit:** cifrar cache e fila separadamente com AES-GCM e AAD distinto; preservar exatamente state, baseUpdatedAt, remoteUpdatedAt, localUpdatedAt, dirty e queuedAt conforme os formatos atuais.
+6. **Verificação pré-transação:** validar estrutura de ambos ciphertexts, tamanhos, version, salt/IV, e descriptografar os dois com a DEK em memória; comparar estruturalmente com os snapshots em plaintext.
+7. **Commit IndexedDB único:** em uma única transação, gravar keyring (wrappers somente), cache cipher, queue cipher (ou tombstone explícito quando não havia fila) e um migration marker committed. Não executar criptografia dentro da transação IndexedDB. A transação deve ser aguardada até complete; error/abort é falha.
+8. **Read-back:** ler de volta registros committed de IDB, descriptografar ambos, comparar com snapshots em memória e confirmar que queue continua com o mesmo baseUpdatedAt.
+9. **Limpeza pós-commit:** somente depois de read-back bem-sucedido, remover localStorage plaintext v1/v2/v3 e chaves legadas. O marker committed permite completar essa limpeza idempotentemente caso o app feche antes de terminar.
+10. **Abertura:** somente após confirmar commit e leitura, liberar status unlocked ao App/AuthGate.
+
+Se o processo parar:
+- antes do commit IDB: nenhuma fonte plaintext é apagada; ao reiniciar, retomar staging ou oferecer retry;
+- durante transação: IDB aborta atomicamente, e plaintext continua sendo a fonte íntegra;
+- após commit, antes de limpar plaintext: marker committed indica que IDB é autoritativo; read-back valida e a limpeza pode ser repetida;
+- se read-back falhar: marcar integrity-error, não limpar plaintext residual, não acessar a nuvem para substituir queue, não devolver emptyState().
+
+### 16.5 Regras de runtime após migração
+
+- readLocalEnvelope e readSyncQueue tornam-se adaptadores assíncronos que só decifram quando o cofre daquele userId está unlocked.
+- sGet, sSet, replaceState, syncQueue e loadState continuam sendo as APIs públicas de App, mas não podem expor plaintext se o cofre estiver locked.
+- sSet: serializar/normalizar snapshot, cifrar cache + fila; persistir ambos em uma transação antes de resolver a promessa. A sincronização remota pode ocorrer depois, mantendo queue criptografada até sucesso.
+- syncQueue: abrir/decriptar queue em memória, fazer save remoto como hoje; após saved, cifrar cache com updatedAt e, na mesma transação IDB, gravar cache e remover queue. Em conflict/offline, manter ciphertext de queue inalterado.
+- replaceState: online continua remote-first; somente após saved a transação IDB troca cache e apaga queue. Offline, transação IDB grava novo cache dirty + fila com baseUpdatedAt sem destruir snapshot anterior se falhar.
+- loadStateInternal: avaliar vault state antes de ler cloud; se queue cipher existe, decifrar queue e usar como prioridade absoluta. Só consultar Supabase quando não existe fila pendente.
+- clearStorageCache deve separar lockInMemory (zerar/descartar referência de CryptoKey e caches em memória) de deleteEncryptedLocalVault (exclusão explícita de ciphertext/keyring).
+- Logout: limpar sessão Supabase e bloquear DEK em memória, mas preservar ciphertext local para login posterior/recovery; não apagar automaticamente fila pendente.
+- Troca de conta: bloquear DEK da conta anterior antes de qualquer leitura do novo userId; jamais tentar abrir ciphertext de um usuário com keyring de outro.
+- Exclusão explícita da conta: após confirmação remota da exclusão, remover keyring e todos ciphertexts daquela conta; falha remota não deve apagar a cópia local.
+- AuthGate: não chamar syncPendingChanges() antes do vault estar unlocked. Exibir tela de desbloqueio/recovery enquanto o App não está montado; o shell de login e autenticação continuam separados.
+- Backup criptografado atual permanece independente. Testar export/import antes e depois do upgrade de keyring PBKDF2→Argon2id.
+
+### 16.6 API alvo e semântica de falha
+
+API interna sugerida para implementação (não criada nesta seção):
+- getLocalVaultStatus(userId)
+- createLocalVaultForUser(userId, passphrase)
+- unlockLocalVaultForUser(userId, passphrase)
+- recoverLocalVaultForUser(userId, recoveryKey, newPassphrase)
+- lockLocalVault(userId)
+- migrateLegacyStorageToVault(userId)
+- deleteLocalVaultForUser(userId)
+
+Falhas não podem ser traduzidas em null, cache vazio ou estado default:
+- senha errada → recovery-required, ciphertext permanece;
+- KDF Worker/WASM ausente ou timeout → erro explícito, sem downgrade automático;
+- ciphertext adulterado/truncado → integrity-error;
+- IndexedDB quota/unavailable → abortar migração, fontes antigas intactas;
+- rede offline → preservar queue; não chamar save remoto;
+- conflito remoto → manter queue ciphertext e usar o fluxo de resolução atual somente após unlock;
+- usuário diferente → lock imediatamente e exigir seu próprio keyring.
+
+### 16.7 Gates obrigatórios antes de integrar o storage
+
+1. UX de setup passphrase/recovery e confirmação do backup da recovery key aprovada.
+2. Ensaio Argon2id 46 MiB em pelo menos um dispositivo iOS de memória mais limitada que o testado, além do iPhone atual e desktop; medir p50/p95/falhas, background/foreground e quota.
+3. E2E QA de escrita com conta exclusiva: criar/editar/excluir lançamento, restaurar backup, offline write, fechar/reabrir PWA, sincronizar ao voltar online, e conflitos.
+4. Migração failpoint tests para cada etapa (antes/depois de writes, abort IDB, encerramento de página, falta de quota, read-back falho).
+5. Testes de isolamento por usuário/duas abas/troca de sessão/logout/recovery key/rekey.
+6. Validação Production CSP: Argon2id precisa de WebAssembly; se for necessário adicionar wasm-unsafe-eval à CSP efetiva, criar PR de segurança separado com prova de que unsafe-eval continua ausente e E2E do app completo. O protótipo atual só habilita WASM em Preview.
+7. Só então PR separado de integração ao lib/storage.js/AuthGate; E2E QA write/restore/offline deve passar antes de qualquer promoção.
+
+**Estado após PR #224:** o módulo Argon2id/Worker, bundle self-hosted e pré-cache SW v14 estão na main; lib/storage.js e components/AuthGate.jsx permanecem intactos. Cache v3, fila v2, plaintext, Supabase, backup e dados financeiros não foram migrados ou alterados. A Production CSP não permite WASM adicional e o App ainda não chama as novas APIs do vault. O cofre continua inativo.
