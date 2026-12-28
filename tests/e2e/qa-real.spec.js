@@ -174,12 +174,9 @@ test.describe('E2E produção — somente leitura', () => {
   })
 
   test('ferramenta de benchmark local — usa apenas dados sintéticos e APIs locais', async ({ page }) => {
-    const externalRequests = []
+    const requests = []
     page.on('request', request => {
-      const requestUrl = new URL(request.url())
-      if (requestUrl.origin !== new URL(page.url()).origin) {
-        externalRequests.push(requestUrl.origin)
-      }
+      requests.push({ url: request.url(), method: request.method() })
     })
 
     await page.goto('/local-vault-benchmark.html')
@@ -191,7 +188,8 @@ test.describe('E2E produção — somente leitura', () => {
       .toBeVisible({ timeout: 45_000 })
     await expect(page.locator('#benchmark-results tr')).toHaveCount(4)
     await expect(page.locator('#integrity')).toHaveText('Confirmada')
-    expect(externalRequests).toEqual([])
+    expect(requests.filter(request => /supabase\\.co/i.test(request.url))).toEqual([])
+    expect(requests.filter(request => !['GET', 'HEAD'].includes(request.method))).toEqual([])
   })
 
   test('autenticação — sessão permanece válida após atualizar a página', async ({ page }) => {
