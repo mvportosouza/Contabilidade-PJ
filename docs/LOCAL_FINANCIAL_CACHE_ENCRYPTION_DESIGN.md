@@ -151,3 +151,16 @@ Foi criado um módulo experimental `lib/localVaultCrypto.js` com testes unitári
 O custo de 600.000 PBKDF2 foi adotado como piso conservador de protótipo, não como decisão final de KDF. A orientação OWASP prefere Argon2id (ou scrypt quando Argon2id não estiver disponível) e cita PBKDF2-HMAC-SHA-256 600.000 em cenários com requisito FIPS-140; o algoritmo definitivo deve ser reavaliado antes da integração e medido no iPhone/Safari. Fonte: [OWASP Password Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html).
 
 Critério de avanço: benchmark no navegador alvo, decisão explícita de senha/recuperação, migração cache+queue em transação lógica e E2E QA com escrita/restore/offline antes de qualquer uso real.
+
+
+## 10. Benchmark local de desempenho do dispositivo — 2026-12-28
+
+Foi adicionada uma página estática de diagnóstico em `/local-vault-benchmark.html`, inicialmente somente em branch/Preview:
+
+- mede PBKDF2-HMAC-SHA-256 com 600k, 800k, 1M e 1.2M iterações (três medições por patamar, mediana e faixa);
+- mede AES-GCM de um conjunto sintético de 1.000 lançamentos fictícios;
+- não solicita a senha do usuário, não lê o cache/app state, não acessa Supabase, não grava em storage e não envia telemetria;
+- usa HTML, CSS e JS externos, sem scripts ou estilos inline, para não introduzir novas violações CSP;
+- o E2E Preview verifica a página, execução, integridade do round-trip e ausência de requisições para outras origens.
+
+A página é um instrumento de benchmark, não o fluxo do cofre. O resultado no navegador do usuário deve ser coletado antes de fixar o custo final do KDF. O teste Chromium no CI só valida funcionalidade e não substitui medição no Safari/iOS.
