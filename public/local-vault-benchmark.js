@@ -34,7 +34,7 @@
 
   function initializeFacts() {
     $('secure-context').textContent = window.isSecureContext ? 'Sim' : 'Não'
-    $('web-crypto').textContent = crypto?.subtle ? 'Disponível' : 'Indisponível'
+    $('web-crypto').textContent = globalThis.crypto?.subtle ? 'Disponível' : 'Indisponível'
     $('browser-info').textContent = navigator.userAgentData?.platform || navigator.platform || 'Navegador móvel'
   }
 
@@ -47,7 +47,7 @@
     $('decrypt-time').textContent = 'Medindo…'
     $('integrity').textContent = 'Aguardando'
     try {
-      if (!window.isSecureContext || !crypto?.subtle) {
+      if (!window.isSecureContext || !globalThis.crypto?.subtle) {
         throw new Error('Web Crypto exige HTTPS e suporte do navegador.')
       }
 
