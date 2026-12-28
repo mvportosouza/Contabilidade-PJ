@@ -229,6 +229,7 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     await dialog.getByPlaceholder('Ex: Clínica OralMax').fill(transactionName)
     await dialog.locator('input[type="date"]').first().fill(new Date().toISOString().slice(0, 10))
     await dialog.locator('input[placeholder="0,00"]').first().fill('12345')
+    await dialog.getByRole('button', { name: 'Registrar Receita', exact: true }).click()
     const card = page.locator('[data-testid="transaction-card"]').filter({ hasText: transactionName })
     await expect(card).toHaveCount(1, { timeout: 15_000 })
     try {
