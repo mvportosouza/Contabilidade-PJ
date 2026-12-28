@@ -54,6 +54,7 @@ function attachBrowserDiagnostics(page) {
     failedRequests: [],
     scriptResponses: [],
     securityPolicyViolations: [],
+    navigationResponses: [],
   }
 
   page.addInitScript(() => {
@@ -65,6 +66,7 @@ function attachBrowserDiagnostics(page) {
         disposition: event.disposition,
         sourceFile: event.sourceFile,
         lineNumber: event.lineNumber,
+        originalPolicy: event.originalPolicy,
       })
     })
   })
@@ -85,6 +87,15 @@ function attachBrowserDiagnostics(page) {
   page.on('response', response => {
     const request = response.request()
     const url = new URL(response.url())
+    if (request.isNavigationRequest() && request.resourceType() === 'document') {
+      const headers = response.headers()
+      diagnostics.navigationResponses.push({
+        url: `${url.origin}${url.pathname}`,
+        status: response.status(),
+        reportOnlyPolicy: headers['content-security-policy-report-only'] || '',
+        enforcedPolicy: headers['content-security-policy'] || '',
+      })
+    }
     if (url.pathname.startsWith('/_next/') || request.resourceType() === 'script') {
       diagnostics.scriptResponses.push({
         url: `${url.origin}${url.pathname}`,
@@ -134,10 +145,12 @@ async function expectVisibleWithDiagnostics(locator, page, diagnostics, descript
 
 test.describe('E2E produção — somente leitura', () => {
   let attemptedDatabaseWrites = []
+  let browserDiagnostics = null
 
   test.beforeEach(async ({ page, context }, testInfo) => {
     attemptedDatabaseWrites = []
-    const diagnostics = attachBrowserDiagnostics(page)
+    browserDiagnostics = attachBrowserDiagnostics(page)
+    const diagnostics = browserDiagnostics
     await installReadOnlyGuard(context, attemptedDatabaseWrites)
     if (testInfo.title.startsWith('acesso sem autenticação')) return
     if (!email || !password) throw new Error('Configure os secrets E2E_EMAIL e E2E_PASSWORD no GitHub Actions.')
@@ -359,6 +372,41 @@ test.describe('E2E produção — somente leitura', () => {
     } finally {
       await context.setOffline(false)
     }
+  })
+
+  test('CSP — política sem unsafe-inline é observada em Report-Only sem bloquear o app', async ({ page }) => {
+    // Reuse the navigation already performed in beforeEach to avoid an
+    // additional auth/session request and keep the production read-only suite
+    // below Supabase auth rate limits.
+    const navigation = browserDiagnostics?.navigationResponses
+      ?.filter(entry => entry.status >= 200 && entry.status < 300 && entry.reportOnlyPolicy)
+      .at(-1)
+    expect(navigation?.status).toBe(200)
+
+    const reportOnlyPolicy = navigation?.reportOnlyPolicy || ''
+    expect(reportOnlyPolicy).toContain("script-src 'self'")
+    expect(reportOnlyPolicy).toContain("style-src 'self'")
+    expect(reportOnlyPolicy).not.toMatch(/unsafe-inline/i)
+
+    // The current enforcing policy remains unchanged. The stricter shadow
+    // policy reports only; it must not block login/hydration.
+    await expect(page.getByRole('button', { name: /^Sair$/i })).toBeVisible({ timeout: 15_000 })
+    await page.waitForTimeout(150)
+
+    const violations = await page.evaluate(() => window.__e2eSecurityPolicyViolations || [])
+    const reportOnlyViolations = violations.filter(violation =>
+      violation.disposition === 'report'
+      && violation.originalPolicy.includes("script-src 'self'")
+      && violation.originalPolicy.includes("style-src 'self'")
+      && !violation.originalPolicy.includes('unsafe-inline')
+    )
+    expect(reportOnlyViolations.length).toBeGreaterThan(0)
+    console.log('CSP_REPORT_ONLY_BASELINE=' + JSON.stringify({
+      reportOnlyCount: reportOnlyViolations.length,
+      reportOnlyDirectives: [...new Set(reportOnlyViolations.map(violation => violation.directive))].sort(),
+      reportOnlySamples: reportOnlyViolations.slice(0, 100),
+      enforcingPolicyViolationCount: violations.filter(violation => violation.disposition === 'enforce').length,
+    }))
   })
 
   test('smoke test — não há erros de console na navegação inicial', async ({ page }) => {
