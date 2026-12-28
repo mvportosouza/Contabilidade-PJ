@@ -256,7 +256,7 @@ export default function LocalVaultKdfDeviceCheck() {
               <div><dt>CryptoKey não extraível</dt><dd>{result.keyNonExtractable ? 'Confirmado' : 'Falhou'}</dd></div>
               <div><dt>Integridade do round-trip</dt><dd id="device-test-integrity">{result.integrityConfirmed ? 'Confirmada' : 'Falhou'}</dd></div>
             </dl>
-            <p className={styles.success}>Teste concluído inteiramente offline. Nada foi persistido ou enviado.</p>
+            <p className={styles.success}>Teste concluído offline. A frase-senha sintética, a chave e o payload fictício não foram enviados nem persistidos.</p>
           </section>
         ) : null}
 
