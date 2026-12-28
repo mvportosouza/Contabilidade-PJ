@@ -271,7 +271,7 @@ describe('protótipo de keyring e recuperação independente', () => {
     const reopened = await unlockLocalVaultKeyringWithPassphrase({
       keyring: upgradedKeyring,
       userId,
-      passphrase: newPassphrase,
+      passphrase: nextPassphrase,
     })
     const recovered = await unlockLocalVaultKeyringWithRecoveryKey({
       keyring: upgradedKeyring,
