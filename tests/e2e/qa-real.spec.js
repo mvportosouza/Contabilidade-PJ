@@ -152,7 +152,10 @@ test.describe('E2E produção — somente leitura', () => {
     browserDiagnostics = attachBrowserDiagnostics(page)
     const diagnostics = browserDiagnostics
     await installReadOnlyGuard(context, attemptedDatabaseWrites)
-    if (testInfo.title.startsWith('acesso sem autenticação')) return
+    if (
+      testInfo.title.startsWith('acesso sem autenticação')
+      || testInfo.title.startsWith('ferramenta de benchmark local')
+    ) return
     if (!email || !password) throw new Error('Configure os secrets E2E_EMAIL e E2E_PASSWORD no GitHub Actions.')
     await page.goto('/')
     await expect(page).toHaveTitle(/Marcus Vinícius Porto Souza LTDA/i)
@@ -168,6 +171,27 @@ test.describe('E2E produção — somente leitura', () => {
 
   test.afterEach(async () => {
     expect(attemptedDatabaseWrites, `O E2E read-only tentou realizar operações de escrita: ${attemptedDatabaseWrites.join('; ')}`).toEqual([])
+  })
+
+  test('ferramenta de benchmark local — usa apenas dados sintéticos e APIs locais', async ({ page }) => {
+    const externalRequests = []
+    page.on('request', request => {
+      const requestUrl = new URL(request.url())
+      if (requestUrl.origin !== new URL(page.url()).origin) {
+        externalRequests.push(requestUrl.origin)
+      }
+    })
+
+    await page.goto('/local-vault-benchmark.html')
+    await expect(page.getByRole('heading', { name: 'Benchmark do cofre local' })).toBeVisible()
+    await expect(page.getByText(/não solicita senha, não lê o cache da aplicação/i)).toBeVisible()
+
+    await page.getByRole('button', { name: 'Executar benchmark' }).click()
+    await expect(page.getByText('Concluído. Os resultados existem apenas nesta página e não foram enviados.'))
+      .toBeVisible({ timeout: 45_000 })
+    await expect(page.locator('#benchmark-results tr')).toHaveCount(4)
+    await expect(page.locator('#integrity')).toHaveText('Confirmada')
+    expect(externalRequests).toEqual([])
   })
 
   test('autenticação — sessão permanece válida após atualizar a página', async ({ page }) => {
