@@ -11,7 +11,7 @@
  * - activate/claim/skipWaiting supports controlled multi-tab updates.
  */
 
-const CACHE_NAME = 'contabilidade-pj-v13';
+const CACHE_NAME = 'contabilidade-pj-v14';
 const CACHE_PREFIX = 'contabilidade-pj-';
 
 const APP_SHELL = [
@@ -21,6 +21,8 @@ const APP_SHELL = [
   '/icon-512.png',
   '/assets/logo-horizontal.jpeg',
   '/assets/logo-square.png',
+  '/local-vault-kdf.worker.js',
+  '/vendor/hash-wasm-4.13.0/argon2.umd.min.js',
 ];
 
 const isSameOriginGet = (request, url) =>
@@ -33,7 +35,9 @@ const isPublicStaticAsset = (url) =>
   url.pathname.startsWith('/assets/') ||
   url.pathname === '/manifest.json' ||
   url.pathname === '/icon-192.png' ||
-  url.pathname === '/icon-512.png';
+  url.pathname === '/icon-512.png' ||
+  url.pathname === '/local-vault-kdf.worker.js' ||
+  url.pathname === '/vendor/hash-wasm-4.13.0/argon2.umd.min.js';
 
 const isApiRequest = (url) =>
   url.pathname.startsWith('/api/');
