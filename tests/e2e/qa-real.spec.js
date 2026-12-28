@@ -294,7 +294,7 @@ test.describe('E2E produção — somente leitura', () => {
     })).toEqual([])
     console.log('ARGON2ID_REAL_DEVICE_E2E=' + JSON.stringify({
       result: testResult,
-      offlineRequestCount: requests.length,
+      observedRequestCount: requests.length,
     }))
   })
 
