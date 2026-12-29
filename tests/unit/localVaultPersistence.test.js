@@ -237,6 +237,43 @@ describe('persistência IndexedDB do cofre local', () => {
     expect(JSON.stringify(stored)).not.toContain('adapter-queue')
   })
 
+  it('recusa uma gravação baseada em revisão antiga sem sobrescrever os envelopes mais recentes', async () => {
+    const initialCache = await encryptLocalVaultPayload({
+      payload: { state: { pj_tx2: [{ id: 'revision-cache-old' }] }, dirty: true },
+      key, userId: USER_ID, recordType: 'cache',
+    })
+    const initialQueue = await encryptLocalVaultPayload({
+      payload: { state: { pj_tx2: [{ id: 'revision-queue-kept' }] }, baseUpdatedAt: null },
+      key, userId: USER_ID, recordType: 'sync-queue',
+    })
+    await writeLocalVaultSnapshot({
+      userId: USER_ID, keyring, cacheEnvelope: initialCache, queueEnvelope: initialQueue,
+    }, { indexedDBApi })
+
+    const nextCache = await encryptLocalVaultPayload({
+      payload: { state: { pj_tx2: [{ id: 'revision-cache-new' }] }, dirty: true },
+      key, userId: USER_ID, recordType: 'cache',
+    })
+    await patchLocalVaultSnapshot(USER_ID, { cacheEnvelope: nextCache }, {
+      indexedDBApi,
+      expectedRevision: 0,
+    })
+
+    const staleQueue = await encryptLocalVaultPayload({
+      payload: { state: { pj_tx2: [{ id: 'revision-queue-stale' }] }, baseUpdatedAt: null },
+      key, userId: USER_ID, recordType: 'sync-queue',
+    })
+    await expect(patchLocalVaultSnapshot(USER_ID, { queueEnvelope: staleQueue }, {
+      indexedDBApi,
+      expectedRevision: 0,
+    })).rejects.toMatchObject({ code: 'LOCAL_VAULT_REVISION_CONFLICT' })
+
+    const stored = await readLocalVaultSnapshot(USER_ID, { indexedDBApi })
+    expect(stored.revision).toBe(1)
+    expect(stored.cacheEnvelope).toEqual(nextCache)
+    expect(stored.queueEnvelope).toEqual(initialQueue)
+  })
+
   it('não substitui um keyring existente ao tentar inicializar o mesmo usuário novamente', async () => {
     const firstKeyring = createKeyring()
     const secondKeyring = {
