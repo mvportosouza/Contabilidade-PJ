@@ -39,4 +39,15 @@ describe('guarda de operações assíncronas do cofre', () => {
     expect(guard.isCurrent(operation)).toBe(true)
     expect(guard.isCurrent(noticeContext)).toBe(true)
   })
+  it('cancela o trabalho pendente no bloqueio e permite um novo desbloqueio', () => {
+    const guard = createLocalVaultOperationGuard(USER_A)
+    guard.activate()
+    const pendingUnlock = guard.begin()
+    guard.cancelPending()
+    expect(guard.isCurrent(pendingUnlock)).toBe(false)
+
+    const nextUnlock = guard.begin()
+    expect(guard.isCurrent(nextUnlock)).toBe(true)
+  })
+
 })

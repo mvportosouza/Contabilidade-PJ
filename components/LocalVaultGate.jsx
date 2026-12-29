@@ -87,6 +87,8 @@ export default function LocalVaultGate({ userId, children }) {
       setMode('ready')
       setError('')
     } else if (event.type === 'locked') {
+      operationGuard.cancelPending()
+      setBusy(false)
       setMode('unlock')
       setPassphrase('')
       setRecoveryKey('')
@@ -94,7 +96,7 @@ export default function LocalVaultGate({ userId, children }) {
       setConfirmNewPassphrase('')
       setNotice('O cofre foi bloqueado. Desbloqueie para continuar.')
     }
-  }), [userId])
+  }), [userId, operationGuard])
 
   useEffect(() => {
     if (mode !== 'ready') return undefined
