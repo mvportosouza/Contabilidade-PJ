@@ -53,6 +53,8 @@ const nextConfig = {
               "form-action 'self'",
               "script-src 'self'",
               "style-src 'self'",
+              "style-src-elem 'self'",
+              "style-src-attr 'unsafe-inline'",
               "img-src 'self' data: blob:",
               "font-src 'self' data:",
               connectSrc,
