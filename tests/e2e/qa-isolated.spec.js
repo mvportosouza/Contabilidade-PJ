@@ -63,17 +63,26 @@ async function settleQaStorage(page) {
   const conflict = page.locator('[role="alert"]').filter({
     hasText: /Há uma versão mais recente na nuvem\. Seus dados locais foram preservados\./,
   })
-  if (await conflict.isVisible().catch(() => false)) {
-    const keepLocal = conflict.getByRole('button', { name: 'Manter dados deste dispositivo' })
-    await expect(keepLocal).toBeEnabled({ timeout: 10_000 })
-    await keepLocal.click()
-    await expect(conflict).toBeHidden({ timeout: 30_000 })
-  }
-
   const pending = page.locator('[role="alert"]').filter({
     hasText: /Sincronizando seus dados com segurança|Alteração salva neste dispositivo\. Sincronizando/,
   })
-  await expect(pending).toBeHidden({ timeout: 30_000 })
+
+  // The QA account contains synthetic data only. When a previous local
+  // write is newer than the cloud snapshot, keep that local copy, let it sync,
+  // and re-check instead of allowing the conflict banner to intercept clicks.
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    if (await conflict.isVisible().catch(() => false)) {
+      const keepLocal = conflict.getByRole('button', { name: 'Manter dados deste dispositivo' })
+      await expect(keepLocal).toBeEnabled({ timeout: 10_000 })
+      await keepLocal.click()
+      await expect(conflict).toBeHidden({ timeout: 30_000 })
+    }
+
+    await expect(pending).toBeHidden({ timeout: 30_000 })
+    if (!(await conflict.isVisible().catch(() => false))) return
+  }
+
+  await expect(conflict).toBeHidden({ timeout: 10_000 })
 }
 
 async function ensureVaultUnlocked(page) {
@@ -317,6 +326,7 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
       await expect(deleteButton).toBeVisible()
       await deleteButton.click()
       await expect(page.getByText(editedName, { exact: true })).toHaveCount(0)
+      await settleQaStorage(page)
     } finally {
       if (!page.isClosed()) {
         const remaining = page.locator('[data-testid="transaction-card"]').filter({ hasText: marker }).first()
@@ -359,8 +369,9 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
         .toHaveCount(1, { timeout: 15_000 })
       await expect(page.getByRole('heading', { name: 'Cofre financeiro local' })).toBeHidden()
       const card = page.locator('[data-testid="transaction-card"]').filter({ hasText: marker })
-      await openCardActions(card)
+      await openCardActions(page, card)
       await card.getByRole('button', { name: /Excluir/i }).click()
+      await settleQaStorage(page)
       await expect(page.getByText(marker, { exact: true })).toHaveCount(0)
       await expect(page.getByRole('heading', { name: 'Cofre financeiro local' })).toBeHidden()
     }
@@ -640,9 +651,10 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     await page.getByRole('dialog').getByRole('button', { name: '✕' }).click()
     await openTransactions(page)
     const finalCard = page.locator('[data-testid="transaction-card"]').filter({ hasText: transactionName })
-    await openCardActions(finalCard)
+    await openCardActions(page, finalCard)
     await finalCard.getByRole('button', { name: /Excluir/i }).click()
     await expect(page.getByText(transactionName, { exact: true })).toHaveCount(0)
+    await settleQaStorage(page)
   })
 
   test('cria lançamento offline, sincroniza ao reconectar e recupera da nuvem sem cache local', async ({ page, context }) => {
@@ -681,6 +693,8 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
       }
     }
 
+    await expect.poll(async () => (await readVaultSnapshotMetadata(page))?.hasQueue, { timeout: 25_000 }).toBe(false)
+    await settleQaStorage(page)
     await expect.poll(async () => (await readVaultSnapshotMetadata(page))?.hasQueue, { timeout: 25_000 }).toBe(false)
     const syncedVault = await readVaultSnapshotMetadata(page)
     expect(syncedVault).toMatchObject({ hasKeyring: true, hasCache: true, hasQueue: false })
