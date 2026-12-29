@@ -3,6 +3,14 @@ name: E2E QA — conta isolada
 on:
   workflow_dispatch:
     inputs:
+      preview_url:
+        description: "URL HTTPS do Preview da branch de integração ou do alias QA isolado"
+        required: true
+        type: string
+      expected_sha:
+        description: "SHA completo que deve corresponder à branch selecionada no Run workflow"
+        required: true
+        type: string
       confirm_isolated_account:
         description: "Confirme que a conta E2E_QA é exclusiva e contém somente dados sintéticos e backend separado"
         required: true
@@ -11,7 +19,9 @@ on:
           - "SIM — CONTA EXCLUSIVA"
 
 permissions:
+  checks: read
   contents: read
+  statuses: read
 
 concurrency:
   group: e2e-qa-isolated
@@ -20,7 +30,7 @@ concurrency:
 jobs:
   e2e-qa:
     name: E2E QA (escrita controlada em ambiente isolado)
-    if: github.ref == 'refs/heads/qa' && inputs.confirm_isolated_account == 'SIM — CONTA EXCLUSIVA'
+    if: (github.ref == 'refs/heads/qa' || github.ref == 'refs/heads/security/vault-idb-migration-foundation-20261228') && inputs.confirm_isolated_account == 'SIM — CONTA EXCLUSIVA'
     environment: qa
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -28,49 +38,175 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
 
-      - name: Validar branch QA
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ "$GITHUB_REF" != "refs/heads/qa" ]]; then
-            echo "::error::Este workflow só pode ser executado na branch qa."
-            exit 1
-          fi
-
-      - name: Validar Secrets, host e backend QA
+      - name: Validar branch, SHA, URL e backend QA
         env:
-          E2E_QA_BASE_URL: ${{ secrets.E2E_QA_BASE_URL }}
+          E2E_QA_BASE_URL: ${{ inputs.preview_url }}
+          E2E_QA_EXPECTED_SHA: ${{ inputs.expected_sha }}
           E2E_QA_EMAIL: ${{ secrets.E2E_QA_EMAIL }}
           E2E_QA_PASSWORD: ${{ secrets.E2E_QA_PASSWORD }}
           E2E_QA_BACKUP_PASSWORD: ${{ secrets.E2E_QA_BACKUP_PASSWORD }}
           E2E_QA_BACKEND_ID: ${{ vars.E2E_QA_BACKEND_ID }}
           E2E_QA_EXPECTED_BACKEND_ID: ${{ vars.E2E_QA_EXPECTED_BACKEND_ID }}
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          GITHUB_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
+          if [[ "$GITHUB_REF" != "refs/heads/qa" && "$GITHUB_REF" != "refs/heads/security/vault-idb-migration-foundation-20261228" ]]; then
+            echo "::error::Workflow permitido somente na branch qa ou na branch de integração do cofre."
+            exit 1
+          fi
+          if [[ "$E2E_QA_EXPECTED_SHA" != "$GITHUB_SHA" ]]; then
+            echo "::error::O SHA informado não corresponde à revisão selecionada no Run workflow."
+            exit 1
+          fi
+          if [[ ! "$E2E_QA_EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Informe o SHA completo de 40 caracteres."
+            exit 1
+          fi
           for name in E2E_QA_BASE_URL E2E_QA_EMAIL E2E_QA_PASSWORD E2E_QA_BACKUP_PASSWORD E2E_QA_BACKEND_ID E2E_QA_EXPECTED_BACKEND_ID VERCEL_AUTOMATION_BYPASS_SECRET; do
             if [[ -z "${!name}" ]]; then
               echo "::error::Configure $name no GitHub Environment qa (Secrets ou Variables conforme o nome)."
               exit 1
             fi
           done
-          node <<'NODE'
+          node --input-type=module <<'NODE'
           const url = new URL(process.env.E2E_QA_BASE_URL)
-          const allowedHost = 'contabilidade-pj-git-qa-mvportosouza.vercel.app'
+          const hostname = url.hostname.toLowerCase()
+          const branch = process.env.GITHUB_REF
+          const qaHost = 'contabilidade-pj-git-qa-mvportosouza.vercel.app'
+          const integrationPreviewHost = /^contabilidade-[a-z0-9-]+-mvportosouza\.vercel\.app$/
           const productionHosts = new Set([
             'contabilidade-pj.vercel.app',
             'contabilidade-pj-mvportosouza.vercel.app',
             'contabilidade-pj-git-main-mvportosouza.vercel.app',
           ])
-          if (url.protocol !== 'https:') throw new Error('E2E_QA_BASE_URL deve usar HTTPS.')
-          if (url.username || url.password) throw new Error('E2E_QA_BASE_URL não pode conter credenciais.')
-          if (url.pathname !== '/' || url.search || url.hash) throw new Error('E2E_QA_BASE_URL deve conter somente a origem HTTPS.')
-          if (url.hostname.toLowerCase() !== allowedHost) throw new Error('Host da URL não corresponde a E2E_QA_ALLOWED_HOST.')
-          if (productionHosts.has(url.hostname.toLowerCase())) throw new Error('BLOQUEADO: alias de produção proibido para QA.')
+          if (url.protocol !== 'https:') throw new Error('A URL de teste deve usar HTTPS.')
+          if (url.username || url.password) throw new Error('A URL de teste não pode conter credenciais.')
+          if (url.pathname !== '/' || url.search || url.hash) throw new Error('Informe somente a origem HTTPS do Preview.')
+          if (productionHosts.has(hostname)) throw new Error('BLOQUEADO: alias de produção proibido para a suíte de escrita.')
+          if (branch === 'refs/heads/qa' && hostname !== qaHost) {
+            throw new Error('A branch qa só pode usar o alias QA isolado aprovado.')
+          }
+          if (branch === 'refs/heads/security/vault-idb-migration-foundation-20261228' && !integrationPreviewHost.test(hostname)) {
+            throw new Error('A branch de integração só pode usar o alias Preview da própria branch.')
+          }
           const approvedBackendId = 'iuthzochhxqhqawvymvu'
-          if (process.env.E2E_QA_BACKEND_ID !== approvedBackendId || process.env.E2E_QA_EXPECTED_BACKEND_ID !== approvedBackendId) throw new Error('BLOQUEADO: identificador não corresponde ao projeto Supabase QA aprovado.')
+          if (process.env.E2E_QA_BACKEND_ID !== approvedBackendId || process.env.E2E_QA_EXPECTED_BACKEND_ID !== approvedBackendId) {
+            throw new Error('BLOQUEADO: identificador não corresponde ao projeto Supabase QA aprovado.')
+          }
+
+          // Vercel's Git integration reports successful Preview builds through
+          // a commit status and a check-run on the exact SHA. A manual Vercel
+          // deployment can have no GitHub Deployment API record, so do not
+          // treat an empty /deployments list as proof that the Preview is absent.
+          const repository = process.env.GITHUB_REPOSITORY
+          const expectedSha = process.env.E2E_QA_EXPECTED_SHA
+          const apiHeaders = {
+            Accept: 'application/vnd.github+json',
+            Authorization: 'Bearer ' + process.env.GITHUB_TOKEN,
+            'X-GitHub-Api-Version': '2022-11-28',
+          }
+
+          const [checksResponse, statusResponse] = await Promise.all([
+            fetch(
+              'https://api.github.com/repos/' + repository + '/commits/' + encodeURIComponent(expectedSha) + '/check-runs?per_page=100',
+              { headers: apiHeaders },
+            ),
+            fetch(
+              'https://api.github.com/repos/' + repository + '/commits/' + encodeURIComponent(expectedSha) + '/status',
+              { headers: apiHeaders },
+            ),
+          ])
+          if (!checksResponse.ok || !statusResponse.ok) {
+            throw new Error('Não foi possível verificar os checks de deployment da Vercel no GitHub.')
+          }
+
+          const checks = await checksResponse.json()
+          const combinedStatus = await statusResponse.json()
+          const vercelStatus = (combinedStatus.statuses || [])
+            .filter(item => String(item.context || '').toLowerCase() === 'vercel')
+            .sort((a, b) => new Date(b.updated_at || b.created_at).getTime() - new Date(a.updated_at || a.created_at).getTime())[0]
+
+          if (vercelStatus && ['failure', 'error'].includes(vercelStatus.state)) {
+            throw new Error('A Vercel informou falha no deployment associado ao SHA ' + expectedSha + '. Estado: ' + vercelStatus.state + '.')
+          }
+
+          const vercelCheck = (checks.check_runs || [])
+            .filter(item =>
+              item.head_sha === expectedSha
+              && item.app?.slug === 'vercel'
+              && item.name === 'Vercel Preview Comments'
+              && item.status === 'completed'
+              && item.conclusion === 'success'
+            )
+            .sort((a, b) => new Date(b.started_at || b.created_at).getTime() - new Date(a.started_at || a.created_at).getTime())[0]
+
+          if (!vercelStatus || vercelStatus.state !== 'success' || !vercelCheck) {
+            throw new Error('BLOQUEADO: não existe check de Preview concluído com sucesso pela Vercel no SHA exato selecionado.')
+          }
+
+          const summary = vercelCheck.output?.summary || ''
+          const match = summary.match(/https:\/\/vercel\.live\/open-feedback\/([a-z0-9.-]+\.vercel\.app)(?:[/?#\\s)]|$)/i)
+          if (!match) {
+            throw new Error('BLOQUEADO: o check de Preview da Vercel não publicou o alias verificável para o SHA exato.')
+          }
+
+          const verifiedPreviewOrigin = 'https://' + match[1].toLowerCase()
+          if (url.origin !== verifiedPreviewOrigin) {
+            throw new Error(
+              'A URL informada não é o alias de Preview publicado pela Vercel para este SHA. Use: ' + verifiedPreviewOrigin,
+            )
+          }
+
+          console.log('Preview confirmado pelo check oficial da Vercel para o SHA exato: ' + expectedSha)
+          console.log('Alias validado: ' + verifiedPreviewOrigin)
           NODE
+          headers_file="$(mktemp)"
+          cookie_jar="$(mktemp)"
+          body_file="$(mktemp)"
+          response_meta="$(mktemp)"
+          trap 'rm -f "$headers_file" "$cookie_jar" "$body_file" "$response_meta"' EXIT
+
+          curl --fail --silent --show-error --location --max-redirs 10 --proto-redir '=https' \
+            --cookie "$cookie_jar" --cookie-jar "$cookie_jar" \
+            --dump-header "$headers_file" --output "$body_file" \
+            --write-out '%{http_code}\n%{url_effective}' > "$response_meta" \
+            --header "x-vercel-protection-bypass: $VERCEL_AUTOMATION_BYPASS_SECRET" \
+            --header "x-vercel-set-bypass-cookie: true" \
+            "$E2E_QA_BASE_URL"
+
+          http_status="$(sed -n '1p' "$response_meta")"
+          final_url="$(sed -n '2p' "$response_meta")"
+          if [[ "$http_status" != "200" || ( "$final_url" != "$E2E_QA_BASE_URL" && "$final_url" != "$E2E_QA_BASE_URL/" ) ]]; then
+            echo "::error::O Preview não retornou a origem HTTPS exata esperada com HTTP 200."
+            exit 1
+          fi
+          if ! grep -Fq 'Marcus Vinícius Porto Souza LTDA' "$body_file"; then
+            echo "::error::A resposta não corresponde ao HTML da aplicação. O teste foi bloqueado antes de iniciar o Playwright."
+            exit 1
+          fi
+
+          response_headers="$(awk '
+            /^HTTP\// { content_type=""; csp="" }
+            tolower($0) ~ /^content-type:/ { sub(/^[^:]*:[[:space:]]*/, ""); content_type=$0 }
+            tolower($0) ~ /^content-security-policy:/ { sub(/^[^:]*:[[:space:]]*/, ""); csp = (csp == "" ? $0 : csp " " $0) }
+            END { print content_type "\n" csp }
+          ' "$headers_file")"
+          content_type="$(printf '%s\n' "$response_headers" | sed -n '1p' | tr '[:upper:]' '[:lower:]')"
+          csp="$(printf '%s\n' "$response_headers" | sed -n '2p')"
+          qa_origin="https://$E2E_QA_BACKEND_ID.supabase.co"
+          production_origin="https://qthvrxnldlttvyspnesc.supabase.co"
+
+          if [[ "$content_type" != *"text/html"* || -z "$csp" ]]; then
+            echo "::error::Content-Type/CSP do Preview não pôde ser validado. O teste foi interrompido."
+            exit 1
+          fi
+          if ! grep -Fq "$qa_origin" <<< "$csp" || grep -Fq "$production_origin" <<< "$csp"; then
+            echo "::error::BLOQUEADO: a CSP do Preview não confirma exclusivamente o backend Supabase QA."
+            exit 1
+          fi
+          echo "Preview confirmado para SHA exato e CSP exclusiva do Supabase QA."
 
       - name: Setup Node.js
         uses: actions/setup-node@v7.2.0
@@ -92,13 +228,15 @@ jobs:
         env:
           CI: true
           E2E_TARGET: qa
-          E2E_BASE_URL: ${{ secrets.E2E_QA_BASE_URL }}
+          E2E_QA_PREVIEW_MODE: ${{ github.ref == 'refs/heads/security/vault-idb-migration-foundation-20261228' && 'true' || 'false' }}
+          E2E_BASE_URL: ${{ inputs.preview_url }}
           E2E_QA_BACKEND_ID: ${{ vars.E2E_QA_BACKEND_ID }}
           E2E_QA_EXPECTED_BACKEND_ID: ${{ vars.E2E_QA_EXPECTED_BACKEND_ID }}
           E2E_QA_EMAIL: ${{ secrets.E2E_QA_EMAIL }}
           E2E_QA_PASSWORD: ${{ secrets.E2E_QA_PASSWORD }}
           E2E_QA_BACKUP_PASSWORD: ${{ secrets.E2E_QA_BACKUP_PASSWORD }}
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          E2E_QA_EXPECTED_SHA: ${{ inputs.expected_sha }}
         run: npx playwright test --config=playwright.config.js tests/e2e/qa-isolated.spec.js
 
       - name: Enviar relatório Playwright

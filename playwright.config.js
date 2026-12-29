@@ -36,8 +36,16 @@ if (process.env.CI && e2eTarget === 'preview') {
 
 if (process.env.CI && e2eTarget === 'qa') {
   const suppliedHost = parsedBaseURL.hostname.toLowerCase()
-  if (parsedBaseURL.protocol !== 'https:' || suppliedHost !== approvedQaHost) {
-    throw new Error('E2E QA exige HTTPS e o hostname QA previamente aprovado.')
+  const qaPreviewMode = process.env.E2E_QA_PREVIEW_MODE === 'true'
+  const approvedQaPreviewHost = /^contabilidade-pj-git-security-vault-idb-mig-[a-z0-9-]+-mvportosouza\.vercel\.app$/
+  const validQaHost = qaPreviewMode
+    ? approvedQaPreviewHost.test(suppliedHost)
+    : suppliedHost === approvedQaHost
+
+  if (parsedBaseURL.protocol !== 'https:' || !validQaHost) {
+    throw new Error(qaPreviewMode
+      ? 'E2E QA Preview exige o alias da branch de integração do cofre.'
+      : 'E2E QA exige HTTPS e o hostname QA previamente aprovado.')
   }
   if (isProductionHost) throw new Error('BLOQUEADO: nenhum alias conhecido de produção pode ser usado pelo E2E QA.')
   if (!process.env.E2E_QA_BACKEND_ID || !process.env.E2E_QA_EXPECTED_BACKEND_ID) {

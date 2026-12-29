@@ -14,13 +14,15 @@ Validar automaticamente a aplicação publicada em produção sem criar, editar 
 - geração e abertura do PDF mensal;
 - manifest, Service Worker e assets da PWA;
 - shell autenticado após perda de rede;
+- pré-cache e execução offline do Worker Argon2id e do bundle WASM;
+- baseline CSP Report-Only sem alterar a política efetiva;
 - erros de console na navegação inicial.
 
 A suíte monitora requisições de escrita para `/rest/v1/` e falha se detectar método diferente de GET, HEAD ou OPTIONS. Nenhum cenário automatizado deve criar, editar ou excluir registros.
 
 ## Execução
 
-O workflow `.github/workflows/e2e-real.yml` executa em dias úteis às 08:00 (horário de Brasília) e também pode ser iniciado manualmente pelo GitHub Actions.
+O workflow `.github/workflows/e2e-real.yml` executa diariamente às 08:37 (horário de Brasília) e também pode ser iniciado manualmente pelo GitHub Actions.
 
 Secrets necessários:
 

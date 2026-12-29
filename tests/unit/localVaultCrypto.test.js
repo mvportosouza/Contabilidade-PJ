@@ -5,6 +5,7 @@ import {
   unlockLocalVaultKeyringWithPassphrase,
   unlockLocalVaultKeyringWithRecoveryKey,
   rewrapLocalVaultPassphrase,
+  rewrapLocalVaultPassphraseWithRecoveryKey,
   decryptLocalVaultPayload,
   deriveLocalVaultKey,
   encryptLocalVaultPayload,
@@ -116,11 +117,92 @@ describe('protótipo criptográfico do cofre local (sem integração ao storage)
     expect(restored).toEqual(PAYLOAD)
   })
 
+  it('zera o buffer de texto claro após criptografar com sucesso', async () => {
+    let plaintextBuffer
+    const originalEncrypt = globalThis.crypto.subtle.encrypt.bind(globalThis.crypto.subtle)
+    const spy = vi.spyOn(globalThis.crypto.subtle, 'encrypt').mockImplementation((...args) => {
+      plaintextBuffer = args[2]
+      return originalEncrypt(...args)
+    })
+
+    try {
+      await encryptLocalVaultPayload({
+        payload: PAYLOAD,
+        key,
+        userId: USER_ID,
+        recordType: 'cache',
+      })
+    } finally {
+      spy.mockRestore()
+    }
+
+    expect(plaintextBuffer).toBeInstanceOf(Uint8Array)
+    expect(plaintextBuffer.every((byte) => byte === 0)).toBe(true)
+  })
+
+  it('zera o buffer de texto claro mesmo quando a criptografia falha', async () => {
+    let plaintextBuffer
+    const spy = vi.spyOn(globalThis.crypto.subtle, 'encrypt').mockImplementation((...args) => {
+      plaintextBuffer = args[2]
+      return Promise.reject(new Error('Falha sintética de Web Crypto'))
+    })
+
+    try {
+      await expect(encryptLocalVaultPayload({
+        payload: PAYLOAD,
+        key,
+        userId: USER_ID,
+        recordType: 'cache',
+      })).rejects.toThrow('Falha sintética de Web Crypto')
+    } finally {
+      spy.mockRestore()
+    }
+
+    expect(plaintextBuffer).toBeInstanceOf(Uint8Array)
+    expect(plaintextBuffer.every((byte) => byte === 0)).toBe(true)
+  })
+
   it('não deixa conteúdo financeiro legível no envelope', () => {
     const serialized = JSON.stringify(cacheEnvelope)
     expect(serialized).not.toContain('Clínica São João')
     expect(serialized).not.toContain('1234.56')
     expect(serialized).not.toContain('00.000.000/0000-00')
+  })
+
+  it('zera o buffer descriptografado após interpretar o snapshot', async () => {
+    const plaintextBuffer = new TextEncoder().encode(JSON.stringify(PAYLOAD)).buffer
+    const spy = vi.spyOn(globalThis.crypto.subtle, 'decrypt').mockResolvedValue(plaintextBuffer)
+
+    try {
+      await expect(decryptLocalVaultPayload({
+        envelope: cacheEnvelope,
+        key,
+        userId: USER_ID,
+        recordType: 'cache',
+      })).resolves.toEqual(PAYLOAD)
+    } finally {
+      spy.mockRestore()
+    }
+
+    expect(new Uint8Array(plaintextBuffer).every((byte) => byte === 0)).toBe(true)
+  })
+
+  it('zera o buffer descriptografado quando o JSON é inválido', async () => {
+    const plaintextBuffer = new TextEncoder().encode('{invalid json').buffer
+    const spy = vi.spyOn(globalThis.crypto.subtle, 'decrypt').mockResolvedValue(plaintextBuffer)
+
+    try {
+      await expect(decryptLocalVaultPayload({
+        envelope: cacheEnvelope,
+        key,
+        userId: USER_ID,
+        recordType: 'cache',
+      })).rejects.toBeInstanceOf(LocalVaultUnlockError)
+    } finally {
+      spy.mockRestore()
+    }
+
+    expect(new Uint8Array(plaintextBuffer).every((byte) => byte === 0)).toBe(true)
   })
 
   it('gera IV independente a cada gravação com a mesma chave', async () => {
@@ -323,6 +405,24 @@ describe('protótipo de keyring e recuperação independente', () => {
     })).resolves.toEqual(payload)
   })
 
+  it('zera bytes de uma DEK inválida retornada pelo desembrulho', async () => {
+    const created = await createLocalVaultKeyring(passphrase, userId)
+    const invalidPlaintext = new Uint8Array(31).fill(0x7b)
+    const spy = vi.spyOn(globalThis.crypto.subtle, 'decrypt').mockResolvedValue(invalidPlaintext.buffer)
+
+    try {
+      await expect(unlockLocalVaultKeyringWithPassphrase({
+        keyring: created.keyring,
+        userId,
+        passphrase,
+      })).rejects.toBeInstanceOf(LocalVaultUnlockError)
+    } finally {
+      spy.mockRestore()
+    }
+
+    expect(invalidPlaintext.every((byte) => byte === 0)).toBe(true)
+  })
+
   it('falha fechado para frase-senha e recovery key incorretas', async () => {
     const created = await createLocalVaultKeyring(passphrase, userId)
     await expect(unlockLocalVaultKeyringWithPassphrase({
@@ -371,6 +471,47 @@ describe('protótipo de keyring e recuperação independente', () => {
     })).resolves.toEqual(payload)
   })
 
+  it('recupera o DEK com recovery key e atualiza a frase-senha sem recifrar o payload', async () => {
+    const created = await createLocalVaultKeyring(passphrase, userId)
+    const envelope = await encryptLocalVaultPayload({
+      payload,
+      key: created.dataKey,
+      userId,
+      recordType: 'cache',
+    })
+
+    const recovered = await rewrapLocalVaultPassphraseWithRecoveryKey({
+      keyring: created.keyring,
+      userId,
+      recoveryKey: created.recoveryKey,
+      newPassphrase: nextPassphrase,
+    })
+
+    await expect(unlockLocalVaultKeyringWithPassphrase({
+      keyring: recovered.keyring,
+      userId,
+      passphrase,
+    })).rejects.toBeInstanceOf(LocalVaultUnlockError)
+
+    const reopened = await unlockLocalVaultKeyringWithPassphrase({
+      keyring: recovered.keyring,
+      userId,
+      passphrase: nextPassphrase,
+    })
+    const recoveryStillWorks = await unlockLocalVaultKeyringWithRecoveryKey({
+      keyring: recovered.keyring,
+      userId,
+      recoveryKey: created.recoveryKey,
+    })
+
+    await expect(decryptLocalVaultPayload({
+      envelope, key: reopened, userId, recordType: 'cache',
+    })).resolves.toEqual(payload)
+    await expect(decryptLocalVaultPayload({
+      envelope, key: recoveryStillWorks, userId, recordType: 'cache',
+    })).resolves.toEqual(payload)
+  })
+
   it('não permite abrir keyring de outra conta', async () => {
     const created = await createLocalVaultKeyring(passphrase, userId)
     await expect(unlockLocalVaultKeyringWithPassphrase({
@@ -378,5 +519,20 @@ describe('protótipo de keyring e recuperação independente', () => {
       userId: '44444444-4444-4444-8444-444444444444',
       passphrase,
     })).rejects.toBeInstanceOf(LocalVaultUnlockError)
+  })
+
+  it('rejeita chaves AES-GCM extraíveis em todas as operações do cofre', async () => {
+    const extractableKey = await crypto.subtle.generateKey(
+      { name: 'AES-GCM', length: 256 },
+      true,
+      ['encrypt', 'decrypt'],
+    )
+
+    await expect(encryptLocalVaultPayload({
+      payload,
+      key: extractableKey,
+      userId,
+      recordType: 'cache',
+    })).rejects.toThrow(/permite extração/i)
   })
 })

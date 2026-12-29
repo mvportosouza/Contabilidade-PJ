@@ -1,5 +1,6 @@
 import { logger } from '../lib/logger'
 import Image from 'next/image'
+import LocalVaultGate from './LocalVaultGate'
 import { useEffect, useState } from 'react'
 import {
   getSession,
@@ -18,7 +19,6 @@ import {
   getStorageStatus,
   resolveStorageConflict,
   subscribeStorageStatus,
-  syncPendingChanges,
 } from '../lib/storage'
 
 export default function AuthGate({ children }) {
@@ -62,6 +62,7 @@ export default function AuthGate({ children }) {
         }
 
         if (event === 'SIGNED_OUT') {
+          clearStorageCache({ clearLocal: false }).catch(() => {})
           setRecoveryActive(false)
           setMessage('')
           setError('')
@@ -117,8 +118,6 @@ export default function AuthGate({ children }) {
     if (!session) return undefined
 
     const unsubscribe = subscribeStorageStatus(setStorageStatus)
-    syncPendingChanges().catch(() => {})
-
     return unsubscribe
   }, [session])
 
@@ -299,7 +298,7 @@ export default function AuthGate({ children }) {
     } catch (error) {
       logger.error('auth.sign_out_failed', { category: 'auth', operation: 'sign_out', code: error?.code, status: error?.status })
     } finally {
-      await clearStorageCache()
+      await clearStorageCache({ clearLocal: false })
 
       setSession(null)
       setPassword('')
@@ -647,7 +646,9 @@ export default function AuthGate({ children }) {
 
   return (
     <>
-      {children}
+      <LocalVaultGate key={session.user.id} userId={session.user.id}>
+        {children}
+      </LocalVaultGate>
 
       <button
         onClick={signOut}
@@ -723,6 +724,9 @@ const styles = {
     right: 12,
     bottom: 88,
     zIndex: 9999,
+    // The status banner is informational; only its explicit resolution
+    // actions should intercept input. This keeps underlying app controls usable.
+    pointerEvents: 'none',
     background: '#0F1E35',
     color: '#fff',
     borderRadius: 14,
@@ -753,6 +757,7 @@ const styles = {
 
   storageActions: {
     display: 'flex',
+    pointerEvents: 'auto',
     justifyContent: 'flex-end',
     gap: 8,
     marginTop: 9,

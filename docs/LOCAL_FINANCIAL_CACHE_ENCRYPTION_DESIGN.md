@@ -272,3 +272,100 @@ Testes:
 - E2E Preview verifica que Worker e bundle são pré-cacheados pelo SW e que a derivação real Argon2id (46 MiB) funciona após ficar offline, sem chamadas Supabase ou requisições de escrita.
 
 Este protótipo não deve ser promovido à Production antes de teste em dispositivo com menos memória, retorno de app em background, validação de cache/restore offline em QA e fluxo de migração recoverable de cache + fila.
+
+
+## 17. Hardening de buffers temporários — etapa anterior à integração (2026-12-28)
+
+A revisão do módulo crypto identificou quatro caminhos em que bytes temporários de plaintext ou de chave podiam permanecer referenciados após o uso. O hardening proposto:
+- guarda o buffer UTF-8 entregue a Web Crypto e sobrescreve seus bytes em `finally` após cifrar;
+- guarda o buffer retornado por `subtle.decrypt` e sobrescreve seus bytes em `finally` após parse, inclusive quando o JSON é inválido;
+- sobrescreve bytes do desembrulho da DEK quando a autenticação falha ou o comprimento não é 32 bytes;
+- garante que a tentativa de recovery key com comprimento inválido também percorra o `finally` de limpeza.
+
+Os testes usam Web Crypto mockado para verificar que os mesmos buffers ficam zerados após sucesso ou falha. Isso é **best effort**: strings JavaScript são imutáveis e o motor do navegador pode manter cópias internas; não prometer apagamento físico da memória, proteção contra XSS ou isolamento contra código malicioso executando na mesma origem.
+
+Esta etapa ainda não altera `lib/storage.js`, `AuthGate`, localStorage, IndexedDB, Supabase ou os dados financeiros. A implementação de persistência/migração continua bloqueada por seus próprios testes de failpoint e QA.
+
+
+## 18. Fundação de persistência IndexedDB e migração recoverable — 2026-12-28
+
+Foi preparada uma camada isolada de persistência, ainda sem conectar o fluxo financeiro de `lib/storage.js`:
+
+- `lib/localVaultIndexedDb.js`: um único registro por usuário no IndexedDB contém keyring, envelope do cache e envelope da fila. O commit usa uma única transação `readwrite` e uma única operação `put`, evitando snapshots parciais entre cache e fila.
+- `lib/localVaultMigration.js`: lê apenas as chaves versionadas e vinculadas ao usuário (cache v2/v3 e fila v1/v2), prioriza a fila pendente, reconstrói fila quando o cache está `dirty` e a fila foi perdida, cifra com AAD separado por tipo de registro, grava em IndexedDB, lê de volta e descriptografa para conferir equivalência.
+- As chaves antigas só são removidas depois da conferência. Falha na transação ou no read-back mantém as cópias antigas. Se uma limpeza antiga falhar após o commit criptografado verificado, o novo registro é mantido e a próxima execução repete a verificação antes de tentar finalizar a limpeza.
+- Chaves globais sem identificação de usuário (como `pj_app_state_cache_v1`) não são removidas nem migradas automaticamente, para evitar atribuir dados de uma pessoa a outra.
+- `lib/localVaultSession.js`: mantém a DEK exclusivamente em memória, restringe o acesso ao mesmo `userId`, bloqueia ao trocar de usuário e renova o timeout de inatividade de 30 minutos. Logout/lock descarta a referência da chave sem apagar ciphertexts.
+- Testes cobrem gravação/leitura, isolamento por usuário, prioridade da fila, reconstrução de fila perdida, migração idempotente e falha da transação sem apagar dados de origem; também cobrem timeout e troca de usuário.
+
+**Limite desta etapa:** estes módulos ainda não são chamados por `lib/storage.js` nem por `AuthGate`. Portanto, o cache v3 e a fila v2 continuam sendo lidos e gravados pelo mecanismo antigo; a proteção não está ativada no uso real. A integração requer um passo posterior que faça os métodos de leitura/gravação assíncronos e o fluxo de desbloqueio uma única vez por sessão, com E2E QA de escrita/backup/restore/offline antes de qualquer ativação.
+
+
+## 19. Integração candidata ao AuthGate e ao storage — 2026-12-28
+
+Esta etapa prepara a primeira integração funcional em branch isolada; não está promovida à Production.
+
+### Acesso e desbloqueio
+- `components/LocalVaultGate.jsx` envolve os filhos autenticados do `AuthGate`.
+- Em dispositivo sem keyring: exige frase-senha local de pelo menos 12 caracteres, gera recovery key independente e exige confirmação explícita de que foi guardada antes de iniciar a migração.
+- Com keyring existente: solicita a frase-senha local uma vez ao abrir/recarregar a sessão.
+- A recuperação permite usar a recovery key para abrir a DEK existente e gravar um novo invólucro de frase-senha, preservando a recovery wrapper e os ciphertexts.
+- A DEK fica em memória. O bloqueio automático é de 30 minutos de inatividade; interação do usuário renova o prazo.
+- A senha do Supabase e a frase-senha local são independentes.
+
+### Integração do storage
+- `lib/localVaultStorageAdapter.js` lê e grava envelopes de cache e fila.
+- `lib/storage.js` encaminha cache/fila ao IndexedDB quando o snapshot do cofre existe e a sessão está desbloqueada.
+- `sSet`, `replaceState`, sincronização bem-sucedida e resolução de conflito atualizam cache e fila no mesmo snapshot transacional.
+- Se o cofre estiver desbloqueado mas seu registro IndexedDB desaparecer, as operações falham fechadas; não voltam silenciosamente para localStorage em texto claro.
+- Logout descarta a chave em memória e fecha a conexão, mantendo keyring e ciphertexts locais. A exclusão explícita de todos os dados apaga o snapshot local depois da exclusão remota.
+
+### Legado e atribuição
+- Cache/fila versionados e vinculados ao userId são migrados e conferidos antes da remoção.
+- No primeiro setup, chaves globais antigas sem userId (`pj_tx2`, `pj_empresa`, `pj_app_state_cache_v1` e outras) interrompem a migração e permanecem intactas. Não serão atribuídas automaticamente à conta conectada, pois podem pertencer a uma sessão/conta anterior.
+- Se já existir um snapshot criptografado íntegro, a presença de chaves globais sem userId não bloqueia o desbloqueio: a interface avisa e preserva essas chaves para revisão. Antes disso, cache/fila versionados são comparados ao snapshot; divergência ou formato inválido continua bloqueando o unlock para não ocultar alterações financeiras não sincronizadas.
+- Caso uma cópia versionada restante divirja do snapshot criptografado em uma tentativa repetida, a migração interrompe a limpeza e preserva a cópia divergente para revisão.
+
+### CSP
+- A diretiva efetiva adiciona `'wasm-unsafe-eval'` a `script-src` em Preview e Production para permitir a compilação WebAssembly do Argon2id no Worker.
+- Não adiciona `'unsafe-eval'`; a permissão é para WebAssembly, não para avaliação dinâmica de JavaScript.
+- Esta mudança só entra em Production quando o código integrado for aprovado e mesclado.
+
+### Critérios que ainda precisam ser comprovados antes da promoção
+- CI unitário e build verdes.
+- QA E2E com cofre ativo: CRUD, backup/restore, fila offline, retry, sincronização, logout/login, troca de usuário, recuperação de frase-senha e bloqueio após inatividade.
+- Teste real em iPhone após a integração (não basta o benchmark da etapa anterior).
+- Confirmar que o dispositivo-alvo não possui dados globais legados sem identificação; se existirem, revisar antes de prosseguir.
+
+
+### Hardening adicional da migração
+- Se cache v2 e v3 coexistirem, ou fila v1 e v2 coexistirem, as versões são normalizadas e comparadas semanticamente. Conteúdos divergentes interrompem a migração e preservam todas as cópias.
+- Se o registro criptografado já existir após uma tentativa interrompida, as cópias antigas restantes são comparadas ao conteúdo descriptografado antes de concluir a limpeza.
+- Teste de integração cobre migração, gravação offline no vault, sincronização Supabase sem prompts adicionais e falha fechada caso o registro IndexedDB desapareça durante uma sessão desbloqueada.
+
+
+## 21. Garantias adicionais de commit, cancelamento e bloqueio — 2026-12-29
+
+- O unlock de um cofre existente verifica o snapshot e as cópias versionadas locais antes de remover plaintext. Cópias divergentes ou malformadas são preservadas e impedem a abertura até revisão; chaves globais sem vínculo à conta permanecem preservadas, mas não impedem o acesso a um snapshot já íntegro.
+- Os bytes originais das cópias versionadas são capturados antes da migração e comparados novamente imediatamente antes da remoção. Se uma aba antiga gravar uma versão nova durante o processo, a limpeza é interrompida e a cópia atualizada permanece intacta.
+- Se a operação de migração for cancelada depois que o snapshot cifrado foi gravado, o commit não é removido por uma operação obsoleta. O plaintext original fica preservado, e a próxima tentativa pode retomar a verificação.
+- Rollback de uma criação recém-gravada usa compare-and-swap pela revisão original. Se outra aba já tiver avançado o snapshot, a limpeza não pode excluir a versão mais nova.
+- Testes de integração validam cancelamento depois do commit, concorrência com gravações legadas e exclusão por revisão; a cópia cifrada permanece disponível em cenários de cancelamento e nenhuma gravação concorrente é apagada.
+- O bloqueio da sessão invalida operações pendentes e limpa referências de recovery key e frases-senha no estado do componente. Os campos de senha também são limpos ao terminar tentativas de derivação/recuperação.
+
+Essas garantias não substituem a validação de E2E de escrita com a conta sintética exclusiva nem o teste de UX em Safari/iPhone. A PR continua Draft até que esses gates sejam concluídos e revisados.
+
+## 20. Execução manual do E2E de escrita contra o Preview da integração
+
+O workflow `.github/workflows/e2e-qa-isolated.yml` continua exclusivamente em `workflow_dispatch` e exige a confirmação textual `SIM — CONTA EXCLUSIVA`. Foi ampliado para aceitar, além do alias fixo da branch `qa`, o alias Vercel da branch de integração do cofre.
+
+Para a execução da PR #227:
+- Selecionar branch `security/vault-idb-migration-foundation-20261228` no Run workflow.
+- Informar `preview_url` com a origem HTTPS do alias de Preview da própria branch.
+- Informar `expected_sha` com o HEAD exato selecionado no Run workflow.
+- Confirmar `SIM — CONTA EXCLUSIVA`.
+- O workflow valida a igualdade do SHA com `GITHUB_SHA`, o padrão do hostname Preview da branch, a proibição dos três aliases de Production, o bypass do Vercel e os dois backend IDs fixos de Supabase QA.
+- `playwright.config.js` e `qa-isolated.spec.js` só relaxam o hostname quando `E2E_QA_PREVIEW_MODE=true`; nessa modalidade, aceitam exclusivamente o padrão Vercel da branch de integração. A checagem de chamadas reais ao host Supabase QA permanece obrigatória.
+- O workflow executa somente `tests/e2e/qa-isolated.spec.js`, com conta sintética isolada, e envia artefato Playwright.
+
+A ação não é disparada automaticamente por push. O proprietário deve iniciar manualmente a execução e confirmar que a conta configurada no Environment `qa` é exclusiva.

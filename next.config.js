@@ -21,10 +21,9 @@ const connectSrc = supabaseUrl
   ? `connect-src 'self' ${supabaseOrigin} ${supabaseRealtimeOrigin}`
   : "connect-src 'self'"
 
-const cspScriptSrc = [
-  "script-src 'self' 'unsafe-inline'",
-  ...(process.env.VERCEL_ENV === 'preview' ? ["'wasm-unsafe-eval'"] : []),
-].join(' ')
+// Argon2id compiles WASM in a dedicated Worker. wasm-unsafe-eval permits
+// WebAssembly compilation only; it does not enable JavaScript eval().
+const cspScriptSrc = "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'"
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
