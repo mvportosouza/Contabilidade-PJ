@@ -380,3 +380,8 @@ O endpoint/logger `/api/observability` deve continuar recebendo apenas payloads 
 | Baseline real Production e QA | Atendido — consultas datadas de 2026-12-11 |
 
 **Conclusão:** o runbook agora usa fontes e campos observados, registra baseline real e define limiares e responsáveis humanos. A operação não tem alertas automáticos nem arquivo central de logs; isso está explícito e não foi criado sem destino/custo aprovado. Nenhuma alteração funcional ou de infraestrutura foi realizada.
+
+
+## Aditivo de manutenção — 2026-12-29
+
+A revisão isolada do aviso ESLint foi concluída na PR #230. O stack foi atualizado desde a linha de base deste relatório: ESLint 10.17.0 e eslint-config-next 16.5.3. A documentação oficial do Next.js confirma suporte ao ESLint 10 a partir de eslint-config-next 16.4.0 e reconhece que plugins transitivos ainda podem manter peer ranges até ESLint 9, gerando warnings de metadados. O CI e o E2E de Production passaram sem falhas de lint, build ou runtime. A linha ESLint 9 está EOL desde 2026-08-06; portanto, não foi feito downgrade, nem usados `--force`, `--legacy-peer-deps` ou overrides artificiais. Os três pacotes e o critério de retirada dos avisos estão registrados em [docs/ESLint-10-PEER-COMPATIBILITY.md](ESLint-10-PEER-COMPATIBILITY.md). O aviso independente `cache-dir` permanece fora deste escopo.

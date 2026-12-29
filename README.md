@@ -19,7 +19,7 @@ Aplicativo de gestão financeira para dentista PJ (Simples Nacional).
 - Vitest 5.1.2
 - Deno 2.9.10 para validar a Edge Function
 
-As versões instaladas são controladas pelo `package-lock.json`. Não faça downgrade de dependências para silenciar avisos de peer dependency sem antes validar compatibilidade, lint, testes e build.
+As versões instaladas são controladas pelo `package-lock.json`. Não faça downgrade de dependências para silenciar avisos de peer dependency sem antes validar compatibilidade, lint, testes e build. A decisão atual para ESLint 10 e os avisos transitivos conhecidos está documentada em [docs/ESLint-10-PEER-COMPATIBILITY.md](docs/ESLint-10-PEER-COMPATIBILITY.md).
 
 ## Arquitetura de persistência e sincronização
 
