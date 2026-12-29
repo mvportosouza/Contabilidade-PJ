@@ -51,6 +51,10 @@ class FakeTransaction {
       }),
       add: value => this.request(() => {
         if (this.mode !== 'readwrite') throw new Error('Readonly transaction')
+        if (this.options.failNextAdd) {
+          this.options.failNextAdd = false
+          throw new Error('Synthetic IndexedDB add failure')
+        }
         if (this.records.has(value.userId)) throw new Error('ConstraintError')
         this.records.set(value.userId, clone(value))
         return value.userId
@@ -397,7 +401,7 @@ describe('persistência IndexedDB do cofre local', () => {
     storage.setItem(queueKey, JSON.stringify({
       state: { pj_tx2: [{ id: 'keep-queue' }] }, baseUpdatedAt: null,
     }))
-    const failingIndexedDB = createFakeIndexedDB({ failNextPut: true })
+    const failingIndexedDB = createFakeIndexedDB({ failNextAdd: true })
 
     await expect(migrateLegacyLocalStorageToVault({
       userId: USER_ID, keyring, dataKey: key, storage, indexedDBApi: failingIndexedDB,

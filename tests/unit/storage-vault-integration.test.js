@@ -43,6 +43,12 @@ class FakeTransaction {
         this.records.set(value.userId, clone(value))
         return value.userId
       }),
+      add: value => this.request(() => {
+        if (this.mode !== 'readwrite') throw new Error('Readonly transaction')
+        if (this.records.has(value.userId)) throw new Error('ConstraintError')
+        this.records.set(value.userId, clone(value))
+        return value.userId
+      }),
       delete: key => this.request(() => {
         if (this.mode !== 'readwrite') throw new Error('Readonly transaction')
         this.records.delete(key)
