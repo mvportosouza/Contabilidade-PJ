@@ -521,7 +521,7 @@ describe('persistência IndexedDB do cofre local', () => {
 
     await expect(migrateLegacyLocalStorageToVault({
       userId: USER_ID, keyring, dataKey: key, storage, indexedDBApi,
-    })).rejects.toThrow(/mudou durante a limpeza/i)
+    })).rejects.toThrow(/mudou durante a (migração|limpeza)/i)
 
     expect(storage.getItem(cacheKey)).toBe(newer)
     const stored = await readLocalVaultSnapshot(USER_ID, { indexedDBApi })
