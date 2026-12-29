@@ -319,6 +319,55 @@ describe('integração do storage com o cofre local', () => {
     }))
   })
 
+  it('recusa uma gravação baseada no snapshot antigo de outra aba', async () => {
+    const { writeLocalVaultSnapshot, readLocalVaultSnapshot } = await import('../../lib/localVaultIndexedDb')
+    await writeLocalVaultSnapshot({ userId: USER_ID, keyring }, { indexedDBApi: globalThis.indexedDB })
+
+    const { unlockLocalVaultSession } = await import('../../lib/localVaultSession')
+    unlockLocalVaultSession({ userId: USER_ID, dataKey, idleTimeoutMs: 60_000 })
+
+    const appStorage = await import('../../lib/storage')
+    await appStorage.sGet('pj_tx2')
+    const { writeVaultState } = await import('../../lib/localVaultStorageAdapter')
+    const initialSnapshot = await readLocalVaultSnapshot(USER_ID)
+
+    const externalState = {
+      version: 3,
+      state: {
+        pj_tx2: [{ id: 'other-tab-newer', tipo: 'receita', valor: 900 }],
+        pj_favs2: [], pj_pl: {}, pj_plm: {}, pj_ctb: {}, pj_irrf: {},
+        pj_das_paid: {}, pj_socios: [], pj_empresa: {},
+      },
+      remoteUpdatedAt: null,
+      localUpdatedAt: UPDATED_AT,
+      dirty: true,
+    }
+    const externalQueue = {
+      version: 3,
+      state: externalState.state,
+      baseUpdatedAt: null,
+      queuedAt: UPDATED_AT,
+    }
+    await writeVaultState(USER_ID, { cache: externalState, queue: externalQueue }, {
+      expectedRevision: Number.isSafeInteger(initialSnapshot.revision) ? initialSnapshot.revision : 0,
+    })
+
+    await expect(appStorage.sSet('pj_pl', { '2026-12': 777 }))
+      .rejects.toMatchObject({ code: 'LOCAL_VAULT_REVISION_CONFLICT' })
+
+    const { decryptLocalVaultPayload } = await import('../../lib/localVaultCrypto')
+    const snapshot = await readLocalVaultSnapshot(USER_ID)
+    const cache = await decryptLocalVaultPayload({
+      envelope: snapshot.cacheEnvelope,
+      key: dataKey,
+      userId: USER_ID,
+      recordType: 'cache',
+    })
+    expect(cache.state.pj_tx2[0].id).toBe('other-tab-newer')
+    expect(cache.state.pj_pl).toEqual({})
+    expect(snapshot.queueEnvelope).not.toBeNull()
+  })
+
   it('bloqueia as gravações protegidas quando o registro do cofre desaparece durante a sessão', async () => {
     const { writeLocalVaultSnapshot } = await import('../../lib/localVaultIndexedDb')
     await writeLocalVaultSnapshot({ userId: USER_ID, keyring }, { indexedDBApi: globalThis.indexedDB })
