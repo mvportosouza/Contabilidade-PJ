@@ -150,7 +150,7 @@ jobs:
           curl --fail --silent --show-error --location --max-redirs 10 --proto-redir '=https' \
             --cookie "$cookie_jar" --cookie-jar "$cookie_jar" \
             --dump-header "$headers_file" --output "$body_file" \
-            --write-out '%{http_code}\\n%{url_effective}' > "$response_meta" \
+            --write-out '%{http_code}\n%{url_effective}' > "$response_meta" \
             --header "x-vercel-protection-bypass: $VERCEL_AUTOMATION_BYPASS_SECRET" \
             --header "x-vercel-set-bypass-cookie: true" \
             "$E2E_QA_BASE_URL"
@@ -167,13 +167,13 @@ jobs:
           fi
 
           response_headers="$(awk '
-            /^HTTP\\// { content_type=""; csp="" }
+            /^HTTP\// { content_type=""; csp="" }
             tolower($0) ~ /^content-type:/ { sub(/^[^:]*:[[:space:]]*/, ""); content_type=$0 }
             tolower($0) ~ /^content-security-policy:/ { sub(/^[^:]*:[[:space:]]*/, ""); csp = (csp == "" ? $0 : csp " " $0) }
-            END { print content_type "\\n" csp }
+            END { print content_type "\n" csp }
           ' "$headers_file")"
-          content_type="$(printf '%s\\n' "$response_headers" | sed -n '1p' | tr '[:upper:]' '[:lower:]')"
-          csp="$(printf '%s\\n' "$response_headers" | sed -n '2p')"
+          content_type="$(printf '%s\n' "$response_headers" | sed -n '1p' | tr '[:upper:]' '[:lower:]')"
+          csp="$(printf '%s\n' "$response_headers" | sed -n '2p')"
           qa_origin="https://$E2E_QA_BACKEND_ID.supabase.co"
           production_origin="https://qthvrxnldlttvyspnesc.supabase.co"
 
