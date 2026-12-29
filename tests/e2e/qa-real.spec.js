@@ -144,7 +144,7 @@ async function signInReadOnlyIfNeeded(page) {
 
   // The auth form can remain mounted but disabled while an authenticated
   // session is handing control to the local-vault gate. Do not submit twice.
-  const authState = await expect.poll(async () => {
+  await expect.poll(async () => {
     if (
       await gateTitle.isVisible().catch(() => false)
       || await appShell.isVisible().catch(() => false)
