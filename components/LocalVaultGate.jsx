@@ -551,6 +551,7 @@ export default function LocalVaultGate({ userId, children }) {
 const styles = {
   noticeBanner: {
     position: 'fixed',
+    pointerEvents: 'none',
     top: 12,
     left: 12,
     right: 12,
@@ -570,6 +571,7 @@ const styles = {
   },
   noticeDismiss: {
     position: 'absolute',
+    pointerEvents: 'auto',
     top: 5,
     right: 8,
     border: 0,
