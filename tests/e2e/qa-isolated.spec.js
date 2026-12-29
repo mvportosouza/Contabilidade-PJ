@@ -50,20 +50,20 @@ async function signInQaIfNeeded(page) {
   const gateTitle = page.getByRole('heading', { name: 'Cofre financeiro local' })
   const setupHeading = page.getByRole('heading', { name: 'Configure seu cofre' })
   const unlockHeading = page.getByRole('heading', { name: 'Desbloqueie seu cofre' })
-  const appShell = page.locator('.app-bottom-nav')
+  const signOut = page.getByRole('button', { name: /^Sair$/i })
 
-  // A reload can temporarily render neither the auth form nor the vault.
-  // Wait until React mounts one of the valid states instead of treating that
-  // short transition as an already-authenticated session.
+  // The app shell can briefly remain mounted behind AuthGate after logout.
+  // Only the login form, vault gate, or authenticated sign-out control proves
+  // which state is active; the shell alone is not an authentication signal.
   await expect.poll(async () => (
     await loginForm.isVisible().catch(() => false)
     || await gateTitle.isVisible().catch(() => false)
     || await setupHeading.isVisible().catch(() => false)
     || await unlockHeading.isVisible().catch(() => false)
-    || await appShell.isVisible().catch(() => false)
+    || await signOut.isVisible().catch(() => false)
   ), {
     timeout: 30_000,
-    message: 'Após navegação/reload, a autenticação ou o cofre deve estar montado antes de continuar.',
+    message: 'Após navegação/reload, o login, o cofre ou a sessão autenticada deve estar montado.',
   }).toBe(true)
 
   if (!(await loginForm.isVisible().catch(() => false))) return
@@ -75,8 +75,17 @@ async function signInQaIfNeeded(page) {
   await loginForm.locator('button[type="submit"]').click()
   await expect(loginForm).toBeHidden({
     timeout: 30_000,
-    message: 'A autenticação da conta QA deve concluir antes de verificar o cofre.',
+    message: 'O formulário de login deve desaparecer após o envio das credenciais QA.',
   })
+  await expect.poll(async () => (
+    await gateTitle.isVisible().catch(() => false)
+    || await setupHeading.isVisible().catch(() => false)
+    || await unlockHeading.isVisible().catch(() => false)
+    || await signOut.isVisible().catch(() => false)
+  ), {
+    timeout: 30_000,
+    message: 'A autenticação QA deve estabelecer a sessão antes de continuar.',
+  }).toBe(true)
 }
 
 async function settleQaStorage(page) {
@@ -116,8 +125,14 @@ async function ensureVaultUnlocked(page, localVaultPassphrase = vaultPassphrase)
   await expect.poll(async () => (
     await setupHeading.isVisible().catch(() => false)
     || await unlockHeading.isVisible().catch(() => false)
-    || await appShell.isVisible().catch(() => false)
-  ), { timeout: 30_000 }).toBe(true)
+    || (
+      await signOut.isVisible().catch(() => false)
+      && await appShell.isVisible().catch(() => false)
+    )
+  ), {
+    timeout: 30_000,
+    message: 'O cofre deve estar configurável/desbloqueável ou o shell deve pertencer a uma sessão autenticada.',
+  }).toBe(true)
 
   if (await appShell.isVisible().catch(() => false)) {
     await expect(signOut).toBeVisible({ timeout: 25_000 })
@@ -768,7 +783,6 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     expect(after.queueEnvelopeSerialized).toBe(before.queueEnvelopeSerialized)
 
     await page.getByRole('button', { name: /^Sair$/i }).click()
-    await signInQaIfNeeded(page)
     await ensureVaultUnlocked(page, nextPassphrase)
     await expect(page.locator('.app-bottom-nav')).toBeVisible()
 
