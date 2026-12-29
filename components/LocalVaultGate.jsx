@@ -213,7 +213,19 @@ export default function LocalVaultGate({ userId, children }) {
         passphrase,
       })
       assertOperationCurrent(operation)
+      const cleanup = await migrateLegacyLocalStorageToVault({
+        userId,
+        keyring: snapshot.keyring,
+        dataKey,
+        isCurrent: () => isOperationCurrent(operation),
+      })
+      assertOperationCurrent(operation)
       finishUnlock(dataKey, operation)
+      if (cleanup.cleanupPending) {
+        setNotice(`Cofre desbloqueado. ${cleanup.warning || 'Algumas cópias antigas foram preservadas para revisão.'}`)
+      } else if (cleanup.legacyKeysRemoved?.length) {
+        setNotice('Cofre desbloqueado. Cópias antigas verificadas foram removidas com segurança.')
+      }
     } catch (cause) {
       if (isOperationCurrent(operation)) {
         setError(cause instanceof Error ? cause.message : 'Não foi possível desbloquear o cofre.')
