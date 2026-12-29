@@ -546,4 +546,102 @@ describe('integração do storage com o cofre local', () => {
     await expect(appStorage.sSet('pj_pl', { '2026-12': 1000 })).rejects.toThrow(/registro do cofre/i)
     expect(storage.getItem(`pj_app_state_cache_v3_${USER_ID}`)).toBeNull()
   })
+  it('impede uma leitura capturada antes do bloqueio de entregar dados após o lock', async () => {
+    const { encryptLocalVaultPayload } = await import('../../lib/localVaultCrypto')
+    const { writeLocalVaultSnapshot } = await import('../../lib/localVaultIndexedDb')
+    const sensitiveState = {
+      pj_tx2: [{ id: 'stale-read-secret', tipo: 'receita', valor: 4567 }],
+      pj_favs2: [], pj_pl: {}, pj_plm: {}, pj_ctb: {}, pj_irrf: {},
+      pj_das_paid: {}, pj_socios: [], pj_empresa: {},
+    }
+    const cacheEnvelope = await encryptLocalVaultPayload({
+      payload: {
+        version: 3,
+        state: sensitiveState,
+        remoteUpdatedAt: UPDATED_AT,
+        localUpdatedAt: UPDATED_AT,
+        dirty: false,
+      },
+      key: dataKey,
+      userId: USER_ID,
+      recordType: 'cache',
+    })
+    await writeLocalVaultSnapshot({
+      userId: USER_ID,
+      keyring,
+      cacheEnvelope,
+    }, { indexedDBApi: globalThis.indexedDB })
+
+    const { unlockLocalVaultSession, lockLocalVaultSession } = await import('../../lib/localVaultSession')
+    unlockLocalVaultSession({ userId: USER_ID, dataKey, idleTimeoutMs: 60_000 })
+    const appStorage = await import('../../lib/storage')
+    await expect(appStorage.sGet('pj_tx2')).resolves.toEqual(sensitiveState.pj_tx2)
+
+    // The cached read resolves on the next microtask. Locking synchronously
+    // between invocation and continuation must invalidate the pending read.
+    const pendingRead = appStorage.sGet('pj_tx2')
+    lockLocalVaultSession({ userId: USER_ID, reason: 'manual' })
+    await expect(pendingRead).rejects.toThrow(/cofre local foi bloqueado durante esta operação/i)
+  })
+
+  it.each([
+    ['sSet', appStorage => appStorage.sSet('pj_ctb', { '2026-12': 990 })],
+    ['replaceState', appStorage => appStorage.replaceState({
+      pj_tx2: [{ id: 'stale-account-replacement', tipo: 'receita', valor: 990 }],
+      pj_favs2: [], pj_pl: {}, pj_plm: {}, pj_ctb: {}, pj_irrf: {},
+      pj_das_paid: {}, pj_socios: [], pj_empresa: {},
+    })],
+  ])('descarta %s enfileirada antes do logout em vez de gravar na conta seguinte', async (_name, enqueueWrite) => {
+    const OTHER_USER_ID = '22222222-2222-4222-8222-222222222222'
+    const { writeLocalVaultSnapshot, readLocalVaultSnapshot } = await import('../../lib/localVaultIndexedDb')
+    const { unlockLocalVaultSession, lockLocalVaultSession } = await import('../../lib/localVaultSession')
+    await writeLocalVaultSnapshot({ userId: USER_ID, keyring }, { indexedDBApi: globalThis.indexedDB })
+    unlockLocalVaultSession({ userId: USER_ID, dataKey, idleTimeoutMs: 60_000 })
+
+    const appStorage = await import('../../lib/storage')
+    await appStorage.sGet('pj_tx2')
+
+    Object.defineProperty(globalThis.navigator, 'onLine', {
+      configurable: true,
+      value: true,
+    })
+    let finishFirstSync
+    mockSupabase.rpc.mockImplementationOnce(
+      () => new Promise(resolve => { finishFirstSync = resolve }),
+    )
+    const firstSave = appStorage.sSet('pj_pl', { '2026-12': 321 })
+    await vi.waitFor(() => expect(finishFirstSync).toBeTypeOf('function'))
+
+    // This second action belongs to USER_ID but cannot enter saveChain yet.
+    const staleWrite = enqueueWrite(appStorage)
+    lockLocalVaultSession({ userId: USER_ID, reason: 'logout' })
+
+    const nextUserKey = await createDataKey()
+    await writeLocalVaultSnapshot({ userId: OTHER_USER_ID, keyring }, { indexedDBApi: globalThis.indexedDB })
+    mockSupabase.auth.getSession.mockResolvedValue({
+      data: { session: { user: { id: OTHER_USER_ID } } },
+      error: null,
+    })
+    Object.defineProperty(globalThis.navigator, 'onLine', {
+      configurable: true,
+      value: false,
+    })
+    unlockLocalVaultSession({ userId: OTHER_USER_ID, dataKey: nextUserKey, idleTimeoutMs: 60_000 })
+
+    finishFirstSync({
+      data: { status: 'saved', updated_at: '2026-12-28T18:11:00.000Z' },
+      error: null,
+    })
+
+    await expect(firstSave).rejects.toThrow(/cofre local foi bloqueado durante esta operação/i)
+    await expect(staleWrite).rejects.toThrow(/cofre local foi bloqueado durante esta operação/i)
+
+    const nextUserSnapshot = await readLocalVaultSnapshot(OTHER_USER_ID)
+    expect(nextUserSnapshot).toMatchObject({
+      revision: 0,
+      cacheEnvelope: null,
+      queueEnvelope: null,
+    })
+  })
+
 })
