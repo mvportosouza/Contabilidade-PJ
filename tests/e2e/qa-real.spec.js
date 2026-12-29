@@ -238,7 +238,11 @@ test.describe('E2E produção — somente leitura', () => {
     browserDiagnostics = attachBrowserDiagnostics(page)
     const diagnostics = browserDiagnostics
     await installReadOnlyGuard(context, attemptedDatabaseWrites)
-    if (testInfo.title.startsWith('acesso sem autenticação') || testInfo.title.startsWith('Argon2id KDF offline')) return
+    if (
+      testInfo.title.startsWith('acesso sem autenticação')
+      || testInfo.title.startsWith('Argon2id KDF offline')
+      || testInfo.title.startsWith('migração inicial sem vínculo')
+    ) return
     if (!email || !password) throw new Error('Configure os secrets E2E_EMAIL e E2E_PASSWORD no GitHub Actions.')
     await page.goto('/')
     await expect(page).toHaveTitle(/Marcus Vinícius Porto Souza LTDA/i)
@@ -354,6 +358,56 @@ test.describe('E2E produção — somente leitura', () => {
     await page.reload()
     await ensureVaultUnlocked(page)
     await expect(signOut).toBeVisible({ timeout: 15_000 })
+  })
+
+  test('cofre existente — permite unlock e avisa quando há dados globais preservados', async ({ page }) => {
+    const legacyState = [{ id: 'E2E GLOBAL LEGACY', valor: 900 }]
+    await page.evaluate(value => {
+      localStorage.setItem('pj_tx2', JSON.stringify(value))
+    }, legacyState)
+
+    await page.reload()
+    await ensureVaultUnlocked(page)
+
+    await expect(page.locator('[role="status"]').filter({
+      hasText: /dados antigos sem identificação de conta/i,
+    })).toBeVisible()
+    expect(await page.evaluate(() => localStorage.getItem('pj_tx2')))
+      .toBe(JSON.stringify(legacyState))
+    await expect(page.locator('.app-bottom-nav')).toBeVisible()
+    expect(await readVaultSnapshotMetadata(page)).toMatchObject({
+      hasKeyring: true,
+      hasCache: true,
+    })
+  })
+
+  test('migração inicial sem vínculo — bloqueia setup e preserva dados globais', async ({ page }) => {
+    const legacyState = [{ id: 'E2E GLOBAL UNASSIGNED', valor: 1200 }]
+    await page.addInitScript(value => {
+      localStorage.setItem('pj_tx2', JSON.stringify(value))
+    }, legacyState)
+
+    await page.goto('/')
+    await expect(page).toHaveTitle(/Marcus Vinícius Porto Souza LTDA/i)
+    const authForm = page.locator('form').filter({ has: page.locator('input[type="email"]') })
+    await authForm.locator('input[type="email"]').fill(email)
+    await authForm.locator('input[type="password"]').fill(password)
+    await authForm.locator('button[type="submit"]').click()
+
+    await expect(page.getByRole('heading', { name: 'Configure seu cofre' })).toBeVisible()
+    const passphrases = page.locator('input[type="password"]')
+    await passphrases.nth(0).fill(vaultPassphrase)
+    await passphrases.nth(1).fill(vaultPassphrase)
+    await page.getByRole('button', { name: 'Criar cofre e gerar recuperação' }).click()
+    await expect(page.locator('textarea[aria-label="Chave de recuperação do cofre"]')).toBeVisible()
+    await page.getByRole('checkbox').check()
+    await page.getByRole('button', { name: 'Confirmar e ativar o cofre' }).click()
+
+    await expect(page.getByText(/dados financeiros antigos sem identificação de conta/i)).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Guarde sua chave de recuperação' })).toBeVisible()
+    expect(await readVaultSnapshotMetadata(page)).toBeNull()
+    expect(await page.evaluate(() => localStorage.getItem('pj_tx2')))
+      .toBe(JSON.stringify(legacyState))
   })
 
   test('acesso sem autenticação — aplicação apresenta tela de login', async ({ browser }) => {
