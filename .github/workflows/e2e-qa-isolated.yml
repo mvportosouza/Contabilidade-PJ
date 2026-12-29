@@ -3,6 +3,14 @@ name: E2E QA — conta isolada
 on:
   workflow_dispatch:
     inputs:
+      preview_url:
+        description: "URL HTTPS do Preview da branch de integração ou do alias QA isolado"
+        required: true
+        type: string
+      expected_sha:
+        description: "SHA completo que deve corresponder à branch selecionada no Run workflow"
+        required: true
+        type: string
       confirm_isolated_account:
         description: "Confirme que a conta E2E_QA é exclusiva e contém somente dados sintéticos e backend separado"
         required: true
@@ -20,7 +28,7 @@ concurrency:
 jobs:
   e2e-qa:
     name: E2E QA (escrita controlada em ambiente isolado)
-    if: github.ref == 'refs/heads/qa' && inputs.confirm_isolated_account == 'SIM — CONTA EXCLUSIVA'
+    if: (github.ref == 'refs/heads/qa' || github.ref == 'refs/heads/security/vault-idb-migration-foundation-20261228') && inputs.confirm_isolated_account == 'SIM — CONTA EXCLUSIVA'
     environment: qa
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -28,18 +36,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
 
-      - name: Validar branch QA
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ "$GITHUB_REF" != "refs/heads/qa" ]]; then
-            echo "::error::Este workflow só pode ser executado na branch qa."
-            exit 1
-          fi
-
-      - name: Validar Secrets, host e backend QA
+      - name: Validar branch, SHA, URL e backend QA
         env:
-          E2E_QA_BASE_URL: ${{ secrets.E2E_QA_BASE_URL }}
+          E2E_QA_BASE_URL: ${{ inputs.preview_url }}
+          E2E_QA_EXPECTED_SHA: ${{ inputs.expected_sha }}
           E2E_QA_EMAIL: ${{ secrets.E2E_QA_EMAIL }}
           E2E_QA_PASSWORD: ${{ secrets.E2E_QA_PASSWORD }}
           E2E_QA_BACKUP_PASSWORD: ${{ secrets.E2E_QA_BACKUP_PASSWORD }}
@@ -49,6 +49,18 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          if [[ "$GITHUB_REF" != "refs/heads/qa" && "$GITHUB_REF" != "refs/heads/security/vault-idb-migration-foundation-20261228" ]]; then
+            echo "::error::Workflow permitido somente na branch qa ou na branch de integração do cofre."
+            exit 1
+          fi
+          if [[ "$E2E_QA_EXPECTED_SHA" != "$GITHUB_SHA" ]]; then
+            echo "::error::O SHA informado não corresponde à revisão selecionada no Run workflow."
+            exit 1
+          fi
+          if [[ ! "$E2E_QA_EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Informe o SHA completo de 40 caracteres."
+            exit 1
+          fi
           for name in E2E_QA_BASE_URL E2E_QA_EMAIL E2E_QA_PASSWORD E2E_QA_BACKUP_PASSWORD E2E_QA_BACKEND_ID E2E_QA_EXPECTED_BACKEND_ID VERCEL_AUTOMATION_BYPASS_SECRET; do
             if [[ -z "${!name}" ]]; then
               echo "::error::Configure $name no GitHub Environment qa (Secrets ou Variables conforme o nome)."
@@ -57,20 +69,34 @@ jobs:
           done
           node <<'NODE'
           const url = new URL(process.env.E2E_QA_BASE_URL)
-          const allowedHost = 'contabilidade-pj-git-qa-mvportosouza.vercel.app'
+          const hostname = url.hostname.toLowerCase()
+          const branch = process.env.GITHUB_REF
+          const qaHost = 'contabilidade-pj-git-qa-mvportosouza.vercel.app'
+          const integrationPreviewHost = /^contabilidade-pj-git-security-vault-idb-mig-[a-z0-9-]+-mvportosouza\.vercel\.app$/
           const productionHosts = new Set([
             'contabilidade-pj.vercel.app',
             'contabilidade-pj-mvportosouza.vercel.app',
             'contabilidade-pj-git-main-mvportosouza.vercel.app',
           ])
-          if (url.protocol !== 'https:') throw new Error('E2E_QA_BASE_URL deve usar HTTPS.')
-          if (url.username || url.password) throw new Error('E2E_QA_BASE_URL não pode conter credenciais.')
-          if (url.pathname !== '/' || url.search || url.hash) throw new Error('E2E_QA_BASE_URL deve conter somente a origem HTTPS.')
-          if (url.hostname.toLowerCase() !== allowedHost) throw new Error('Host da URL não corresponde a E2E_QA_ALLOWED_HOST.')
-          if (productionHosts.has(url.hostname.toLowerCase())) throw new Error('BLOQUEADO: alias de produção proibido para QA.')
+          if (url.protocol !== 'https:') throw new Error('A URL de teste deve usar HTTPS.')
+          if (url.username || url.password) throw new Error('A URL de teste não pode conter credenciais.')
+          if (url.pathname !== '/' || url.search || url.hash) throw new Error('Informe somente a origem HTTPS do Preview.')
+          if (productionHosts.has(hostname)) throw new Error('BLOQUEADO: alias de produção proibido para a suíte de escrita.')
+          if (branch === 'refs/heads/qa' && hostname !== qaHost) {
+            throw new Error('A branch qa só pode usar o alias QA isolado aprovado.')
+          }
+          if (branch === 'refs/heads/security/vault-idb-migration-foundation-20261228' && !integrationPreviewHost.test(hostname)) {
+            throw new Error('A branch de integração só pode usar o alias Preview da própria branch.')
+          }
           const approvedBackendId = 'iuthzochhxqhqawvymvu'
-          if (process.env.E2E_QA_BACKEND_ID !== approvedBackendId || process.env.E2E_QA_EXPECTED_BACKEND_ID !== approvedBackendId) throw new Error('BLOQUEADO: identificador não corresponde ao projeto Supabase QA aprovado.')
+          if (process.env.E2E_QA_BACKEND_ID !== approvedBackendId || process.env.E2E_QA_EXPECTED_BACKEND_ID !== approvedBackendId) {
+            throw new Error('BLOQUEADO: identificador não corresponde ao projeto Supabase QA aprovado.')
+          }
           NODE
+          if ! curl --fail --silent --show-error --location --max-time 30             -H "x-vercel-protection-bypass: $VERCEL_AUTOMATION_BYPASS_SECRET"             -o /dev/null "$E2E_QA_BASE_URL/"; then
+            echo "::error::O Preview informado não está acessível/READY com o bypass do Vercel."
+            exit 1
+          fi
 
       - name: Setup Node.js
         uses: actions/setup-node@v7.2.0
@@ -92,7 +118,8 @@ jobs:
         env:
           CI: true
           E2E_TARGET: qa
-          E2E_BASE_URL: ${{ secrets.E2E_QA_BASE_URL }}
+          E2E_QA_PREVIEW_MODE: ${{ github.ref == 'refs/heads/security/vault-idb-migration-foundation-20261228' && 'true' || 'false' }}
+          E2E_BASE_URL: ${{ inputs.preview_url }}
           E2E_QA_BACKEND_ID: ${{ vars.E2E_QA_BACKEND_ID }}
           E2E_QA_EXPECTED_BACKEND_ID: ${{ vars.E2E_QA_EXPECTED_BACKEND_ID }}
           E2E_QA_EMAIL: ${{ secrets.E2E_QA_EMAIL }}

@@ -341,3 +341,19 @@ Esta etapa prepara a primeira integração funcional em branch isolada; não est
 - Se cache v2 e v3 coexistirem, ou fila v1 e v2 coexistirem, as versões são normalizadas e comparadas semanticamente. Conteúdos divergentes interrompem a migração e preservam todas as cópias.
 - Se o registro criptografado já existir após uma tentativa interrompida, as cópias antigas restantes são comparadas ao conteúdo descriptografado antes de concluir a limpeza.
 - Teste de integração cobre migração, gravação offline no vault, sincronização Supabase sem prompts adicionais e falha fechada caso o registro IndexedDB desapareça durante uma sessão desbloqueada.
+
+
+## 20. Execução manual do E2E de escrita contra o Preview da integração
+
+O workflow `.github/workflows/e2e-qa-isolated.yml` continua exclusivamente em `workflow_dispatch` e exige a confirmação textual `SIM — CONTA EXCLUSIVA`. Foi ampliado para aceitar, além do alias fixo da branch `qa`, o alias Vercel da branch de integração do cofre.
+
+Para a execução da PR #227:
+- Selecionar branch `security/vault-idb-migration-foundation-20261228` no Run workflow.
+- Informar `preview_url` com a origem HTTPS do alias de Preview da própria branch.
+- Informar `expected_sha` com o HEAD exato selecionado no Run workflow.
+- Confirmar `SIM — CONTA EXCLUSIVA`.
+- O workflow valida a igualdade do SHA com `GITHUB_SHA`, o padrão do hostname Preview da branch, a proibição dos três aliases de Production, o bypass do Vercel e os dois backend IDs fixos de Supabase QA.
+- `playwright.config.js` e `qa-isolated.spec.js` só relaxam o hostname quando `E2E_QA_PREVIEW_MODE=true`; nessa modalidade, aceitam exclusivamente o padrão Vercel da branch de integração. A checagem de chamadas reais ao host Supabase QA permanece obrigatória.
+- O workflow executa somente `tests/e2e/qa-isolated.spec.js`, com conta sintética isolada, e envia artefato Playwright.
+
+A ação não é disparada automaticamente por push. O proprietário deve iniciar manualmente a execução e confirmar que a conta configurada no Environment `qa` é exclusiva.

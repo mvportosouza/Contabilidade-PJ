@@ -19,10 +19,19 @@ function assertQaTarget() {
   const configuredUrl = process.env.E2E_BASE_URL
   if (!configuredUrl) throw new Error('Configure E2E_BASE_URL.')
   const url = new URL(configuredUrl)
-  if (url.protocol !== 'https:' || url.hostname.toLowerCase() !== approvedQaHost) {
-    throw new Error('BLOQUEADO: URL de execução não corresponde ao host QA aprovado.')
+  const previewMode = process.env.E2E_QA_PREVIEW_MODE === 'true'
+  const suppliedHost = url.hostname.toLowerCase()
+  const approvedPreviewHost = /^contabilidade-pj-git-security-vault-idb-mig-[a-z0-9-]+-mvportosouza\.vercel\.app$/
+  const validHost = previewMode
+    ? approvedPreviewHost.test(suppliedHost)
+    : suppliedHost === approvedQaHost
+
+  if (url.protocol !== 'https:' || !validHost) {
+    throw new Error(previewMode
+      ? 'BLOQUEADO: URL não corresponde ao Preview de integração aprovado.'
+      : 'BLOQUEADO: URL de execução não corresponde ao host QA aprovado.')
   }
-  if (productionHosts.has(url.hostname.toLowerCase())) throw new Error('BLOQUEADO: a suíte não pode operar em produção.')
+  if (productionHosts.has(suppliedHost)) throw new Error('BLOQUEADO: a suíte não pode operar em produção.')
   if (
     process.env.E2E_QA_BACKEND_ID !== approvedQaBackendId ||
     process.env.E2E_QA_EXPECTED_BACKEND_ID !== approvedQaBackendId
