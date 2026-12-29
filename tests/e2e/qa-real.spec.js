@@ -650,13 +650,11 @@ test.describe('E2E produção — somente leitura', () => {
     const reportOnlyPolicy = navigation?.reportOnlyPolicy || ''
     expect(reportOnlyPolicy).toContain("script-src 'self'")
     expect(reportOnlyPolicy).toContain("style-src-elem 'self'")
-    // React still uses style attributes for layout. Keep this narrowly scoped
-    // exception while prohibiting inline <style> elements.
-    expect(reportOnlyPolicy).toContain("style-src-attr 'unsafe-inline'")
-    expect(reportOnlyPolicy).not.toMatch(/(?:script-src|style-src-elem)[^;]*unsafe-inline/i)
+    expect(reportOnlyPolicy).toContain("style-src-attr 'none'")
+    expect(reportOnlyPolicy).not.toMatch(/(?:script-src|style-src(?:-elem|-attr)?)[^;]*unsafe-inline/i)
 
-    // The enforcing policy blocks inline style elements. The explicit style-attribute
-    // exception preserves the existing React layout while Report-Only checks for regressions.
+    // The policy blocks inline scripts and all inline style markup/attributes.
+    // The current app must remain fully functional using same-origin bundles and CSS.
     await expect(page.getByRole('button', { name: /^Sair$/i })).toBeVisible({ timeout: 15_000 })
     await page.waitForTimeout(150)
 
@@ -665,8 +663,8 @@ test.describe('E2E produção — somente leitura', () => {
       violation.disposition === 'report'
       && violation.originalPolicy.includes("script-src 'self'")
       && violation.originalPolicy.includes("style-src-elem 'self'")
-      && violation.originalPolicy.includes("style-src-attr 'unsafe-inline'")
-      && !/(?:script-src|style-src-elem)[^;]*unsafe-inline/i.test(violation.originalPolicy)
+      && violation.originalPolicy.includes("style-src-attr 'none'")
+      && !/(?:script-src|style-src(?:-elem|-attr)?)[^;]*unsafe-inline/i.test(violation.originalPolicy)
     )
     const scriptReportOnlyViolations = reportOnlyViolations.filter(violation =>
       violation.directive.startsWith('script-src')
@@ -677,19 +675,24 @@ test.describe('E2E produção — somente leitura', () => {
     const styleAttributeReportOnlyViolations = reportOnlyViolations.filter(violation =>
       violation.directive.startsWith('style-src-attr')
     )
-    expect(scriptReportOnlyViolations.length).toBeGreaterThan(0)
+    expect(scriptReportOnlyViolations).toEqual([])
     expect(styleElementReportOnlyViolations).toEqual([])
     expect(styleAttributeReportOnlyViolations).toEqual([])
 
-    const enforcingPolicyViolations = violations.filter(violation => violation.disposition === 'enforce')
-    if (process.env.E2E_TARGET === 'production') {
-      expect(enforcingPolicyViolations).toEqual([])
-    }
+    const enforcingPolicyViolations = violations.filter(violation =>
+      violation.disposition === 'enforce'
+      && !(process.env.E2E_TARGET === 'preview' && String(violation.blockedURI).startsWith('https://vercel.live/'))
+    )
+    expect(enforcingPolicyViolations).toEqual([])
     console.log('CSP_REPORT_ONLY_BASELINE=' + JSON.stringify({
       reportOnlyCount: reportOnlyViolations.length,
       reportOnlyScriptViolationCount: scriptReportOnlyViolations.length,
       reportOnlyStyleElementViolationCount: styleElementReportOnlyViolations.length,
       reportOnlyStyleAttributeViolationCount: styleAttributeReportOnlyViolations.length,
+      inlineExecutableScripts: await page.locator('script:not([src])').evaluateAll(nodes =>
+        nodes.filter(node => !node.type || /javascript|ecmascript/i.test(node.type))
+          .map(node => ({ id: node.id || null, type: node.type || 'classic', bytes: node.textContent?.length || 0 }))
+      ),
       reportOnlyDirectives: [...new Set(reportOnlyViolations.map(violation => violation.directive))].sort(),
       reportOnlySamples: reportOnlyViolations.slice(0, 100),
       enforcingPolicyViolationCount: enforcingPolicyViolations.length,
