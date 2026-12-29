@@ -347,9 +347,10 @@ Esta etapa prepara a primeira integração funcional em branch isolada; não est
 ## 21. Garantias adicionais de commit, cancelamento e bloqueio — 2026-12-29
 
 - O unlock de um cofre existente verifica o snapshot e as cópias versionadas locais antes de remover plaintext. Cópias divergentes ou malformadas são preservadas e impedem a abertura até revisão; chaves globais sem vínculo à conta permanecem preservadas, mas não impedem o acesso a um snapshot já íntegro.
+- Os bytes originais das cópias versionadas são capturados antes da migração e comparados novamente imediatamente antes da remoção. Se uma aba antiga gravar uma versão nova durante o processo, a limpeza é interrompida e a cópia atualizada permanece intacta.
 - Se a operação de migração for cancelada depois que o snapshot cifrado foi gravado, o commit não é removido por uma operação obsoleta. O plaintext original fica preservado, e a próxima tentativa pode retomar a verificação.
 - Rollback de uma criação recém-gravada usa compare-and-swap pela revisão original. Se outra aba já tiver avançado o snapshot, a limpeza não pode excluir a versão mais nova.
-- O teste de integração valida cancelamento depois do commit e confirma que a cópia cifrada permanece disponível. O teste IndexedDB confirma que exclusão por revisão não apaga uma gravação concorrente.
+- Testes de integração validam cancelamento depois do commit, concorrência com gravações legadas e exclusão por revisão; a cópia cifrada permanece disponível em cenários de cancelamento e nenhuma gravação concorrente é apagada.
 - O bloqueio da sessão invalida operações pendentes e limpa referências de recovery key e frases-senha no estado do componente. Os campos de senha também são limpos ao terminar tentativas de derivação/recuperação.
 
 Essas garantias não substituem a validação de E2E de escrita com a conta sintética exclusiva nem o teste de UX em Safari/iPhone. A PR continua Draft até que esses gates sejam concluídos e revisados.
