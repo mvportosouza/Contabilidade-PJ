@@ -644,4 +644,36 @@ describe('integração do storage com o cofre local', () => {
     })
   })
 
+  it('aborta uma migração se a sessão da conta for invalidada antes de remover plaintext', async () => {
+    const legacyState = {
+      pj_tx2: [{ id: 'legacy-account-a', tipo: 'receita', valor: 1500 }],
+      pj_favs2: [], pj_pl: {}, pj_plm: {}, pj_ctb: {}, pj_irrf: {},
+      pj_das_paid: {}, pj_socios: [], pj_empresa: {},
+    }
+    const legacyCacheKey = `pj_app_state_cache_v3_${USER_ID}`
+    storage.setItem(legacyCacheKey, JSON.stringify({
+      version: 3,
+      state: legacyState,
+      remoteUpdatedAt: null,
+      localUpdatedAt: UPDATED_AT,
+      dirty: false,
+    }))
+
+    const { migrateLegacyLocalStorageToVault } = await import('../../lib/localVaultMigration')
+    let checks = 0
+    await expect(migrateLegacyLocalStorageToVault({
+      userId: USER_ID,
+      keyring,
+      dataKey,
+      storage,
+      indexedDBApi: globalThis.indexedDB,
+      isCurrent: () => ++checks < 5,
+    })).rejects.toThrow(/conta mudou durante a migração/i)
+
+    expect(checks).toBe(5)
+    expect(storage.getItem(legacyCacheKey)).not.toBeNull()
+    const { readLocalVaultSnapshot } = await import('../../lib/localVaultIndexedDb')
+    await expect(readLocalVaultSnapshot(USER_ID)).resolves.toBeNull()
+  })
+
 })

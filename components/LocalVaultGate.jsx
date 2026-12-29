@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { createLocalVaultOperationGuard } from '../lib/localVaultOperationGuard'
 import {
   createLocalVaultKeyring,
   unlockLocalVaultKeyringWithPassphrase,
@@ -29,8 +30,19 @@ export default function LocalVaultGate({ userId, children }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const operationGuardRef = useRef(null)
+  if (!operationGuardRef.current) operationGuardRef.current = createLocalVaultOperationGuard(userId)
+  const operationGuard = operationGuardRef.current
+  const beginOperation = () => operationGuard.begin()
+  const isOperationCurrent = operation => operationGuard.isCurrent(operation)
+  const assertOperationCurrent = operation => {
+    if (!isOperationCurrent(operation)) {
+      throw new Error('A conta mudou durante esta operação. Reabra o cofre da conta atual.')
+    }
+  }
 
   useEffect(() => {
+    operationGuard.activate()
     let active = true
     const current = getLocalVaultSessionStatus()
     if (current.userId && current.userId !== userId) {
@@ -64,8 +76,11 @@ export default function LocalVaultGate({ userId, children }) {
     }
 
     initialize()
-    return () => { active = false }
-  }, [userId])
+    return () => {
+      active = false
+      operationGuard.invalidate()
+    }
+  }, [userId, operationGuard])
 
   useEffect(() => subscribeLocalVaultSession(event => {
     if (event.userId !== userId) return
@@ -107,7 +122,8 @@ export default function LocalVaultGate({ userId, children }) {
     }
   }, [mode, userId])
 
-  const finishUnlock = (dataKey) => {
+  const finishUnlock = (dataKey, operation) => {
+    assertOperationCurrent(operation)
     unlockLocalVaultSession({ userId, dataKey })
     setPassphrase('')
     setRecoveryKey('')
@@ -133,23 +149,28 @@ export default function LocalVaultGate({ userId, children }) {
       return
     }
 
+    const operation = beginOperation()
     setBusy(true)
     try {
       const created = await createLocalVaultKeyring(passphrase, userId)
+      assertOperationCurrent(operation)
       setPendingSetup(created)
       setPassphrase('')
       setConfirmPassphrase('')
       setRecoverySaved(false)
       setMode('show-recovery')
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Não foi possível criar o cofre local.')
+      if (isOperationCurrent(operation)) {
+        setError(cause instanceof Error ? cause.message : 'Não foi possível criar o cofre local.')
+      }
     } finally {
-      setBusy(false)
+      if (isOperationCurrent(operation)) setBusy(false)
     }
   }
 
   const handleConfirmRecoverySaved = async () => {
     if (busy || !pendingSetup || !recoverySaved) return
+    const operation = beginOperation()
     setBusy(true)
     setError('')
     setNotice('')
@@ -159,22 +180,28 @@ export default function LocalVaultGate({ userId, children }) {
         userId,
         keyring: pendingSetup.keyring,
         dataKey: pendingSetup.dataKey,
+        isCurrent: () => isOperationCurrent(operation),
       })
+      assertOperationCurrent(operation)
       const stored = await readLocalVaultSnapshot(userId)
+      assertOperationCurrent(operation)
       if (!stored) throw new Error('A migração não confirmou o registro seguro. Os dados antigos foram preservados.')
       setSnapshot(stored)
-      finishUnlock(pendingSetup.dataKey)
+      finishUnlock(pendingSetup.dataKey, operation)
       setPendingSetup(null)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'A migração não foi concluída. Os dados antigos foram preservados.')
+      if (isOperationCurrent(operation)) {
+        setError(cause instanceof Error ? cause.message : 'A migração não foi concluída. Os dados antigos foram preservados.')
+      }
     } finally {
-      setBusy(false)
+      if (isOperationCurrent(operation)) setBusy(false)
     }
   }
 
   const handleUnlock = async (event) => {
     event.preventDefault()
     if (busy || !snapshot?.keyring) return
+    const operation = beginOperation()
     setBusy(true)
     setError('')
     setNotice('')
@@ -185,17 +212,21 @@ export default function LocalVaultGate({ userId, children }) {
         userId,
         passphrase,
       })
-      finishUnlock(dataKey)
+      assertOperationCurrent(operation)
+      finishUnlock(dataKey, operation)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Não foi possível desbloquear o cofre.')
+      if (isOperationCurrent(operation)) {
+        setError(cause instanceof Error ? cause.message : 'Não foi possível desbloquear o cofre.')
+      }
     } finally {
-      setBusy(false)
+      if (isOperationCurrent(operation)) setBusy(false)
     }
   }
 
   const handleRecovery = async (event) => {
     event.preventDefault()
     if (busy || !snapshot?.keyring) return
+    const operation = beginOperation()
     setBusy(true)
     setError('')
     setNotice('')
@@ -218,25 +249,34 @@ export default function LocalVaultGate({ userId, children }) {
         recoveryKey: recoveryKey.trim(),
         newPassphrase,
       })
+      assertOperationCurrent(operation)
       const expectedRevision = Number.isSafeInteger(snapshot.revision) ? snapshot.revision : 0
       const updatedSnapshot = await replaceVaultKeyring(userId, recovered.keyring, { expectedRevision })
-      finishUnlock(recovered.dataKey)
+      assertOperationCurrent(operation)
+      finishUnlock(recovered.dataKey, operation)
       setSnapshot(updatedSnapshot)
       setNotice('Acesso recuperado. Sua nova frase-senha foi salva e a chave de recuperação continua válida.')
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Não foi possível recuperar o cofre.')
+      if (isOperationCurrent(operation)) {
+        setError(cause instanceof Error ? cause.message : 'Não foi possível recuperar o cofre.')
+      }
     } finally {
-      setBusy(false)
+      if (isOperationCurrent(operation)) setBusy(false)
     }
   }
 
   const copyRecoveryKey = async () => {
     if (!pendingSetup?.recoveryKey) return
+    const operation = operationGuard.capture()
     try {
       await navigator.clipboard.writeText(pendingSetup.recoveryKey)
-      setNotice('Chave de recuperação copiada. Guarde-a em um local seguro, fora deste dispositivo.')
+      if (isOperationCurrent(operation)) {
+        setNotice('Chave de recuperação copiada. Guarde-a em um local seguro, fora deste dispositivo.')
+      }
     } catch {
-      setNotice('Não foi possível copiar automaticamente. Selecione e copie a chave exibida.')
+      if (isOperationCurrent(operation)) {
+        setNotice('Não foi possível copiar automaticamente. Selecione e copie a chave exibida.')
+      }
     }
   }
 
