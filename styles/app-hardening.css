@@ -10,4 +10,4 @@ body { background: #fff !important; }
 .app-shell { max-width: none !important; box-shadow: none !important; }
 .app-header, .app-bottom-nav, button[aria-label="Gerar Relatório (PDF)"] { display: none !important; }
 .app-shell > div { position: static !important; }
-      }
+}
