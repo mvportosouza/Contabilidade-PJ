@@ -169,7 +169,11 @@ export default function LocalVaultGate({ userId, children }) {
         setError(cause instanceof Error ? cause.message : 'Não foi possível criar o cofre local.')
       }
     } finally {
-      if (isOperationCurrent(operation)) setBusy(false)
+      if (isOperationCurrent(operation)) {
+        setPassphrase('')
+        setConfirmPassphrase('')
+        setBusy(false)
+      }
     }
   }
 
@@ -236,7 +240,10 @@ export default function LocalVaultGate({ userId, children }) {
         setError(cause instanceof Error ? cause.message : 'Não foi possível desbloquear o cofre.')
       }
     } finally {
-      if (isOperationCurrent(operation)) setBusy(false)
+      if (isOperationCurrent(operation)) {
+        setPassphrase('')
+        setBusy(false)
+      }
     }
   }
 
@@ -287,7 +294,12 @@ export default function LocalVaultGate({ userId, children }) {
         setError(cause instanceof Error ? cause.message : 'Não foi possível recuperar o cofre.')
       }
     } finally {
-      if (isOperationCurrent(operation)) setBusy(false)
+      if (isOperationCurrent(operation)) {
+        setRecoveryKey('')
+        setNewPassphrase('')
+        setConfirmNewPassphrase('')
+        setBusy(false)
+      }
     }
   }
 
