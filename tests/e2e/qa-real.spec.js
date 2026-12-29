@@ -138,16 +138,44 @@ const vaultPassphrase = process.env.E2E_QA_VAULT_PASSPHRASE || 'E2E QA local vau
 
 async function signInReadOnlyIfNeeded(page) {
   const authForm = page.locator('form').filter({ has: page.locator('input[type="email"]') })
-  if (!(await authForm.isVisible().catch(() => false))) return
+  const emailInput = authForm.locator('input[type="email"]')
+  const gateTitle = page.getByRole('heading', { name: 'Cofre financeiro local' })
+  const appShell = page.locator('.app-bottom-nav')
 
-  await expect(authForm.locator('input[type="email"]')).toBeVisible({ timeout: 15_000 })
-  await authForm.locator('input[type="email"]').fill(email)
+  // The auth form can remain mounted but disabled while an authenticated
+  // session is handing control to the local-vault gate. Do not submit twice.
+  const authState = await expect.poll(async () => {
+    if (
+      await gateTitle.isVisible().catch(() => false)
+      || await appShell.isVisible().catch(() => false)
+    ) return 'authenticated'
+
+    if (
+      await authForm.isVisible().catch(() => false)
+      && await emailInput.isEnabled().catch(() => false)
+    ) return 'login'
+
+    return 'waiting'
+  }, {
+    timeout: 30_000,
+    message: 'A autenticação read-only deve resolver para login ativo ou sessão já autenticada.',
+  }).not.toBe('waiting')
+
+  if (await gateTitle.isVisible().catch(() => false) || await appShell.isVisible().catch(() => false)) {
+    return
+  }
+
+  await expect(emailInput).toBeEnabled({ timeout: 10_000 })
+  await emailInput.fill(email)
   await authForm.locator('input[type="password"]').fill(password)
   await authForm.locator('button[type="submit"]').click()
-  await expect(authForm).toBeHidden({
+  await expect.poll(async () => (
+    await gateTitle.isVisible().catch(() => false)
+    || await appShell.isVisible().catch(() => false)
+  ), {
     timeout: 30_000,
-    message: 'A autenticação read-only do Supabase QA deve concluir antes de verificar o cofre.',
-  })
+    message: 'A autenticação read-only deve concluir e apresentar o cofre ou o shell do aplicativo.',
+  }).toBe(true)
 }
 
 async function ensureVaultUnlocked(page) {
@@ -261,15 +289,8 @@ test.describe('E2E produção — somente leitura', () => {
     if (!email || !password) throw new Error('Configure os secrets E2E_EMAIL e E2E_PASSWORD no GitHub Actions.')
     await page.goto('/')
     await expect(page).toHaveTitle(/Marcus Vinícius Porto Souza LTDA/i)
-    const signedOutButton = page.getByRole('button', { name: /^Sair$/i })
-    const authForm = page.locator('form').filter({ has: page.locator('input[type="email"]') })
-    if (await authForm.isVisible().catch(() => false)) {
-      await expectVisibleWithDiagnostics(authForm.locator('input[type="email"]'), page, diagnostics, 'A interface de autenticação não foi montada no navegador')
-      await authForm.locator('input[type="email"]').fill(email)
-      await authForm.locator('input[type="password"]').fill(password)
-      await authForm.locator('button[type="submit"]').click()
-    }
     await ensureVaultUnlocked(page)
+    const signedOutButton = page.getByRole('button', { name: /^Sair$/i })
     await expect(signedOutButton).toBeVisible({ timeout: 20_000 })
   })
 
