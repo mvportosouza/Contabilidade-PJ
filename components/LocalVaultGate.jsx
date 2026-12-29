@@ -262,6 +262,15 @@ export default function LocalVaultGate({ userId, children }) {
         newPassphrase,
       })
       assertOperationCurrent(operation)
+      // Recovery must pass the same legacy-data and snapshot checks as a
+      // passphrase unlock before making the recovered key active in memory.
+      await migrateLegacyLocalStorageToVault({
+        userId,
+        keyring: recovered.keyring,
+        dataKey: recovered.dataKey,
+        isCurrent: () => isOperationCurrent(operation),
+      })
+      assertOperationCurrent(operation)
       const expectedRevision = Number.isSafeInteger(snapshot.revision) ? snapshot.revision : 0
       const updatedSnapshot = await replaceVaultKeyring(userId, recovered.keyring, { expectedRevision })
       assertOperationCurrent(operation)
