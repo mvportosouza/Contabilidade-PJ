@@ -514,7 +514,7 @@ describe('persistência IndexedDB do cofre local', () => {
     storage.getItem = key => {
       if (key === cacheKey) {
         cacheReads += 1
-        if (cacheReads === 2) storage.setItem(cacheKey, newer)
+        if (cacheReads === 3) storage.setItem(cacheKey, newer)
       }
       return getItem(key)
     }
