@@ -520,4 +520,19 @@ describe('protótipo de keyring e recuperação independente', () => {
       passphrase,
     })).rejects.toBeInstanceOf(LocalVaultUnlockError)
   })
+
+  it('rejeita chaves AES-GCM extraíveis em todas as operações do cofre', async () => {
+    const extractableKey = await crypto.subtle.generateKey(
+      { name: 'AES-GCM', length: 256 },
+      true,
+      ['encrypt', 'decrypt'],
+    )
+
+    await expect(encryptLocalVaultPayload({
+      payload,
+      key: extractableKey,
+      userId,
+      recordType: 'cache',
+    })).rejects.toThrow(/permite extração/i)
+  })
 })
