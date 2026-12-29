@@ -45,7 +45,39 @@ function assertQaTarget() {
 
 const vaultPassphrase = process.env.E2E_QA_VAULT_PASSPHRASE || 'E2E QA local vault phrase 2026'
 
+async function signInQaIfNeeded(page) {
+  const loginForm = page.locator('form').filter({ has: page.locator('input[type="email"]') })
+  if (!(await loginForm.isVisible().catch(() => false))) return
+
+  await expect(loginForm.locator('input[type="email"]')).toBeVisible({ timeout: 15_000 })
+  await loginForm.locator('input[type="email"]').fill(email)
+  await loginForm.locator('input[type="password"]').fill(password)
+  await loginForm.locator('button[type="submit"]').click()
+  await expect(loginForm).toBeHidden({
+    timeout: 30_000,
+    message: 'A autenticação da conta QA deve concluir antes de verificar o cofre.',
+  })
+}
+
+async function settleQaStorage(page) {
+  const conflict = page.locator('[role="alert"]').filter({
+    hasText: /Há uma versão mais recente na nuvem\. Seus dados locais foram preservados\./,
+  })
+  if (await conflict.isVisible().catch(() => false)) {
+    const keepLocal = conflict.getByRole('button', { name: 'Manter dados deste dispositivo' })
+    await expect(keepLocal).toBeEnabled({ timeout: 10_000 })
+    await keepLocal.click()
+    await expect(conflict).toBeHidden({ timeout: 30_000 })
+  }
+
+  const pending = page.locator('[role="alert"]').filter({
+    hasText: /Sincronizando seus dados com segurança|Alteração salva neste dispositivo\. Sincronizando/,
+  })
+  await expect(pending).toBeHidden({ timeout: 30_000 })
+}
+
 async function ensureVaultUnlocked(page) {
+  await signInQaIfNeeded(page)
   const gateTitle = page.getByRole('heading', { name: 'Cofre financeiro local' })
   const signOut = page.getByRole('button', { name: /^Sair$/i })
   const setupHeading = page.getByRole('heading', { name: 'Configure seu cofre' })
@@ -207,6 +239,7 @@ async function submitRevenueForm(page, dialog, name) {
     expect(card).toHaveCount(1, { timeout: 20_000 }),
     expect(dialog).toBeHidden({ timeout: 20_000 }),
   ])
+  await settleQaStorage(page)
 }
 
 async function fillRevenueForm(page, dialog, name, amount, { submit = true } = {}) {
@@ -217,10 +250,15 @@ async function fillRevenueForm(page, dialog, name, amount, { submit = true } = {
   if (submit) await submitRevenueForm(page, dialog, name)
 }
 
-async function openCardActions(card) {
+async function openCardActions(page, card) {
+  await settleQaStorage(page)
+  // Keep transaction actions clear of the fixed bottom navigation on smaller viewports.
+  await card.evaluate(element => element.scrollIntoView({ block: 'center', inline: 'nearest' }))
   const edit = card.getByRole('button', { name: /Editar/i })
   if (!(await edit.isVisible().catch(() => false))) {
-    await card.getByRole('button', { name: '▾', exact: true }).click()
+    const toggle = card.getByRole('button', { name: '▾', exact: true })
+    await toggle.evaluate(element => element.scrollIntoView({ block: 'center', inline: 'nearest' }))
+    await toggle.click()
   }
 }
 
@@ -243,13 +281,6 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
 
     await page.goto('/')
     const form = page.locator('form').filter({ has: page.locator('input[type="email"]') })
-    if (await form.isVisible().catch(() => false)) {
-      await expect(form.locator('input[type="email"]')).toBeVisible()
-      await form.locator('input[type="email"]').fill(email)
-      await form.locator('input[type="password"]').fill(password)
-      await form.locator('button[type="submit"]').click()
-    }
-
     await ensureVaultUnlocked(page)
     await expect.poll(
       () => observedSupabaseHosts.has(expectedSupabaseHost),
@@ -270,7 +301,7 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     const card = page.locator('[data-testid="transaction-card"]').filter({ hasText: transactionName })
     await expect(card).toHaveCount(1, { timeout: 15_000 })
     try {
-      await openCardActions(card)
+      await openCardActions(page, card)
       const editButton = card.getByRole('button', { name: /Editar/i })
       await expect(editButton).toBeVisible()
       await editButton.click()
@@ -281,7 +312,7 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
       const editedName = `${transactionName} Editada`
       const editedCard = page.locator('[data-testid="transaction-card"]').filter({ hasText: editedName })
       await expect(editedCard).toHaveCount(1, { timeout: 15_000 })
-      await openCardActions(editedCard)
+      await openCardActions(page, editedCard)
       const deleteButton = editedCard.getByRole('button', { name: /Excluir/i })
       await expect(deleteButton).toBeVisible()
       await deleteButton.click()
@@ -290,7 +321,7 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
       if (!page.isClosed()) {
         const remaining = page.locator('[data-testid="transaction-card"]').filter({ hasText: marker }).first()
         if (await remaining.count().catch(() => 0)) {
-          await openCardActions(remaining).catch(() => {})
+          await openCardActions(page, remaining).catch(() => {})
           await remaining.getByRole('button', { name: /Excluir/i }).click().catch(() => {})
         }
       }
@@ -311,9 +342,6 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     expect(afterLogout.hasKeyring).toBe(true)
     expect(afterLogout.serialized).toBe(initialSerialized)
 
-    await loginForm.locator('input[type="email"]').fill(email)
-    await loginForm.locator('input[type="password"]').fill(password)
-    await loginForm.locator('button[type="submit"]').click()
     await ensureVaultUnlocked(page)
 
     const afterUnlock = await readVaultSnapshotMetadata(page)
@@ -564,7 +592,7 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     await openTransactions(page)
     const cardToRemove = page.locator('[data-testid="transaction-card"]').filter({ hasText: transactionName })
     await expect(cardToRemove).toHaveCount(1)
-    await openCardActions(cardToRemove)
+    await openCardActions(page, cardToRemove)
     await cardToRemove.getByRole('button', { name: /Excluir/i }).click()
     await expect(page.getByText(transactionName, { exact: true })).toHaveCount(0)
 
@@ -582,7 +610,7 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
 
     const restoredCard = page.locator('[data-testid="transaction-card"]').filter({ hasText: transactionName })
     await expect(restoredCard).toHaveCount(1, { timeout: 20_000 })
-    await openCardActions(restoredCard)
+    await openCardActions(page, restoredCard)
     await restoredCard.getByRole('button', { name: /Editar/i }).click()
     const restoredDialog = page.getByRole('dialog').last()
     await expect(restoredDialog.getByPlaceholder('Número da NF')).toHaveValue(fiscal.numeroNota)
@@ -671,7 +699,7 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     expect(rehydrated).toMatchObject({ hasKeyring: true, hasCache: true, hasQueue: false })
     expect(rehydrated.serialized).not.toContain(marker)
 
-    await openCardActions(syncedCard)
+    await openCardActions(page, syncedCard)
     const deleteButton = syncedCard.getByRole('button', { name: /Excluir/i })
     await expect(deleteButton).toBeVisible()
     await deleteButton.click()
