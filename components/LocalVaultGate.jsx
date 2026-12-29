@@ -84,13 +84,18 @@ export default function LocalVaultGate({ userId, children }) {
     if (event.userId !== userId) return
 
     if (event.type === 'unlocked') {
+      setPendingSetup(null)
+      setRecoverySaved(false)
       setMode('ready')
       setError('')
     } else if (event.type === 'locked') {
       operationGuard.cancelPending()
       setBusy(false)
+      setPendingSetup(null)
+      setRecoverySaved(false)
       setMode('unlock')
       setPassphrase('')
+      setConfirmPassphrase('')
       setRecoveryKey('')
       setNewPassphrase('')
       setConfirmNewPassphrase('')
