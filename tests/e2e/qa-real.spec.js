@@ -664,13 +664,23 @@ test.describe('E2E produção — somente leitura', () => {
       && violation.originalPolicy.includes("style-src 'self'")
       && !violation.originalPolicy.includes('unsafe-inline')
     )
-    expect(reportOnlyViolations.length).toBeGreaterThan(0)
+    const scriptReportOnlyViolations = reportOnlyViolations.filter(violation =>
+      violation.directive.startsWith('script-src')
+    )
+    const styleReportOnlyViolations = reportOnlyViolations.filter(violation =>
+      violation.directive.startsWith('style-src')
+    )
+    expect(scriptReportOnlyViolations.length).toBeGreaterThan(0)
+    expect(styleReportOnlyViolations).toEqual([])
+
     const enforcingPolicyViolations = violations.filter(violation => violation.disposition === 'enforce')
     if (process.env.E2E_TARGET === 'production') {
       expect(enforcingPolicyViolations).toEqual([])
     }
     console.log('CSP_REPORT_ONLY_BASELINE=' + JSON.stringify({
       reportOnlyCount: reportOnlyViolations.length,
+      reportOnlyScriptViolationCount: scriptReportOnlyViolations.length,
+      reportOnlyStyleViolationCount: styleReportOnlyViolations.length,
       reportOnlyDirectives: [...new Set(reportOnlyViolations.map(violation => violation.directive))].sort(),
       reportOnlySamples: reportOnlyViolations.slice(0, 100),
       enforcingPolicyViolationCount: enforcingPolicyViolations.length,
