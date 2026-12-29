@@ -499,19 +499,15 @@ describe('persistência IndexedDB do cofre local', () => {
     storage.setItem(cacheKey, JSON.stringify({ version: 3, state: oldState, dirty: false }))
     unlockLocalVaultSession({ userId: USER_ID, dataKey: key, idleTimeoutMs: 60_000 })
 
-    const result = await migrateLegacyLocalStorageToVault({
+    await expect(migrateLegacyLocalStorageToVault({
       userId: USER_ID, keyring, dataKey: key, storage, indexedDBApi,
-    })
+    })).rejects.toThrow(/diverge do cofre/i)
 
-    expect(result.alreadyPresent).toBe(true)
-    expect(result.cleanupPending).toBe(true)
-    expect(result.warning).toMatch(/diverge do cofre/i)
-    expect(result.legacyKeysRemoved).toEqual([])
     expect(storage.getItem(cacheKey)).not.toBeNull()
     expect((await readLocalVaultSnapshot(USER_ID, { indexedDBApi })).userId).toBe(USER_ID)
   })
 
-  it('não bloqueia cofre existente por dados antigos sem identificação de conta', async () => {
+  it('bloqueia a abertura se houver dados antigos sem identificação de conta', async () => {
     const storage = new MemoryStorage()
     const unscopedState = [{ id: 'legacy-global-after-migration', valor: 777 }]
     storage.setItem('pj_tx2', JSON.stringify(unscopedState))
@@ -522,12 +518,10 @@ describe('persistência IndexedDB do cofre local', () => {
       queueEnvelope: null,
     }, { indexedDBApi })
 
-    const result = await migrateLegacyLocalStorageToVault({
+    await expect(migrateLegacyLocalStorageToVault({
       userId: USER_ID, keyring, dataKey: key, storage, indexedDBApi,
-    })
+    })).rejects.toThrow(/sem identificação de conta/i)
 
-    expect(result.cleanupPending).toBe(true)
-    expect(result.warning).toMatch(/sem identificação de conta/i)
     expect(storage.getItem('pj_tx2')).toBe(JSON.stringify(unscopedState))
     expect((await readLocalVaultSnapshot(USER_ID, { indexedDBApi })).userId).toBe(USER_ID)
   })
