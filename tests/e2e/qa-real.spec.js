@@ -136,7 +136,22 @@ async function getBrowserState(page) {
 
 const vaultPassphrase = process.env.E2E_QA_VAULT_PASSPHRASE || 'E2E QA local vault phrase 2026'
 
+async function signInReadOnlyIfNeeded(page) {
+  const authForm = page.locator('form').filter({ has: page.locator('input[type="email"]') })
+  if (!(await authForm.isVisible().catch(() => false))) return
+
+  await expect(authForm.locator('input[type="email"]')).toBeVisible({ timeout: 15_000 })
+  await authForm.locator('input[type="email"]').fill(email)
+  await authForm.locator('input[type="password"]').fill(password)
+  await authForm.locator('button[type="submit"]').click()
+  await expect(authForm).toBeHidden({
+    timeout: 30_000,
+    message: 'A autenticação read-only do Supabase QA deve concluir antes de verificar o cofre.',
+  })
+}
+
 async function ensureVaultUnlocked(page) {
+  await signInReadOnlyIfNeeded(page)
   const gateTitle = page.getByRole('heading', { name: 'Cofre financeiro local' })
   const signOut = page.getByRole('button', { name: /^Sair$/i })
   const setupHeading = page.getByRole('heading', { name: 'Configure seu cofre' })
