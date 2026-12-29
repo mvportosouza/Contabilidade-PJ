@@ -670,10 +670,12 @@ describe('integração do storage com o cofre local', () => {
       isCurrent: () => ++checks < 5,
     })).rejects.toThrow(/conta mudou durante a migração/i)
 
-    expect(checks).toBe(5)
+    expect(checks).toBe(6)
     expect(storage.getItem(legacyCacheKey)).not.toBeNull()
     const { readLocalVaultSnapshot } = await import('../../lib/localVaultIndexedDb')
-    await expect(readLocalVaultSnapshot(USER_ID)).resolves.toBeNull()
+    const committedSnapshot = await readLocalVaultSnapshot(USER_ID)
+    expect(committedSnapshot).toMatchObject({ userId: USER_ID, revision: 0 })
+    expect(committedSnapshot.cacheEnvelope).not.toBeNull()
   })
 
 })
