@@ -590,14 +590,33 @@ describe('persistência IndexedDB do cofre local', () => {
     expect((await readLocalVaultSnapshot(USER_ID, { indexedDBApi })).userId).toBe(USER_ID)
   })
 
-  it('mantém o cofre existente acessível e preserva dados antigos sem identificação de conta', async () => {
+  it('mantém o cofre acessível, remove cópias vinculadas e preserva dados globais sem identificação', async () => {
     const storage = new MemoryStorage()
     const unscopedState = [{ id: 'legacy-global-after-migration', valor: 777 }]
+    const scopedState = { pj_tx2: [{ id: 'legacy-scoped-equal-to-vault', valor: 450 }] }
+    const cacheKey = `pj_app_state_cache_v3_${USER_ID}`
+    const cachePayload = {
+      state: scopedState,
+      remoteUpdatedAt: null,
+      localUpdatedAt: null,
+      dirty: false,
+    }
+    const cacheEnvelope = await encryptLocalVaultPayload({
+      payload: cachePayload,
+      key,
+      userId: USER_ID,
+      recordType: 'cache',
+    })
     storage.setItem('pj_tx2', JSON.stringify(unscopedState))
+    storage.setItem(cacheKey, JSON.stringify({
+      version: 3,
+      state: scopedState,
+      dirty: false,
+    }))
     await writeLocalVaultSnapshot({
       userId: USER_ID,
       keyring,
-      cacheEnvelope: null,
+      cacheEnvelope,
       queueEnvelope: null,
     }, { indexedDBApi })
 
@@ -608,7 +627,8 @@ describe('persistência IndexedDB do cofre local', () => {
     expect(result.alreadyPresent).toBe(true)
     expect(result.cleanupPending).toBe(true)
     expect(result.warning).toMatch(/sem identificação de conta/i)
-    expect(result.legacyKeysRemoved).toEqual([])
+    expect(result.legacyKeysRemoved).toEqual([cacheKey])
+    expect(storage.getItem(cacheKey)).toBeNull()
     expect(storage.getItem('pj_tx2')).toBe(JSON.stringify(unscopedState))
     expect((await readLocalVaultSnapshot(USER_ID, { indexedDBApi })).userId).toBe(USER_ID)
   })
