@@ -221,7 +221,9 @@ export default function LocalVaultGate({ userId, children }) {
       })
       assertOperationCurrent(operation)
       finishUnlock(dataKey, operation)
-      if (cleanup.legacyKeysRemoved?.length) {
+      if (cleanup.cleanupPending) {
+        setNotice(cleanup.warning || 'Cofre desbloqueado. Algumas cópias antigas foram preservadas para revisão.')
+      } else if (cleanup.legacyKeysRemoved?.length) {
         setNotice('Cofre desbloqueado. Cópias antigas verificadas foram removidas com segurança.')
       }
     } catch (cause) {
