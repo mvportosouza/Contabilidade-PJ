@@ -218,12 +218,10 @@ export default function LocalVaultGate({ userId, children }) {
         recoveryKey: recoveryKey.trim(),
         newPassphrase,
       })
-      const latestSnapshot = await readLocalVaultSnapshot(userId)
-      if (!latestSnapshot) throw new Error('O cofre local não foi encontrado neste dispositivo.')
-
-      await replaceVaultKeyring(userId, recovered.keyring)
+      const expectedRevision = Number.isSafeInteger(snapshot.revision) ? snapshot.revision : 0
+      const updatedSnapshot = await replaceVaultKeyring(userId, recovered.keyring, { expectedRevision })
       finishUnlock(recovered.dataKey)
-      setSnapshot({ ...latestSnapshot, keyring: recovered.keyring })
+      setSnapshot(updatedSnapshot)
       setNotice('Acesso recuperado. Sua nova frase-senha foi salva e a chave de recuperação continua válida.')
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Não foi possível recuperar o cofre.')

@@ -8,7 +8,7 @@ import {
   deleteLocalVaultSnapshot,
 } from '../../lib/localVaultIndexedDb'
 import { migrateLegacyLocalStorageToVault } from '../../lib/localVaultMigration'
-import { readVaultCache, readVaultQueue, writeVaultState } from '../../lib/localVaultStorageAdapter'
+import { readVaultCache, readVaultQueue, replaceVaultKeyring, writeVaultState } from '../../lib/localVaultStorageAdapter'
 import { lockLocalVaultSession, unlockLocalVaultSession } from '../../lib/localVaultSession'
 
 const USER_ID = '11111111-1111-4111-8111-111111111111'
@@ -272,6 +272,32 @@ describe('persistência IndexedDB do cofre local', () => {
     expect(stored.revision).toBe(1)
     expect(stored.cacheEnvelope).toEqual(nextCache)
     expect(stored.queueEnvelope).toEqual(initialQueue)
+  })
+
+  it('recusa uma recuperação baseada em keyring antigo se outra aba já o atualizou', async () => {
+    await writeLocalVaultSnapshot({ userId: USER_ID, keyring }, { indexedDBApi })
+    const originalSnapshot = await readLocalVaultSnapshot(USER_ID, { indexedDBApi })
+    const expectedRevision = Number.isSafeInteger(originalSnapshot.revision) ? originalSnapshot.revision : 0
+
+    const concurrentKeyring = {
+      ...createKeyring(),
+      kdfDescriptor: { ...createKeyring().kdfDescriptor, salt: 'CCCCCCCCCCCCCCCCCCCCCC==' },
+    }
+    await patchLocalVaultSnapshot(USER_ID, { keyring: concurrentKeyring }, {
+      indexedDBApi,
+      expectedRevision,
+    })
+
+    const staleRecoveryKeyring = {
+      ...createKeyring(),
+      kdfDescriptor: { ...createKeyring().kdfDescriptor, salt: 'DDDDDDDDDDDDDDDDDDDDDD==' },
+    }
+    await expect(replaceVaultKeyring(USER_ID, staleRecoveryKeyring, { expectedRevision }))
+      .rejects.toMatchObject({ code: 'LOCAL_VAULT_REVISION_CONFLICT' })
+
+    const stored = await readLocalVaultSnapshot(USER_ID, { indexedDBApi })
+    expect(stored.revision).toBe(expectedRevision + 1)
+    expect(stored.keyring).toEqual(concurrentKeyring)
   })
 
   it('não substitui um keyring existente ao tentar inicializar o mesmo usuário novamente', async () => {
