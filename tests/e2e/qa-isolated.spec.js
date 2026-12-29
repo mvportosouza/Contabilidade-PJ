@@ -189,11 +189,28 @@ async function openNewRevenue(page) {
   return dialog
 }
 
-async function fillRevenueForm(dialog, name, amount) {
+async function fillRevenueForm(page, dialog, name, amount) {
   await dialog.getByPlaceholder('Ex: Clínica OralMax').fill(name)
   await dialog.locator('input[type="date"]').first().fill(new Date().toISOString().slice(0, 10))
   await dialog.locator('input[placeholder="0,00"]').first().fill(amount)
-  await dialog.getByRole('button', { name: 'Registrar Receita', exact: true }).click()
+
+  const card = page.locator('[data-testid="transaction-card"]').filter({ hasText: name })
+  const submit = dialog.getByRole('button', { name: 'Registrar Receita', exact: true })
+  const click = submit.click({ timeout: 8_000 }).catch(async error => {
+    // Saving closes the modal after persistence. Some Chromium runs report the
+    // click target detached while React removes that modal; accept that only
+    // when the exact newly-created transaction is visible and the dialog closed.
+    const saved = await card.count().catch(() => 0)
+    const closed = await dialog.isHidden().catch(() => false)
+    if (saved === 1 && closed) return
+    throw error
+  })
+
+  await Promise.all([
+    click,
+    expect(card).toHaveCount(1, { timeout: 20_000 }),
+    expect(dialog).toBeHidden({ timeout: 20_000 }),
+  ])
 }
 
 async function openCardActions(card) {
@@ -305,7 +322,7 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     for (let index = 0; index < 2; index += 1) {
       const marker = `E2E QA SESSION ${Date.now()} ${index}`
       const dialog = await openNewRevenue(page)
-      await fillRevenueForm(dialog, marker, String(1000 + index))
+      await fillRevenueForm(page, dialog, marker, String(1000 + index))
       await expect(page.locator('[data-testid="transaction-card"]').filter({ hasText: marker }))
         .toHaveCount(1, { timeout: 15_000 })
       await expect(page.getByRole('heading', { name: 'Cofre financeiro local' })).toBeHidden()
@@ -446,20 +463,50 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     await fillRevenueForm(dialog, transactionName, '12345')
     await dialog.getByPlaceholder('Descreva o serviço prestado e o período correspondente')
       .fill(fiscal.descricaoServico)
-    await dialog.getByText('✅ Sim', { exact: true }).first().click()
+    const clickToggleAndConfirm = async (locator, expectedBorderColor = 'rgb(39, 174, 96)') => {
+      const click = locator.click({ timeout: 8_000 }).catch(async error => {
+        // A React state update may replace a toggle during the click. Ignore
+        // the detached-target result only when the requested state is visible.
+        const current = locator
+        if (await current.isVisible().catch(() => false)
+          && await current.evaluate(element => getComputedStyle(element).borderTopColor).catch(() => '') === expectedBorderColor) {
+          return
+        }
+        throw error
+      })
+      await Promise.all([
+        click,
+        expect.poll(
+          () => locator.evaluate(element => getComputedStyle(element).borderTopColor).catch(() => ''),
+          { timeout: 8_000 },
+        ).toBe(expectedBorderColor),
+      ])
+    }
+
+    await clickToggleAndConfirm(dialog.getByText('✅ Sim', { exact: true }).first())
     await dialog.getByText('Informar desconto', { exact: true }).click()
     await dialog.locator('select').last().selectOption('percentual')
     await dialog.getByPlaceholder('0,00%').fill(fiscal.descontoValor)
-    await dialog.getByText('✅ Sim', { exact: true }).nth(1).click()
+    await clickToggleAndConfirm(dialog.getByText('✅ Sim', { exact: true }).nth(1))
     await dialog.getByText('✅ Emitida', { exact: true }).click()
     await dialog.getByPlaceholder('Número da NF').fill(fiscal.numeroNota)
     await dialog.locator('input[type="date"]').nth(1).fill(fiscal.dataEmissao)
     await dialog.getByPlaceholder('Ex: 2.5 ou 5').fill(fiscal.taxaISS)
-    await dialog.getByText('✅ Sim', { exact: true }).last().click()
-    await dialog.getByRole('button', { name: 'Registrar Receita', exact: true }).click()
+    await clickToggleAndConfirm(dialog.getByText('✅ Sim', { exact: true }).last())
 
     const seededCard = page.locator('[data-testid="transaction-card"]').filter({ hasText: transactionName })
-    await expect(seededCard).toHaveCount(1, { timeout: 20_000 })
+    const submit = dialog.getByRole('button', { name: 'Registrar Receita', exact: true })
+    const submitClick = submit.click({ timeout: 8_000 }).catch(async error => {
+      const saved = await seededCard.count().catch(() => 0)
+      const closed = await dialog.isHidden().catch(() => false)
+      if (saved === 1 && closed) return
+      throw error
+    })
+    await Promise.all([
+      submitClick,
+      expect(seededCard).toHaveCount(1, { timeout: 20_000 }),
+      expect(dialog).toBeHidden({ timeout: 20_000 }),
+    ])
     const seededVault = await readVaultSnapshotMetadata(page)
     expect(seededVault).toMatchObject({ schemaVersion: 1, hasKeyring: true, hasCache: true, hasQueue: false })
     expect(seededVault.serialized).not.toContain(marker)
@@ -567,10 +614,14 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     await context.setOffline(true)
     try {
       const dialog = await openNewRevenue(page)
-      await fillRevenueForm(dialog, transactionName, '9876')
+      await fillRevenueForm(page, dialog, transactionName, '9876')
       const card = page.locator('[data-testid="transaction-card"]').filter({ hasText: transactionName })
       await expect(card).toHaveCount(1, { timeout: 15_000 })
 
+      await expect.poll(
+        async () => (await readVaultSnapshotMetadata(page))?.hasQueue === true,
+        { timeout: 20_000, message: 'A gravação offline deve persistir o envelope da fila criptografada antes de prosseguir.' },
+      ).toBe(true)
       const offlineVault = await readVaultSnapshotMetadata(page)
       expect(offlineVault).toMatchObject({ hasKeyring: true, hasCache: true, hasQueue: true })
       expect(offlineVault.serialized).not.toContain(marker)
