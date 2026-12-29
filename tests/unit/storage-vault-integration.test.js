@@ -319,6 +319,55 @@ describe('integração do storage com o cofre local', () => {
     }))
   })
 
+  it('invalida uma sincronização pendente quando o cofre é bloqueado', async () => {
+    const { writeLocalVaultSnapshot, readLocalVaultSnapshot } = await import('../../lib/localVaultIndexedDb')
+    const { decryptLocalVaultPayload } = await import('../../lib/localVaultCrypto')
+    await writeLocalVaultSnapshot({ userId: USER_ID, keyring }, { indexedDBApi: globalThis.indexedDB })
+
+    const { unlockLocalVaultSession, lockLocalVaultSession } = await import('../../lib/localVaultSession')
+    unlockLocalVaultSession({ userId: USER_ID, dataKey, idleTimeoutMs: 60_000 })
+
+    const appStorage = await import('../../lib/storage')
+    await appStorage.sGet('pj_tx2')
+    await appStorage.sSet('pj_pl', { '2026-12': 321 })
+
+    Object.defineProperty(globalThis.navigator, 'onLine', {
+      configurable: true,
+      value: true,
+    })
+
+    let finishSync
+    mockSupabase.rpc.mockImplementationOnce(
+      () => new Promise(resolve => { finishSync = resolve }),
+    )
+    const sync = appStorage.syncPendingChanges()
+    await vi.waitFor(() => expect(finishSync).toBeTypeOf('function'))
+
+    lockLocalVaultSession({ userId: USER_ID, reason: 'idle-timeout' })
+    finishSync({
+      data: { status: 'saved', updated_at: '2026-12-28T18:10:00.000Z' },
+      error: null,
+    })
+
+    await expect(sync).rejects.toThrow(/cofre local foi bloqueado durante esta operação/i)
+    expect(appStorage.getStorageStatus()).toMatchObject({
+      state: 'idle',
+      dirty: false,
+      conflict: false,
+    })
+    await expect(appStorage.sGet('pj_tx2')).rejects.toThrow(/cofre local está bloqueado/i)
+
+    const snapshot = await readLocalVaultSnapshot(USER_ID)
+    expect(snapshot.queueEnvelope).not.toBeNull()
+    const queue = await decryptLocalVaultPayload({
+      envelope: snapshot.queueEnvelope,
+      key: dataKey,
+      userId: USER_ID,
+      recordType: 'sync-queue',
+    })
+    expect(queue.state.pj_pl).toEqual({ '2026-12': 321 })
+  })
+
   it('descarta o estado financeiro em memória assim que o cofre é bloqueado', async () => {
     const { encryptLocalVaultPayload } = await import('../../lib/localVaultCrypto')
     const { writeLocalVaultSnapshot } = await import('../../lib/localVaultIndexedDb')
