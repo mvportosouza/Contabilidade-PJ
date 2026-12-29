@@ -1,7 +1,8 @@
 'use client';
 import Image from "next/image";
 import { useState, useEffect, useRef, useMemo } from "react";
-import { deleteAllAppData, sGet, sSet, replaceState } from "../lib/storage";
+import { deleteAllAppData, sGet, sSet, replaceState, syncPendingChanges } from "../lib/storage";
+import { useLocalVaultControls } from "../lib/localVaultContext";
 import { normalizeExpenseCategory, normalizeExpenseTransaction, normalizeExpenseFavorite } from "../lib/expenseCategories";
 import { updatePassword, deleteAccount } from "../lib/auth";
 import { ACCOUNTING_PL_BY_MONTH, COMPANY_ACTIVITY_START_DATE, reconcileLegacyAccountingPL, reconcileNoopManualPLOverrides } from "../lib/accounting";
@@ -52,6 +53,7 @@ function createBlankEmpresa() {
 
 function App() {
   const now=new Date();
+  const localVaultControls = useLocalVaultControls();
   const [tab,setTab]=useState("dashboard");
   const [month,setMonth]=useState(now.getMonth());
   const [year,setYear]=useState(now.getFullYear());
@@ -88,6 +90,7 @@ function App() {
   const [showFavorites,setShowFavorites]=useState(false);
   const [favoriteEdit,setFavoriteEdit]=useState(null);
   const [accountActionBusy,setAccountActionBusy]=useState(false);
+  const [syncActionBusy,setSyncActionBusy]=useState(false);
   const importFileRef = useRef(null);
   const [hideVal,setHideVal]=useState(false);
   const [toast,setToast]=useState(null);
@@ -282,6 +285,23 @@ function App() {
     else delete next[plKey];
     await saveSaldoDia01(next);
     notify(v>0 ? "Saldo do dia 01 salvo!" : "Saldo do dia 01 removido.");
+  };
+
+  const syncNow = async () => {
+    if (syncActionBusy) return;
+    setSyncActionBusy(true);
+    try {
+      const synced = await syncPendingChanges();
+      if (synced) {
+        notify("Sincronização concluída. Não há alterações pendentes neste momento.", "ok");
+      } else {
+        notify("Não foi possível concluir a sincronização agora. Os dados locais foram preservados; verifique a conexão ou eventual conflito.", "warn");
+      }
+    } catch (error) {
+      notify(error?.message || "Falha ao sincronizar. Os dados locais foram preservados.", "err");
+    } finally {
+      setSyncActionBusy(false);
+    }
   };
 
   const notify=(msg,type="ok")=>{setToast({msg,type});setTimeout(()=>setToast(null),2800);};
@@ -1645,14 +1665,35 @@ const handleSubmit=async()=>{
           </div>
 
           <div style={{borderTop:`1px solid ${C.border}`,marginTop:16,paddingTop:16}}>
-            <SmLabel style={{marginBottom:10}}>Segurança</SmLabel>
+            <SmLabel style={{marginBottom:10}}>Sincronização</SmLabel>
             <button
-              onClick={()=>{setNewPassword("");setConfirmPassword("");setShowChangePassword(true);}}
-              style={{width:"100%",background:"white",border:`1px solid ${C.border}`,borderRadius:14,padding:"14px 16px",color:C.navyMid,fontFamily:"inherit",fontSize:14,fontWeight:"700",cursor:"pointer",textAlign:"left"}}
+              onClick={syncNow}
+              disabled={syncActionBusy}
+              style={{width:"100%",background:"white",border:`1px solid ${C.border}`,borderRadius:14,padding:"14px 16px",color:C.navyMid,fontFamily:"inherit",fontSize:14,fontWeight:"700",cursor:syncActionBusy?"wait":"pointer",textAlign:"left",opacity:syncActionBusy?0.65:1}}
             >
-              <div style={{fontSize:15,marginBottom:3}}>🔑 Alterar Senha</div>
-              <div style={{fontSize:11,fontWeight:"normal",color:C.muted,lineHeight:1.45}}>Defina uma nova senha para acessar sua conta.</div>
+              <div style={{fontSize:15,marginBottom:3}}>↻ {syncActionBusy?"Sincronizando…":"Sincronizar agora"}</div>
+              <div style={{fontSize:11,fontWeight:"normal",color:C.muted,lineHeight:1.45}}>A sincronização já é automática; use esta opção para solicitar uma verificação imediata dos dados pendentes.</div>
             </button>
+          </div>
+
+          <div style={{borderTop:`1px solid ${C.border}`,marginTop:16,paddingTop:16}}>
+            <SmLabel style={{marginBottom:10}}>Segurança</SmLabel>
+            <div style={{display:"grid",gap:10}}>
+              <button
+                onClick={()=>{setShowSettings(false);localVaultControls?.openPassphraseChange?.();}}
+                style={{width:"100%",background:"white",border:`1px solid ${C.border}`,borderRadius:14,padding:"14px 16px",color:C.navyMid,fontFamily:"inherit",fontSize:14,fontWeight:"700",cursor:"pointer",textAlign:"left"}}
+              >
+                <div style={{fontSize:15,marginBottom:3}}>🔐 Alterar frase-senha do cofre local</div>
+                <div style={{fontSize:11,fontWeight:"normal",color:C.muted,lineHeight:1.45}}>Trocar a frase-senha deste dispositivo sem alterar a senha da conta ou a chave de recuperação.</div>
+              </button>
+              <button
+                onClick={()=>{setNewPassword("");setConfirmPassword("");setShowChangePassword(true);}}
+                style={{width:"100%",background:"white",border:`1px solid ${C.border}`,borderRadius:14,padding:"14px 16px",color:C.navyMid,fontFamily:"inherit",fontSize:14,fontWeight:"700",cursor:"pointer",textAlign:"left"}}
+              >
+                <div style={{fontSize:15,marginBottom:3}}>🔑 Alterar senha da conta</div>
+                <div style={{fontSize:11,fontWeight:"normal",color:C.muted,lineHeight:1.45}}>Defina uma nova senha para entrar na sua conta.</div>
+              </button>
+            </div>
           </div>
 
           <input
