@@ -320,7 +320,13 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
   test('recuperação por chave — migrações e nova frase-senha são validadas antes de desbloquear', async ({ browser }) => {
     // Use a fresh browser profile so the test creates a synthetic device-local
     // vault and can safely retain the one-time recovery key only in test memory.
-    const context = await browser.newContext()
+    const context = await browser.newContext({
+      baseURL: process.env.E2E_BASE_URL,
+      extraHTTPHeaders: {
+        'x-vercel-protection-bypass': process.env.VERCEL_AUTOMATION_BYPASS_SECRET,
+        'x-vercel-set-bypass-cookie': 'true',
+      },
+    })
     try {
       const page = await context.newPage()
       const observedSupabaseHosts = new Set()
