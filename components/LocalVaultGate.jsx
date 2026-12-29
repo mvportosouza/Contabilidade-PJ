@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { createLocalVaultOperationGuard } from '../lib/localVaultOperationGuard'
 import {
   createLocalVaultKeyring,
@@ -30,9 +30,7 @@ export default function LocalVaultGate({ userId, children }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const operationGuardRef = useRef(null)
-  if (!operationGuardRef.current) operationGuardRef.current = createLocalVaultOperationGuard(userId)
-  const operationGuard = operationGuardRef.current
+  const [operationGuard] = useState(() => createLocalVaultOperationGuard(userId))
   const beginOperation = () => operationGuard.begin()
   const isOperationCurrent = operation => operationGuard.isCurrent(operation)
   const assertOperationCurrent = operation => {
