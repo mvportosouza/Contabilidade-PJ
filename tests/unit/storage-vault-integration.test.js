@@ -319,6 +319,75 @@ describe('integração do storage com o cofre local', () => {
     }))
   })
 
+  it('não apaga uma fila mais nova gravada enquanto a sincronização anterior está em andamento', async () => {
+    const { writeLocalVaultSnapshot, readLocalVaultSnapshot } = await import('../../lib/localVaultIndexedDb')
+    const { decryptLocalVaultPayload } = await import('../../lib/localVaultCrypto')
+    await writeLocalVaultSnapshot({ userId: USER_ID, keyring }, { indexedDBApi: globalThis.indexedDB })
+
+    const { unlockLocalVaultSession } = await import('../../lib/localVaultSession')
+    unlockLocalVaultSession({ userId: USER_ID, dataKey, idleTimeoutMs: 60_000 })
+
+    const appStorage = await import('../../lib/storage')
+    await appStorage.sGet('pj_tx2')
+    await appStorage.sSet('pj_pl', { '2026-12': 100 })
+
+    Object.defineProperty(globalThis.navigator, 'onLine', {
+      configurable: true,
+      value: true,
+    })
+
+    let finishFirstSync
+    mockSupabase.rpc
+      .mockImplementationOnce(() => new Promise(resolve => { finishFirstSync = resolve }))
+      .mockResolvedValueOnce({
+        data: { status: 'saved', updated_at: '2026-12-28T18:05:00.000Z' },
+        error: null,
+      })
+
+    const firstSync = appStorage.syncPendingChanges()
+    await vi.waitFor(() => expect(finishFirstSync).toBeTypeOf('function'))
+
+    const firstSnapshot = await readLocalVaultSnapshot(USER_ID)
+    const newerSave = appStorage.sSet('pj_plm', { '2026-12': 250 })
+
+    await vi.waitFor(async () => {
+      const snapshot = await readLocalVaultSnapshot(USER_ID)
+      expect(snapshot.revision).toBe(firstSnapshot.revision + 1)
+      const queue = await decryptLocalVaultPayload({
+        envelope: snapshot.queueEnvelope,
+        key: dataKey,
+        userId: USER_ID,
+        recordType: 'sync-queue',
+      })
+      expect(queue.state.pj_plm).toEqual({ '2026-12': 250 })
+    })
+
+    finishFirstSync({
+      data: { status: 'saved', updated_at: '2026-12-28T18:03:00.000Z' },
+      error: null,
+    })
+
+    await expect(firstSync).resolves.toBe(false)
+    await expect(newerSave).resolves.toBeUndefined()
+    expect(mockSupabase.rpc).toHaveBeenCalledTimes(2)
+    expect(mockSupabase.rpc.mock.calls[1][1].p_state).toEqual(expect.objectContaining({
+      pj_pl: { '2026-12': 100 },
+      pj_plm: { '2026-12': 250 },
+    }))
+
+    const finalSnapshot = await readLocalVaultSnapshot(USER_ID)
+    expect(finalSnapshot.queueEnvelope).toBeNull()
+    const finalCache = await decryptLocalVaultPayload({
+      envelope: finalSnapshot.cacheEnvelope,
+      key: dataKey,
+      userId: USER_ID,
+      recordType: 'cache',
+    })
+    expect(finalCache.dirty).toBe(false)
+    expect(finalCache.state.pj_pl).toEqual({ '2026-12': 100 })
+    expect(finalCache.state.pj_plm).toEqual({ '2026-12': 250 })
+  })
+
   it('recusa uma gravação baseada no snapshot antigo de outra aba', async () => {
     const { writeLocalVaultSnapshot, readLocalVaultSnapshot } = await import('../../lib/localVaultIndexedDb')
     await writeLocalVaultSnapshot({ userId: USER_ID, keyring }, { indexedDBApi: globalThis.indexedDB })
