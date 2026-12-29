@@ -47,10 +47,30 @@ const vaultPassphrase = process.env.E2E_QA_VAULT_PASSPHRASE || 'E2E QA local vau
 
 async function signInQaIfNeeded(page) {
   const loginForm = page.locator('form').filter({ has: page.locator('input[type="email"]') })
+  const gateTitle = page.getByRole('heading', { name: 'Cofre financeiro local' })
+  const setupHeading = page.getByRole('heading', { name: 'Configure seu cofre' })
+  const unlockHeading = page.getByRole('heading', { name: 'Desbloqueie seu cofre' })
+  const appShell = page.locator('.app-bottom-nav')
+
+  // A reload can temporarily render neither the auth form nor the vault.
+  // Wait until React mounts one of the valid states instead of treating that
+  // short transition as an already-authenticated session.
+  await expect.poll(async () => (
+    await loginForm.isVisible().catch(() => false)
+    || await gateTitle.isVisible().catch(() => false)
+    || await setupHeading.isVisible().catch(() => false)
+    || await unlockHeading.isVisible().catch(() => false)
+    || await appShell.isVisible().catch(() => false)
+  ), {
+    timeout: 30_000,
+    message: 'Após navegação/reload, a autenticação ou o cofre deve estar montado antes de continuar.',
+  }).toBe(true)
+
   if (!(await loginForm.isVisible().catch(() => false))) return
 
-  await expect(loginForm.locator('input[type="email"]')).toBeVisible({ timeout: 15_000 })
-  await loginForm.locator('input[type="email"]').fill(email)
+  const emailInput = loginForm.locator('input[type="email"]')
+  await expect(emailInput).toBeEnabled({ timeout: 15_000 })
+  await emailInput.fill(email)
   await loginForm.locator('input[type="password"]').fill(password)
   await loginForm.locator('button[type="submit"]').click()
   await expect(loginForm).toBeHidden({
