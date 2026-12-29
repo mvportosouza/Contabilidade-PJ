@@ -3,6 +3,8 @@ import { encryptLocalVaultPayload, decryptLocalVaultPayload } from '../../lib/lo
 import {
   readLocalVaultSnapshot,
   writeLocalVaultSnapshot,
+  createLocalVaultSnapshot,
+  patchLocalVaultSnapshot,
   deleteLocalVaultSnapshot,
 } from '../../lib/localVaultIndexedDb'
 import { migrateLegacyLocalStorageToVault } from '../../lib/localVaultMigration'
@@ -44,6 +46,12 @@ class FakeTransaction {
           this.options.failNextPut = false
           throw new Error('Synthetic IndexedDB write failure')
         }
+        this.records.set(value.userId, clone(value))
+        return value.userId
+      }),
+      add: value => this.request(() => {
+        if (this.mode !== 'readwrite') throw new Error('Readonly transaction')
+        if (this.records.has(value.userId)) throw new Error('ConstraintError')
         this.records.set(value.userId, clone(value))
         return value.userId
       }),
@@ -223,6 +231,45 @@ describe('persistência IndexedDB do cofre local', () => {
     const stored = await readLocalVaultSnapshot(USER_ID, { indexedDBApi })
     expect(JSON.stringify(stored)).not.toContain('adapter-cache')
     expect(JSON.stringify(stored)).not.toContain('adapter-queue')
+  })
+
+  it('não substitui um keyring existente ao tentar inicializar o mesmo usuário novamente', async () => {
+    const firstKeyring = createKeyring()
+    const secondKeyring = {
+      ...createKeyring(),
+      kdfDescriptor: { ...createKeyring().kdfDescriptor, salt: 'CCCCCCCCCCCCCCCCCCCCCC==' },
+    }
+
+    await createLocalVaultSnapshot({ userId: USER_ID, keyring: firstKeyring }, { indexedDBApi })
+    await expect(createLocalVaultSnapshot({ userId: USER_ID, keyring: secondKeyring }, { indexedDBApi }))
+      .rejects.toThrow()
+
+    const stored = await readLocalVaultSnapshot(USER_ID, { indexedDBApi })
+    expect(stored.keyring).toEqual(firstKeyring)
+  })
+
+  it('atualiza cache e fila sem substituir o envelope que não participou da gravação', async () => {
+    const initialCache = await encryptLocalVaultPayload({
+      payload: { state: { pj_tx2: [{ id: 'initial-cache' }] }, dirty: true },
+      key, userId: USER_ID, recordType: 'cache',
+    })
+    const initialQueue = await encryptLocalVaultPayload({
+      payload: { state: { pj_tx2: [{ id: 'initial-queue' }] }, baseUpdatedAt: null },
+      key, userId: USER_ID, recordType: 'sync-queue',
+    })
+    await writeLocalVaultSnapshot({
+      userId: USER_ID, keyring, cacheEnvelope: initialCache, queueEnvelope: initialQueue,
+    }, { indexedDBApi })
+
+    const nextCache = await encryptLocalVaultPayload({
+      payload: { state: { pj_tx2: [{ id: 'next-cache' }] }, dirty: true },
+      key, userId: USER_ID, recordType: 'cache',
+    })
+    await patchLocalVaultSnapshot(USER_ID, { cacheEnvelope: nextCache }, { indexedDBApi })
+
+    const stored = await readLocalVaultSnapshot(USER_ID, { indexedDBApi })
+    expect(stored.cacheEnvelope).toEqual(nextCache)
+    expect(stored.queueEnvelope).toEqual(initialQueue)
   })
 
   it('isola registros de usuários e permite exclusão individual', async () => {

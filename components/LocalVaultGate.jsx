@@ -12,10 +12,8 @@ import {
   subscribeLocalVaultSession,
   unlockLocalVaultSession,
 } from '../lib/localVaultSession'
-import {
-  readLocalVaultSnapshot,
-  writeLocalVaultSnapshot,
-} from '../lib/localVaultIndexedDb'
+import { readLocalVaultSnapshot } from '../lib/localVaultIndexedDb'
+import { replaceVaultKeyring } from '../lib/localVaultStorageAdapter'
 import { syncPendingChanges } from '../lib/storage'
 
 export default function LocalVaultGate({ userId, children }) {
@@ -223,11 +221,7 @@ export default function LocalVaultGate({ userId, children }) {
       const latestSnapshot = await readLocalVaultSnapshot(userId)
       if (!latestSnapshot) throw new Error('O cofre local não foi encontrado neste dispositivo.')
 
-      await writeLocalVaultSnapshot({
-        ...latestSnapshot,
-        keyring: recovered.keyring,
-        updatedAt: new Date().toISOString(),
-      })
+      await replaceVaultKeyring(userId, recovered.keyring)
       finishUnlock(recovered.dataKey)
       setSnapshot({ ...latestSnapshot, keyring: recovered.keyring })
       setNotice('Acesso recuperado. Sua nova frase-senha foi salva e a chave de recuperação continua válida.')
