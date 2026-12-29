@@ -724,6 +724,9 @@ const styles = {
     right: 12,
     bottom: 88,
     zIndex: 9999,
+    // The status banner is informational; only its explicit resolution
+    // actions should intercept input. This keeps underlying app controls usable.
+    pointerEvents: 'none',
     background: '#0F1E35',
     color: '#fff',
     borderRadius: 14,
@@ -754,6 +757,7 @@ const styles = {
 
   storageActions: {
     display: 'flex',
+    pointerEvents: 'auto',
     justifyContent: 'flex-end',
     gap: 8,
     marginTop: 9,
