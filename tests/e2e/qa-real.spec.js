@@ -552,7 +552,9 @@ test.describe('E2E produção — somente leitura', () => {
     await page.getByRole('button', { name: 'Configurações' }).click()
     await expect(page.getByText('⭐ Favoritos', { exact: true })).toBeVisible()
     await expect(page.getByText('📤 Exportar dados', { exact: true })).toBeVisible()
-    await expect(page.getByText('🔑 Alterar Senha', { exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Sincronizar agora' })).toBeVisible()
+    await expect(page.getByRole('button', { name: /Alterar frase-senha do cofre local/ })).toBeVisible()
+    await expect(page.getByRole('button', { name: /Alterar senha da conta/ })).toBeVisible()
     await page.getByRole('button', { name: '✕' }).click()
   })
 
