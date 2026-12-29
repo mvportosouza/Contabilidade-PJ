@@ -495,6 +495,40 @@ describe('persistência IndexedDB do cofre local', () => {
     expect(storage.getItem(queueKey)).not.toBeNull()
   })
 
+  it('não remove cache legado alterado por outra aba durante a migração', async () => {
+    const cacheKey = `pj_app_state_cache_v3_${USER_ID}`
+    const original = JSON.stringify({
+      version: 3,
+      state: { pj_tx2: [{ id: 'legacy-original', valor: 100 }] },
+      dirty: false,
+    })
+    const newer = JSON.stringify({
+      version: 3,
+      state: { pj_tx2: [{ id: 'legacy-newer-from-another-tab', valor: 200 }] },
+      dirty: true,
+    })
+    let cacheReads = 0
+    const storage = new MemoryStorage()
+    storage.setItem(cacheKey, original)
+    const getItem = storage.getItem.bind(storage)
+    storage.getItem = key => {
+      if (key === cacheKey) {
+        cacheReads += 1
+        if (cacheReads === 2) storage.setItem(cacheKey, newer)
+      }
+      return getItem(key)
+    }
+
+    await expect(migrateLegacyLocalStorageToVault({
+      userId: USER_ID, keyring, dataKey: key, storage, indexedDBApi,
+    })).rejects.toThrow(/mudou durante a migração/i)
+
+    expect(storage.getItem(cacheKey)).toBe(newer)
+    const stored = await readLocalVaultSnapshot(USER_ID, { indexedDBApi })
+    expect(stored).toMatchObject({ userId: USER_ID, revision: 0 })
+    expect(stored.cacheEnvelope).not.toBeNull()
+  })
+
   it('preserva o snapshot criptografado se a operação for cancelada após o commit', async () => {
     const storage = new MemoryStorage()
     const cacheKey = `pj_app_state_cache_v3_${USER_ID}`
