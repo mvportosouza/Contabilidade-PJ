@@ -23,7 +23,8 @@ const connectSrc = supabaseUrl
 
 // Argon2id compiles WASM in a dedicated Worker. wasm-unsafe-eval permits
 // WebAssembly compilation only; it does not enable JavaScript eval().
-const cspScriptSrc = "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'"
+const cspScriptSrc = "script-src 'self' 'wasm-unsafe-eval'"
+const cspReportOnlyScriptSrc = "script-src 'self' https://vercel.live"
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -51,10 +52,10 @@ const nextConfig = {
               "object-src 'none'",
               "frame-ancestors 'none'",
               "form-action 'self'",
-              "script-src 'self'",
+              cspReportOnlyScriptSrc,
               "style-src 'self'",
               "style-src-elem 'self'",
-              "style-src-attr 'unsafe-inline'",
+              "style-src-attr 'none'",
               "img-src 'self' data: blob:",
               "font-src 'self' data:",
               connectSrc,
@@ -74,6 +75,8 @@ const nextConfig = {
               "form-action 'self'",
               cspScriptSrc,
               "style-src 'self'",
+              "style-src-elem 'self'",
+              "style-src-attr 'none'",
               "img-src 'self' data: blob:",
               "font-src 'self' data:",
               connectSrc,
