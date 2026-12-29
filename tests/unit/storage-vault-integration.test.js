@@ -319,6 +319,48 @@ describe('integração do storage com o cofre local', () => {
     }))
   })
 
+  it('descarta o estado financeiro em memória assim que o cofre é bloqueado', async () => {
+    const { encryptLocalVaultPayload } = await import('../../lib/localVaultCrypto')
+    const { writeLocalVaultSnapshot } = await import('../../lib/localVaultIndexedDb')
+    const cachedState = {
+      pj_tx2: [{ id: 'memory-only-sensitive', tipo: 'receita', valor: 9876 }],
+      pj_favs2: [], pj_pl: {}, pj_plm: {}, pj_ctb: {}, pj_irrf: {},
+      pj_das_paid: {}, pj_socios: [], pj_empresa: {},
+    }
+    const cacheEnvelope = await encryptLocalVaultPayload({
+      payload: {
+        version: 3,
+        state: cachedState,
+        remoteUpdatedAt: UPDATED_AT,
+        localUpdatedAt: UPDATED_AT,
+        dirty: false,
+      },
+      key: dataKey,
+      userId: USER_ID,
+      recordType: 'cache',
+    })
+    await writeLocalVaultSnapshot({
+      userId: USER_ID,
+      keyring,
+      cacheEnvelope,
+    }, { indexedDBApi: globalThis.indexedDB })
+
+    const { unlockLocalVaultSession, lockLocalVaultSession } = await import('../../lib/localVaultSession')
+    unlockLocalVaultSession({ userId: USER_ID, dataKey, idleTimeoutMs: 60_000 })
+    const appStorage = await import('../../lib/storage')
+
+    expect(await appStorage.sGet('pj_tx2')).toEqual(cachedState.pj_tx2)
+
+    lockLocalVaultSession({ userId: USER_ID, reason: 'idle-timeout' })
+
+    await expect(appStorage.sGet('pj_tx2')).rejects.toThrow(/cofre local está bloqueado/i)
+    expect(appStorage.getStorageStatus()).toMatchObject({
+      state: 'idle',
+      dirty: false,
+      conflict: false,
+    })
+  })
+
   it('preserva uma fila mais nova e sinaliza conflito se a sincronização anterior já foi aceita na nuvem', async () => {
     const { writeLocalVaultSnapshot, readLocalVaultSnapshot } = await import('../../lib/localVaultIndexedDb')
     const { decryptLocalVaultPayload } = await import('../../lib/localVaultCrypto')
