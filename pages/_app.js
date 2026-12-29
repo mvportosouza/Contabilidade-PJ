@@ -1,4 +1,6 @@
 import { logger } from '../lib/logger'
+import '../styles/app-global.css'
+import '../styles/app-print.css'
 import Head from 'next/head'
 import { useEffect } from 'react'
 import ErrorBoundary from '../components/ErrorBoundary'
@@ -38,14 +40,6 @@ export default function MyApp({ Component, pageProps }) {
         <link rel="manifest" href="/manifest.json" />
         <link rel="apple-touch-icon" href="/icon-192.png" />
         <title>Marcus Vinícius Porto Souza LTDA</title>
-        <style>{`
-          * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-          html, body { margin: 0; padding: 0; background: #F2F0ED; font-family: Georgia, serif; }
-          body { min-height: 100vh; }
-          select option { background: #1A3055; color: white; }
-          input[type="date"]::-webkit-calendar-picker-indicator { opacity: .6; }
-          button, input, select, textarea { -webkit-appearance: none; }
-        `}</style>
       </Head>
       <ErrorBoundary>
         <Component {...pageProps} />
