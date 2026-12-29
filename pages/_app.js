@@ -1,6 +1,5 @@
 import { logger } from '../lib/logger'
-import '../styles/app-global.css'
-import '../styles/app-print.css'
+import '../styles/app-hardening.css'
 import Head from 'next/head'
 import { useEffect } from 'react'
 import ErrorBoundary from '../components/ErrorBoundary'
