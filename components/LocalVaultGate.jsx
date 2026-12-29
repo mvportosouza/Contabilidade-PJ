@@ -318,7 +318,26 @@ export default function LocalVaultGate({ userId, children }) {
     }
   }
 
-  if (mode === 'ready') return children
+  if (mode === 'ready') {
+    return (
+      <>
+        {children}
+        {notice ? (
+          <div role="status" aria-live="polite" style={styles.noticeBanner}>
+            <span>{notice}</span>
+            <button
+              type="button"
+              aria-label="Fechar aviso do cofre"
+              onClick={() => setNotice('')}
+              style={styles.noticeDismiss}
+            >
+              ×
+            </button>
+          </div>
+        ) : null}
+      </>
+    )
+  }
 
   const inputStyle = {
     width: '100%',
@@ -530,6 +549,36 @@ export default function LocalVaultGate({ userId, children }) {
 }
 
 const styles = {
+  noticeBanner: {
+    position: 'fixed',
+    top: 12,
+    left: 12,
+    right: 12,
+    zIndex: 10001,
+    display: 'flex',
+    alignItems: 'flex-start',
+    gap: 12,
+    padding: '11px 40px 11px 13px',
+    border: '1px solid #D8B66E',
+    borderRadius: 12,
+    background: '#FFF4D6',
+    color: '#5B441A',
+    boxShadow: '0 8px 24px rgba(15,30,53,.14)',
+    fontFamily: 'Arial,sans-serif',
+    fontSize: 12,
+    lineHeight: 1.4,
+  },
+  noticeDismiss: {
+    position: 'absolute',
+    top: 5,
+    right: 8,
+    border: 0,
+    background: 'transparent',
+    color: '#5B441A',
+    fontSize: 22,
+    lineHeight: 1,
+    cursor: 'pointer',
+  },
   page: {
     minHeight: '100vh',
     display: 'grid',
