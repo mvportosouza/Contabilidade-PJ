@@ -20,6 +20,7 @@ on:
 
 permissions:
   contents: read
+  deployments: read
 
 concurrency:
   group: e2e-qa-isolated
@@ -46,6 +47,7 @@ jobs:
           E2E_QA_BACKEND_ID: ${{ vars.E2E_QA_BACKEND_ID }}
           E2E_QA_EXPECTED_BACKEND_ID: ${{ vars.E2E_QA_EXPECTED_BACKEND_ID }}
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          GITHUB_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
@@ -72,7 +74,7 @@ jobs:
           const hostname = url.hostname.toLowerCase()
           const branch = process.env.GITHUB_REF
           const qaHost = 'contabilidade-pj-git-qa-mvportosouza.vercel.app'
-          const integrationPreviewHost = /^contabilidade-pj-git-security-vault-idb-mig-[a-z0-9-]+-mvportosouza\.vercel\.app$/
+          const integrationPreviewHost = /^contabilidade-[a-z0-9-]+-mvportosouza\.vercel\.app$/
           const productionHosts = new Set([
             'contabilidade-pj.vercel.app',
             'contabilidade-pj-mvportosouza.vercel.app',
@@ -92,11 +94,98 @@ jobs:
           if (process.env.E2E_QA_BACKEND_ID !== approvedBackendId || process.env.E2E_QA_EXPECTED_BACKEND_ID !== approvedBackendId) {
             throw new Error('BLOQUEADO: identificador não corresponde ao projeto Supabase QA aprovado.')
           }
+
+          // A permitted hostname is not proof that it belongs to the requested commit.
+          // Resolve the supplied URL through GitHub deployment records and require
+          // a successful non-production deployment for the exact workflow SHA.
+          const repository = process.env.GITHUB_REPOSITORY
+          const expectedSha = process.env.E2E_QA_EXPECTED_SHA
+          const apiHeaders = {
+            Accept: 'application/vnd.github+json',
+            Authorization: 'Bearer ' + process.env.GITHUB_TOKEN,
+            'X-GitHub-Api-Version': '2022-11-28',
+          }
+          const deploymentsResponse = await fetch(
+            'https://api.github.com/repos/' + repository + '/deployments?sha=' + encodeURIComponent(expectedSha) + '&per_page=100',
+            { headers: apiHeaders },
+          )
+          if (!deploymentsResponse.ok) {
+            throw new Error('Não foi possível verificar os deployments GitHub do SHA esperado.')
+          }
+          const deployments = await deploymentsResponse.json()
+          let exactDeploymentFound = false
+          for (const deployment of deployments) {
+            if (
+              deployment.sha !== expectedSha
+              || deployment.production_environment === true
+              || String(deployment.environment || '').toLowerCase() === 'production'
+            ) continue
+
+            const statusResponse = await fetch(
+              'https://api.github.com/repos/' + repository + '/deployments/' + deployment.id + '/statuses?per_page=100',
+              { headers: apiHeaders },
+            )
+            if (!statusResponse.ok) {
+              throw new Error('Não foi possível verificar o status do deployment de Preview.')
+            }
+            const statuses = await statusResponse.json()
+            if (statuses.some(status => {
+              if (status.state !== 'success' || !status.environment_url) return false
+              try { return new URL(status.environment_url).origin === url.origin } catch { return false }
+            })) {
+              exactDeploymentFound = true
+              break
+            }
+          }
+          if (!exactDeploymentFound) {
+            throw new Error('BLOQUEADO: a URL informada não corresponde a um Preview concluído para o SHA exato selecionado no GitHub.')
+          }
           NODE
-          if ! curl --fail --silent --show-error --location --max-time 30             -H "x-vercel-protection-bypass: $VERCEL_AUTOMATION_BYPASS_SECRET"             -o /dev/null "$E2E_QA_BASE_URL/"; then
-            echo "::error::O Preview informado não está acessível/READY com o bypass do Vercel."
+          headers_file="$(mktemp)"
+          cookie_jar="$(mktemp)"
+          body_file="$(mktemp)"
+          response_meta="$(mktemp)"
+          trap 'rm -f "$headers_file" "$cookie_jar" "$body_file" "$response_meta"' EXIT
+
+          curl --fail --silent --show-error --location --max-redirs 10 --proto-redir '=https' \
+            --cookie "$cookie_jar" --cookie-jar "$cookie_jar" \
+            --dump-header "$headers_file" --output "$body_file" \
+            --write-out '%{http_code}\\n%{url_effective}' > "$response_meta" \
+            --header "x-vercel-protection-bypass: $VERCEL_AUTOMATION_BYPASS_SECRET" \
+            --header "x-vercel-set-bypass-cookie: true" \
+            "$E2E_QA_BASE_URL"
+
+          http_status="$(sed -n '1p' "$response_meta")"
+          final_url="$(sed -n '2p' "$response_meta")"
+          if [[ "$http_status" != "200" || ( "$final_url" != "$E2E_QA_BASE_URL" && "$final_url" != "$E2E_QA_BASE_URL/" ) ]]; then
+            echo "::error::O Preview não retornou a origem HTTPS exata esperada com HTTP 200."
             exit 1
           fi
+          if ! grep -Fq 'Marcus Vinícius Porto Souza LTDA' "$body_file"; then
+            echo "::error::A resposta não corresponde ao HTML da aplicação. O teste foi bloqueado antes de iniciar o Playwright."
+            exit 1
+          fi
+
+          response_headers="$(awk '
+            /^HTTP\\// { content_type=""; csp="" }
+            tolower($0) ~ /^content-type:/ { sub(/^[^:]*:[[:space:]]*/, ""); content_type=$0 }
+            tolower($0) ~ /^content-security-policy:/ { sub(/^[^:]*:[[:space:]]*/, ""); csp = (csp == "" ? $0 : csp " " $0) }
+            END { print content_type "\\n" csp }
+          ' "$headers_file")"
+          content_type="$(printf '%s\\n' "$response_headers" | sed -n '1p' | tr '[:upper:]' '[:lower:]')"
+          csp="$(printf '%s\\n' "$response_headers" | sed -n '2p')"
+          qa_origin="https://$E2E_QA_BACKEND_ID.supabase.co"
+          production_origin="https://qthvrxnldlttvyspnesc.supabase.co"
+
+          if [[ "$content_type" != *"text/html"* || -z "$csp" ]]; then
+            echo "::error::Content-Type/CSP do Preview não pôde ser validado. O teste foi interrompido."
+            exit 1
+          fi
+          if ! grep -Fq "$qa_origin" <<< "$csp" || grep -Fq "$production_origin" <<< "$csp"; then
+            echo "::error::BLOQUEADO: a CSP do Preview não confirma exclusivamente o backend Supabase QA."
+            exit 1
+          fi
+          echo "Preview confirmado para SHA exato e CSP exclusiva do Supabase QA."
 
       - name: Setup Node.js
         uses: actions/setup-node@v7.2.0
@@ -126,6 +215,7 @@ jobs:
           E2E_QA_PASSWORD: ${{ secrets.E2E_QA_PASSWORD }}
           E2E_QA_BACKUP_PASSWORD: ${{ secrets.E2E_QA_BACKUP_PASSWORD }}
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          E2E_QA_EXPECTED_SHA: ${{ inputs.expected_sha }}
         run: npx playwright test --config=playwright.config.js tests/e2e/qa-isolated.spec.js
 
       - name: Enviar relatório Playwright

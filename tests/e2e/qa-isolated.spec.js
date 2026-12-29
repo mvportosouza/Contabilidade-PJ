@@ -21,17 +21,20 @@ function assertQaTarget() {
   const url = new URL(configuredUrl)
   const previewMode = process.env.E2E_QA_PREVIEW_MODE === 'true'
   const suppliedHost = url.hostname.toLowerCase()
-  const approvedPreviewHost = /^contabilidade-pj-git-security-vault-idb-mig-[a-z0-9-]+-mvportosouza\.vercel\.app$/
+  const approvedPreviewHost = /^contabilidade-[a-z0-9-]+-mvportosouza\.vercel\.app$/
   const validHost = previewMode
     ? approvedPreviewHost.test(suppliedHost)
     : suppliedHost === approvedQaHost
 
-  if (url.protocol !== 'https:' || !validHost) {
+  if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash || !validHost) {
     throw new Error(previewMode
       ? 'BLOQUEADO: URL não corresponde ao Preview de integração aprovado.'
       : 'BLOQUEADO: URL de execução não corresponde ao host QA aprovado.')
   }
   if (productionHosts.has(suppliedHost)) throw new Error('BLOQUEADO: a suíte não pode operar em produção.')
+  if (previewMode && (!/^[0-9a-f]{40}$/.test(process.env.E2E_QA_EXPECTED_SHA || '') || process.env.E2E_QA_EXPECTED_SHA !== process.env.GITHUB_SHA)) {
+    throw new Error('BLOQUEADO: o SHA do Preview não corresponde à revisão do workflow.')
+  }
   if (
     process.env.E2E_QA_BACKEND_ID !== approvedQaBackendId ||
     process.env.E2E_QA_EXPECTED_BACKEND_ID !== approvedQaBackendId
