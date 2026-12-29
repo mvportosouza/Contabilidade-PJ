@@ -19,8 +19,9 @@ on:
           - "SIM — CONTA EXCLUSIVA"
 
 permissions:
+  checks: read
   contents: read
-  deployments: read
+  statuses: read
 
 concurrency:
   group: e2e-qa-isolated
@@ -95,9 +96,10 @@ jobs:
             throw new Error('BLOQUEADO: identificador não corresponde ao projeto Supabase QA aprovado.')
           }
 
-          // A permitted hostname is not proof that it belongs to the requested commit.
-          // Resolve the supplied URL through GitHub deployment records and require
-          // a successful non-production deployment for the exact workflow SHA.
+          // Vercel's Git integration reports successful Preview builds through
+          // a commit status and a check-run on the exact SHA. A manual Vercel
+          // deployment can have no GitHub Deployment API record, so do not
+          // treat an empty /deployments list as proof that the Preview is absent.
           const repository = process.env.GITHUB_REPOSITORY
           const expectedSha = process.env.E2E_QA_EXPECTED_SHA
           const apiHeaders = {
@@ -105,51 +107,60 @@ jobs:
             Authorization: 'Bearer ' + process.env.GITHUB_TOKEN,
             'X-GitHub-Api-Version': '2022-11-28',
           }
-          const deploymentsResponse = await fetch(
-            'https://api.github.com/repos/' + repository + '/deployments?sha=' + encodeURIComponent(expectedSha) + '&per_page=100',
-            { headers: apiHeaders },
-          )
-          if (!deploymentsResponse.ok) {
-            throw new Error('Não foi possível verificar os deployments GitHub do SHA esperado.')
-          }
-          const deployments = await deploymentsResponse.json()
-          let exactDeploymentFound = false
-          for (const deployment of deployments) {
-            if (
-              deployment.sha !== expectedSha
-              || deployment.production_environment === true
-              || String(deployment.environment || '').toLowerCase() === 'production'
-            ) continue
 
-            const statusResponse = await fetch(
-              'https://api.github.com/repos/' + repository + '/deployments/' + deployment.id + '/statuses?per_page=100',
+          const [checksResponse, statusResponse] = await Promise.all([
+            fetch(
+              'https://api.github.com/repos/' + repository + '/commits/' + encodeURIComponent(expectedSha) + '/check-runs?per_page=100',
               { headers: apiHeaders },
+            ),
+            fetch(
+              'https://api.github.com/repos/' + repository + '/commits/' + encodeURIComponent(expectedSha) + '/status',
+              { headers: apiHeaders },
+            ),
+          ])
+          if (!checksResponse.ok || !statusResponse.ok) {
+            throw new Error('Não foi possível verificar os checks de deployment da Vercel no GitHub.')
+          }
+
+          const checks = await checksResponse.json()
+          const combinedStatus = await statusResponse.json()
+          const vercelStatus = (combinedStatus.statuses || [])
+            .filter(item => String(item.context || '').toLowerCase() === 'vercel')
+            .sort((a, b) => new Date(b.updated_at || b.created_at).getTime() - new Date(a.updated_at || a.created_at).getTime())[0]
+
+          if (vercelStatus && ['failure', 'error'].includes(vercelStatus.state)) {
+            throw new Error('A Vercel informou falha no deployment associado ao SHA ' + expectedSha + '. Estado: ' + vercelStatus.state + '.')
+          }
+
+          const vercelCheck = (checks.check_runs || [])
+            .filter(item =>
+              item.head_sha === expectedSha
+              && item.app?.slug === 'vercel'
+              && item.name === 'Vercel Preview Comments'
+              && item.status === 'completed'
+              && item.conclusion === 'success'
             )
-            if (!statusResponse.ok) {
-              throw new Error('Não foi possível verificar o status do deployment de Preview.')
-            }
-            const statuses = await statusResponse.json()
-            const successfulStatus = statuses.find(status => status.state === 'success')
-            const candidateUrl = successfulStatus?.environment_url || deployment.environment_url
-            if (candidateUrl) {
-              try {
-                const deployedUrl = new URL(candidateUrl)
-                if (
-                  deployedUrl.protocol === 'https:'
-                  && deployedUrl.hostname.toLowerCase().endsWith('.vercel.app')
-                  && deployedUrl.origin === url.origin
-                ) {
-                  exactDeploymentFound = true
-                  break
-                }
-              } catch {
-                // Ignore malformed deployment URLs and continue checking matching records.
-              }
-            }
+            .sort((a, b) => new Date(b.started_at || b.created_at).getTime() - new Date(a.started_at || a.created_at).getTime())[0]
+
+          if (!vercelStatus || vercelStatus.state !== 'success' || !vercelCheck) {
+            throw new Error('BLOQUEADO: não existe check de Preview concluído com sucesso pela Vercel no SHA exato selecionado.')
           }
-          if (!exactDeploymentFound) {
-            throw new Error('BLOQUEADO: a URL informada não corresponde a um Preview concluído para o SHA exato selecionado no GitHub.')
+
+          const summary = vercelCheck.output?.summary || ''
+          const match = summary.match(/https:\/\/vercel\.live\/open-feedback\/([a-z0-9.-]+\.vercel\.app)(?:[/?#\\s)]|$)/i)
+          if (!match) {
+            throw new Error('BLOQUEADO: o check de Preview da Vercel não publicou o alias verificável para o SHA exato.')
           }
+
+          const verifiedPreviewOrigin = 'https://' + match[1].toLowerCase()
+          if (url.origin !== verifiedPreviewOrigin) {
+            throw new Error(
+              'A URL informada não é o alias de Preview publicado pela Vercel para este SHA. Use: ' + verifiedPreviewOrigin,
+            )
+          }
+
+          console.log('Preview confirmado pelo check oficial da Vercel para o SHA exato: ' + expectedSha)
+          console.log('Alias validado: ' + verifiedPreviewOrigin)
           NODE
           headers_file="$(mktemp)"
           cookie_jar="$(mktemp)"
