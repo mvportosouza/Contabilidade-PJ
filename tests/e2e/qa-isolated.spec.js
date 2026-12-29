@@ -385,7 +385,7 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
         { timeout: 15_000 },
       ).toBe(true)
 
-      await page.getByRole('button', { name: /^Sair$/i }).click()
+      await signOutAfterRecovery.click()
       await expect(loginForm.locator('input[type="email"]')).toBeVisible({ timeout: 15_000 })
       await loginForm.locator('input[type="email"]').fill(email)
       await loginForm.locator('input[type="password"]').fill(password)
@@ -402,7 +402,23 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
       await page.getByRole('button', { name: 'Recuperar e definir nova senha' }).click()
 
       await expect(page.locator('.app-bottom-nav')).toBeVisible({ timeout: 30_000 })
-      await expect(page.getByText(/Acesso recuperado/i)).toBeVisible()
+      const recoveryNotice = page.locator('[role="status"]').filter({ hasText: /Acesso recuperado/i })
+      await expect(recoveryNotice).toBeVisible()
+      const noticeDismiss = recoveryNotice.getByRole('button', { name: 'Fechar aviso do cofre' })
+      const signOutAfterRecovery = page.getByRole('button', { name: /^Sair$/i })
+      const [dismissBox, signOutBox] = await Promise.all([
+        noticeDismiss.boundingBox(),
+        signOutAfterRecovery.boundingBox(),
+      ])
+      expect(dismissBox).toBeTruthy()
+      expect(signOutBox).toBeTruthy()
+      expect(
+        dismissBox.x + dismissBox.width <= signOutBox.x
+        || signOutBox.x + signOutBox.width <= dismissBox.x
+        || dismissBox.y + dismissBox.height <= signOutBox.y
+        || signOutBox.y + signOutBox.height <= dismissBox.y,
+        'O botão de fechar o aviso não pode sobrepor o botão Sair.',
+      ).toBe(true)
       const recoveredVault = await readVaultSnapshotMetadata(page)
       expect(recoveredVault).toMatchObject({ hasKeyring: true })
       expect(recoveredVault.serialized).not.toContain(recoveryKey)
@@ -463,7 +479,7 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
 
     await openTransactions(page)
     const dialog = await openNewRevenue(page)
-    await fillRevenueForm(dialog, transactionName, '12345')
+    await fillRevenueForm(page, dialog, transactionName, '12345')
     await dialog.getByPlaceholder('Descreva o serviço prestado e o período correspondente')
       .fill(fiscal.descricaoServico)
     const clickToggleAndConfirm = async (locator, expectedBorderColor = 'rgb(39, 174, 96)') => {
