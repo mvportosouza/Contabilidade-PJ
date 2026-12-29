@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
+import { LocalVaultContext } from '../lib/localVaultContext'
 import { createLocalVaultOperationGuard } from '../lib/localVaultOperationGuard'
 import {
   createLocalVaultKeyring,
   unlockLocalVaultKeyringWithPassphrase,
+  rewrapLocalVaultPassphrase,
   rewrapLocalVaultPassphraseWithRecoveryKey,
 } from '../lib/localVaultCrypto'
 import { migrateLegacyLocalStorageToVault } from '../lib/localVaultMigration'
@@ -30,6 +32,10 @@ export default function LocalVaultGate({ userId, children }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [showPassphraseChange, setShowPassphraseChange] = useState(false)
+  const [currentLocalPassphrase, setCurrentLocalPassphrase] = useState('')
+  const [nextLocalPassphrase, setNextLocalPassphrase] = useState('')
+  const [confirmNextLocalPassphrase, setConfirmNextLocalPassphrase] = useState('')
   const [operationGuard] = useState(() => createLocalVaultOperationGuard(userId))
   const beginOperation = () => operationGuard.begin()
   const isOperationCurrent = operation => operationGuard.isCurrent(operation)
@@ -99,6 +105,10 @@ export default function LocalVaultGate({ userId, children }) {
       setRecoveryKey('')
       setNewPassphrase('')
       setConfirmNewPassphrase('')
+      setShowPassphraseChange(false)
+      setCurrentLocalPassphrase('')
+      setNextLocalPassphrase('')
+      setConfirmNextLocalPassphrase('')
       setNotice('O cofre foi bloqueado. Desbloqueie para continuar.')
     }
   }), [userId, operationGuard])
@@ -303,6 +313,93 @@ export default function LocalVaultGate({ userId, children }) {
     }
   }
 
+  const openPassphraseChange = () => {
+    setError('')
+    setNotice('')
+    setCurrentLocalPassphrase('')
+    setNextLocalPassphrase('')
+    setConfirmNextLocalPassphrase('')
+    setShowPassphraseChange(true)
+  }
+
+  const closePassphraseChange = () => {
+    if (busy) return
+    setShowPassphraseChange(false)
+    setCurrentLocalPassphrase('')
+    setNextLocalPassphrase('')
+    setConfirmNextLocalPassphrase('')
+    setError('')
+  }
+
+  const handleChangePassphrase = async event => {
+    event.preventDefault()
+    if (busy) return
+
+    setError('')
+    setNotice('')
+    if (currentLocalPassphrase.length === 0) {
+      setError('Informe a frase-senha local atual.')
+      return
+    }
+    if (nextLocalPassphrase.trim().length < 12) {
+      setError('A nova frase-senha precisa ter pelo menos 12 caracteres.')
+      return
+    }
+    if (nextLocalPassphrase !== confirmNextLocalPassphrase) {
+      setError('As duas novas frases-senha não são iguais.')
+      return
+    }
+    if (nextLocalPassphrase === currentLocalPassphrase) {
+      setError('A nova frase-senha precisa ser diferente da atual.')
+      return
+    }
+
+    const operation = beginOperation()
+    setBusy(true)
+    try {
+      const originalSnapshot = await readLocalVaultSnapshot(userId)
+      assertOperationCurrent(operation)
+      if (!originalSnapshot?.keyring) {
+        throw new Error('O cofre local não foi encontrado. Nenhum dado foi alterado.')
+      }
+
+      const nextKeyring = await rewrapLocalVaultPassphrase({
+        keyring: originalSnapshot.keyring,
+        userId,
+        currentPassphrase: currentLocalPassphrase,
+        newPassphrase: nextLocalPassphrase,
+      })
+      assertOperationCurrent(operation)
+
+      const latestSnapshot = await readLocalVaultSnapshot(userId)
+      assertOperationCurrent(operation)
+      if (
+        !latestSnapshot?.keyring
+        || JSON.stringify(latestSnapshot.keyring) !== JSON.stringify(originalSnapshot.keyring)
+      ) {
+        throw new Error('A configuração do cofre foi alterada em outra aba. Feche-a e tente novamente.')
+      }
+
+      const expectedRevision = Number.isSafeInteger(latestSnapshot.revision)
+        ? latestSnapshot.revision
+        : 0
+      const updatedSnapshot = await replaceVaultKeyring(userId, nextKeyring, { expectedRevision })
+      assertOperationCurrent(operation)
+      setSnapshot(updatedSnapshot)
+      setCurrentLocalPassphrase('')
+      setNextLocalPassphrase('')
+      setConfirmNextLocalPassphrase('')
+      setShowPassphraseChange(false)
+      setNotice('Frase-senha local alterada. Os dados criptografados e a chave de recuperação foram preservados.')
+    } catch (cause) {
+      if (isOperationCurrent(operation)) {
+        setError(cause instanceof Error ? cause.message : 'Não foi possível alterar a frase-senha local.')
+      }
+    } finally {
+      if (isOperationCurrent(operation)) setBusy(false)
+    }
+  }
+
   const copyRecoveryKey = async () => {
     if (!pendingSetup?.recoveryKey) return
     const operation = operationGuard.capture()
@@ -320,22 +417,83 @@ export default function LocalVaultGate({ userId, children }) {
 
   if (mode === 'ready') {
     return (
-      <>
-        {children}
-        {notice ? (
-          <div role="status" aria-live="polite" style={styles.noticeBanner}>
-            <span>{notice}</span>
-            <button
-              type="button"
-              aria-label="Fechar aviso do cofre"
-              onClick={() => setNotice('')}
-              style={styles.noticeDismiss}
-            >
-              ×
-            </button>
-          </div>
-        ) : null}
-      </>
+      <LocalVaultContext.Provider value={{ openPassphraseChange }}>
+        <>
+          {children}
+          {showPassphraseChange ? (
+            <div style={styles.passphraseOverlay}>
+              <section
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="local-vault-change-title"
+                style={styles.passphraseDialog}
+              >
+                <div style={styles.logo}>🔐</div>
+                <h2 id="local-vault-change-title" style={styles.title}>Alterar frase-senha do cofre</h2>
+                <p style={styles.note}>
+                  Confirme a frase-senha atual e escolha uma nova com pelo menos 12 caracteres.
+                  A chave de recuperação continuará válida e os dados existentes não serão recifrados.
+                </p>
+                <form onSubmit={handleChangePassphrase}>
+                  <label style={styles.passphraseLabel}>Frase-senha atual</label>
+                  <input
+                    autoFocus
+                    type="password"
+                    autoComplete="current-password"
+                    value={currentLocalPassphrase}
+                    onChange={event => setCurrentLocalPassphrase(event.target.value)}
+                    disabled={busy}
+                    style={styles.passphraseInput}
+                    required
+                  />
+                  <label style={styles.passphraseLabel}>Nova frase-senha</label>
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    minLength={12}
+                    value={nextLocalPassphrase}
+                    onChange={event => setNextLocalPassphrase(event.target.value)}
+                    disabled={busy}
+                    style={styles.passphraseInput}
+                    required
+                  />
+                  <label style={styles.passphraseLabel}>Repita a nova frase-senha</label>
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    minLength={12}
+                    value={confirmNextLocalPassphrase}
+                    onChange={event => setConfirmNextLocalPassphrase(event.target.value)}
+                    disabled={busy}
+                    style={styles.passphraseInput}
+                    required
+                  />
+                  {error ? <p role="alert" style={styles.error}>{error}</p> : null}
+                  <button type="submit" disabled={busy} style={{ ...styles.primaryButton, opacity: busy ? 0.65 : 1 }}>
+                    {busy ? 'Alterando frase-senha…' : 'Salvar nova frase-senha'}
+                  </button>
+                  <button type="button" disabled={busy} onClick={closePassphraseChange} style={styles.secondaryButton}>
+                    Cancelar
+                  </button>
+                </form>
+              </section>
+            </div>
+          ) : null}
+          {notice ? (
+            <div role="status" aria-live="polite" style={styles.noticeBanner}>
+              <span>{notice}</span>
+              <button
+                type="button"
+                aria-label="Fechar aviso do cofre"
+                onClick={() => setNotice('')}
+                style={styles.noticeDismiss}
+              >
+                ×
+              </button>
+            </div>
+          ) : null}
+        </>
+      </LocalVaultContext.Provider>
     )
   }
 
@@ -617,4 +775,56 @@ const styles = {
   linkButton: { display: 'block', width: '100%', background: 'transparent', border: 0, padding: 12, marginTop: 6, color: '#0F1E35', textDecoration: 'underline', cursor: 'pointer' },
   secondaryButton: { width: '100%', background: '#EEEAE4', border: '1px solid #D9D2C8', borderRadius: 10, padding: 11, marginTop: 8, color: '#0F1E35', cursor: 'pointer' },
   checkRow: { display: 'flex', gap: 10, alignItems: 'flex-start', marginTop: 16, color: '#4D473F', fontSize: 13, lineHeight: 1.45 },
+  passphraseOverlay: {
+    position: 'fixed',
+    inset: 0,
+    zIndex: 10010,
+    display: 'grid',
+    placeItems: 'center',
+    padding: 16,
+    background: 'rgba(0,0,0,.62)',
+    fontFamily: 'Arial,sans-serif',
+  },
+  passphraseDialog: {
+    width: '100%',
+    maxWidth: 460,
+    maxHeight: 'calc(100dvh - 32px)',
+    overflowY: 'auto',
+    boxSizing: 'border-box',
+    padding: 24,
+    border: '1px solid #D9D2C8',
+    borderRadius: 18,
+    background: '#fff',
+    color: '#0F1E35',
+    boxShadow: '0 20px 60px rgba(0,0,0,.28)',
+  },
+  passphraseLabel: {
+    display: 'block',
+    margin: '13px 0 6px',
+    color: '#4D473F',
+    fontSize: 13,
+    fontWeight: 700,
+  },
+  passphraseInput: {
+    width: '100%',
+    boxSizing: 'border-box',
+    border: '1px solid #D9D2C8',
+    borderRadius: 10,
+    padding: '12px 13px',
+    fontSize: 15,
+    color: '#222',
+    background: '#fff',
+  },
+  primaryButton: {
+    width: '100%',
+    border: 0,
+    borderRadius: 11,
+    padding: 13,
+    marginTop: 18,
+    background: '#0F1E35',
+    color: '#fff',
+    fontWeight: 800,
+    fontSize: 14,
+    cursor: 'pointer',
+  },
 }
