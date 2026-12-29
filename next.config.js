@@ -71,7 +71,7 @@ const nextConfig = {
               "frame-ancestors 'none'",
               "form-action 'self'",
               cspScriptSrc,
-              "style-src 'self' 'unsafe-inline'",
+              "style-src 'self'",
               "img-src 'self' data: blob:",
               "font-src 'self' data:",
               connectSrc,
