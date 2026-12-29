@@ -389,7 +389,7 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
         { timeout: 15_000 },
       ).toBe(true)
 
-      await signOutAfterRecovery.click()
+      await page.getByRole('button', { name: /^Sair$/i }).click()
       await expect(loginForm.locator('input[type="email"]')).toBeVisible({ timeout: 15_000 })
       await loginForm.locator('input[type="email"]').fill(email)
       await loginForm.locator('input[type="password"]').fill(password)
@@ -427,7 +427,7 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
       expect(recoveredVault).toMatchObject({ hasKeyring: true })
       expect(recoveredVault.serialized).not.toContain(recoveryKey)
 
-      await page.getByRole('button', { name: /^Sair$/i }).click()
+      await signOutAfterRecovery.click()
       await expect(loginForm.locator('input[type="email"]')).toBeVisible({ timeout: 15_000 })
       await loginForm.locator('input[type="email"]').fill(email)
       await loginForm.locator('input[type="password"]').fill(password)
