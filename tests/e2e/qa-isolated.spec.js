@@ -105,7 +105,7 @@ async function settleQaStorage(page) {
   await expect(conflict).toBeHidden({ timeout: 10_000 })
 }
 
-async function ensureVaultUnlocked(page) {
+async function ensureVaultUnlocked(page, localVaultPassphrase = vaultPassphrase) {
   await signInQaIfNeeded(page)
   const gateTitle = page.getByRole('heading', { name: 'Cofre financeiro local' })
   const signOut = page.getByRole('button', { name: /^Sair$/i })
@@ -123,8 +123,8 @@ async function ensureVaultUnlocked(page) {
     await expect(signOut).toBeVisible({ timeout: 25_000 })
   } else if (await setupHeading.isVisible().catch(() => false)) {
     const inputs = page.locator('input[type="password"]')
-    await inputs.nth(0).fill(vaultPassphrase)
-    await inputs.nth(1).fill(vaultPassphrase)
+    await inputs.nth(0).fill(localVaultPassphrase)
+    await inputs.nth(1).fill(localVaultPassphrase)
     await page.getByRole('button', { name: 'Criar cofre e gerar recuperação' }).click()
 
     const recovery = page.locator('textarea[aria-label="Chave de recuperação do cofre"]')
@@ -134,7 +134,7 @@ async function ensureVaultUnlocked(page) {
     await page.getByRole('checkbox').check()
     await page.getByRole('button', { name: 'Confirmar e ativar o cofre' }).click()
   } else if (await unlockHeading.isVisible().catch(() => false)) {
-    await page.locator('input[type="password"]').fill(vaultPassphrase)
+    await page.locator('input[type="password"]').fill(localVaultPassphrase)
     await page.getByRole('button', { name: 'Desbloquear', exact: true }).click()
   } else {
     throw new Error('Estado inesperado do cofre local durante o E2E QA.')
@@ -173,6 +173,9 @@ async function readVaultSnapshotMetadata(page) {
           hasKeyring: Boolean(row.keyring),
           hasCache: Boolean(row.cacheEnvelope),
           hasQueue: Boolean(row.queueEnvelope),
+          keyringSerialized: JSON.stringify(row.keyring),
+          cacheEnvelopeSerialized: JSON.stringify(row.cacheEnvelope),
+          queueEnvelopeSerialized: JSON.stringify(row.queueEnvelope),
           serialized: JSON.stringify(row),
         }
       }
@@ -738,6 +741,40 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     await expect(deleteButton).toBeVisible()
     await deleteButton.click()
     await expect(page.getByText(transactionName, { exact: true })).toHaveCount(0)
+  })
+
+  test('altera a frase-senha local sem recifrar cache e permite sincronização manual', async ({ page }) => {
+    test.setTimeout(90_000)
+    const nextPassphrase = 'E2E QA local phrase rotated 2026'
+    await ensureVaultUnlocked(page)
+    const before = await readVaultSnapshotMetadata(page)
+    expect(before).toMatchObject({ hasKeyring: true, hasCache: true })
+
+    await page.getByRole('button', { name: 'Configurações' }).click()
+    await page.getByRole('button', { name: /Alterar frase-senha do cofre local/ }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByRole('heading', { name: 'Alterar frase-senha do cofre' })).toBeVisible()
+    const fields = dialog.locator('input[type="password"]')
+    await fields.nth(0).fill(vaultPassphrase)
+    await fields.nth(1).fill(nextPassphrase)
+    await fields.nth(2).fill(nextPassphrase)
+    await dialog.getByRole('button', { name: 'Salvar nova frase-senha' }).click()
+    await expect(dialog).toBeHidden({ timeout: 30_000 })
+    await expect(page.getByRole('status').filter({ hasText: /Frase-senha local alterada/i })).toBeVisible()
+
+    const after = await readVaultSnapshotMetadata(page)
+    expect(after.keyringSerialized).not.toBe(before.keyringSerialized)
+    expect(after.cacheEnvelopeSerialized).toBe(before.cacheEnvelopeSerialized)
+    expect(after.queueEnvelopeSerialized).toBe(before.queueEnvelopeSerialized)
+
+    await page.getByRole('button', { name: /^Sair$/i }).click()
+    await signInQaIfNeeded(page)
+    await ensureVaultUnlocked(page, nextPassphrase)
+    await expect(page.locator('.app-bottom-nav')).toBeVisible()
+
+    await page.getByRole('button', { name: 'Configurações' }).click()
+    await page.getByRole('button', { name: 'Sincronizar agora' }).click()
+    await expect(page.getByText(/Sincronização concluída/i)).toBeVisible({ timeout: 20_000 })
   })
 
   test('reabre a PWA autenticada offline pelo Service Worker e reconecta', async ({ page, context }) => {
