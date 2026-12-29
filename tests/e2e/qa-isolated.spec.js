@@ -189,11 +189,7 @@ async function openNewRevenue(page) {
   return dialog
 }
 
-async function fillRevenueForm(page, dialog, name, amount) {
-  await dialog.getByPlaceholder('Ex: Clínica OralMax').fill(name)
-  await dialog.locator('input[type="date"]').first().fill(new Date().toISOString().slice(0, 10))
-  await dialog.locator('input[placeholder="0,00"]').first().fill(amount)
-
+async function submitRevenueForm(page, dialog, name) {
   const card = page.locator('[data-testid="transaction-card"]').filter({ hasText: name })
   const submit = dialog.getByRole('button', { name: 'Registrar Receita', exact: true })
   const click = submit.click({ timeout: 8_000 }).catch(async error => {
@@ -211,6 +207,14 @@ async function fillRevenueForm(page, dialog, name, amount) {
     expect(card).toHaveCount(1, { timeout: 20_000 }),
     expect(dialog).toBeHidden({ timeout: 20_000 }),
   ])
+}
+
+async function fillRevenueForm(page, dialog, name, amount, { submit = true } = {}) {
+  await dialog.getByPlaceholder('Ex: Clínica OralMax').fill(name)
+  await dialog.locator('input[type="date"]').first().fill(new Date().toISOString().slice(0, 10))
+  await dialog.locator('input[placeholder="0,00"]').first().fill(amount)
+
+  if (submit) await submitRevenueForm(page, dialog, name)
 }
 
 async function openCardActions(card) {
@@ -479,7 +483,7 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
 
     await openTransactions(page)
     const dialog = await openNewRevenue(page)
-    await fillRevenueForm(page, dialog, transactionName, '12345')
+    await fillRevenueForm(page, dialog, transactionName, '12345', { submit: false })
     await dialog.getByPlaceholder('Descreva o serviço prestado e o período correspondente')
       .fill(fiscal.descricaoServico)
     const clickToggleAndConfirm = async (locator, expectedBorderColor = 'rgb(39, 174, 96)') => {
@@ -513,19 +517,8 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     await dialog.getByPlaceholder('Ex: 2.5 ou 5').fill(fiscal.taxaISS)
     await clickToggleAndConfirm(dialog.getByText('✅ Sim', { exact: true }).last())
 
+    await submitRevenueForm(page, dialog, transactionName)
     const seededCard = page.locator('[data-testid="transaction-card"]').filter({ hasText: transactionName })
-    const submit = dialog.getByRole('button', { name: 'Registrar Receita', exact: true })
-    const submitClick = submit.click({ timeout: 8_000 }).catch(async error => {
-      const saved = await seededCard.count().catch(() => 0)
-      const closed = await dialog.isHidden().catch(() => false)
-      if (saved === 1 && closed) return
-      throw error
-    })
-    await Promise.all([
-      submitClick,
-      expect(seededCard).toHaveCount(1, { timeout: 20_000 }),
-      expect(dialog).toBeHidden({ timeout: 20_000 }),
-    ])
     const seededVault = await readVaultSnapshotMetadata(page)
     expect(seededVault).toMatchObject({ schemaVersion: 1, hasKeyring: true, hasCache: true, hasQueue: false })
     expect(seededVault.serialized).not.toContain(marker)
