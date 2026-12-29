@@ -322,7 +322,8 @@ Esta etapa prepara a primeira integração funcional em branch isolada; não est
 
 ### Legado e atribuição
 - Cache/fila versionados e vinculados ao userId são migrados e conferidos antes da remoção.
-- Chaves globais antigas sem userId (`pj_tx2`, `pj_empresa`, `pj_app_state_cache_v1` e outras) interrompem a migração e permanecem intactas. Não serão atribuídas automaticamente à conta conectada, pois podem pertencer a uma sessão/conta anterior.
+- No primeiro setup, chaves globais antigas sem userId (`pj_tx2`, `pj_empresa`, `pj_app_state_cache_v1` e outras) interrompem a migração e permanecem intactas. Não serão atribuídas automaticamente à conta conectada, pois podem pertencer a uma sessão/conta anterior.
+- Se já existir um snapshot criptografado íntegro, a presença de chaves globais sem userId não bloqueia o desbloqueio: a interface avisa e preserva essas chaves para revisão. Antes disso, cache/fila versionados são comparados ao snapshot; divergência ou formato inválido continua bloqueando o unlock para não ocultar alterações financeiras não sincronizadas.
 - Caso uma cópia versionada restante divirja do snapshot criptografado em uma tentativa repetida, a migração interrompe a limpeza e preserva a cópia divergente para revisão.
 
 ### CSP
@@ -342,6 +343,16 @@ Esta etapa prepara a primeira integração funcional em branch isolada; não est
 - Se o registro criptografado já existir após uma tentativa interrompida, as cópias antigas restantes são comparadas ao conteúdo descriptografado antes de concluir a limpeza.
 - Teste de integração cobre migração, gravação offline no vault, sincronização Supabase sem prompts adicionais e falha fechada caso o registro IndexedDB desapareça durante uma sessão desbloqueada.
 
+
+## 21. Garantias adicionais de commit, cancelamento e bloqueio — 2026-12-29
+
+- O unlock de um cofre existente verifica o snapshot e as cópias versionadas locais antes de remover plaintext. Cópias divergentes ou malformadas são preservadas e impedem a abertura até revisão; chaves globais sem vínculo à conta permanecem preservadas, mas não impedem o acesso a um snapshot já íntegro.
+- Se a operação de migração for cancelada depois que o snapshot cifrado foi gravado, o commit não é removido por uma operação obsoleta. O plaintext original fica preservado, e a próxima tentativa pode retomar a verificação.
+- Rollback de uma criação recém-gravada usa compare-and-swap pela revisão original. Se outra aba já tiver avançado o snapshot, a limpeza não pode excluir a versão mais nova.
+- O teste de integração valida cancelamento depois do commit e confirma que a cópia cifrada permanece disponível. O teste IndexedDB confirma que exclusão por revisão não apaga uma gravação concorrente.
+- O bloqueio da sessão invalida operações pendentes e limpa referências de recovery key e frases-senha no estado do componente. Os campos de senha também são limpos ao terminar tentativas de derivação/recuperação.
+
+Essas garantias não substituem a validação de E2E de escrita com a conta sintética exclusiva nem o teste de UX em Safari/iPhone. A PR continua Draft até que esses gates sejam concluídos e revisados.
 
 ## 20. Execução manual do E2E de escrita contra o Preview da integração
 
