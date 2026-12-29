@@ -349,6 +349,27 @@ describe('persistência IndexedDB do cofre local', () => {
       .toMatchObject({ userId: OTHER_USER_ID })
   })
 
+  it('não exclui snapshot que avançou de revisão após a leitura inicial', async () => {
+    await writeLocalVaultSnapshot({ userId: USER_ID, keyring }, { indexedDBApi })
+    const cacheEnvelope = await encryptLocalVaultPayload({
+      payload: { state: { pj_tx2: [{ id: 'newer-write' }] }, dirty: true },
+      key, userId: USER_ID, recordType: 'cache',
+    })
+    await patchLocalVaultSnapshot(USER_ID, { cacheEnvelope }, { indexedDBApi })
+
+    const deleted = await deleteLocalVaultSnapshot(USER_ID, {
+      indexedDBApi,
+      expectedRevision: 0,
+    })
+    const stored = await readLocalVaultSnapshot(USER_ID, { indexedDBApi })
+
+    expect(deleted).toBe(false)
+    expect(stored.revision).toBe(1)
+    expect(stored.cacheEnvelope).toEqual(cacheEnvelope)
+    expect(await deleteLocalVaultSnapshot(USER_ID, { indexedDBApi, expectedRevision: 1 })).toBe(true)
+    expect(await readLocalVaultSnapshot(USER_ID, { indexedDBApi })).toBeNull()
+  })
+
   it('migra cache e fila e só remove cópias antigas depois da conferência', async () => {
     const storage = new MemoryStorage()
     const cacheState = { pj_tx2: [{ id: 'cache-snapshot', valor: 10 }] }
@@ -474,6 +495,34 @@ describe('persistência IndexedDB do cofre local', () => {
     expect(storage.getItem(queueKey)).not.toBeNull()
   })
 
+  it('preserva o snapshot criptografado se a operação for cancelada após o commit', async () => {
+    const storage = new MemoryStorage()
+    const cacheKey = `pj_app_state_cache_v3_${USER_ID}`
+    storage.setItem(cacheKey, JSON.stringify({
+      version: 3,
+      state: { pj_tx2: [{ id: 'cancel-after-commit' }] },
+      dirty: false,
+    }))
+    let checks = 0
+
+    await expect(migrateLegacyLocalStorageToVault({
+      userId: USER_ID,
+      keyring,
+      dataKey: key,
+      storage,
+      indexedDBApi,
+      isCurrent: () => {
+        checks += 1
+        return checks < 5
+      },
+    })).rejects.toThrow(/conta mudou/i)
+
+    const stored = await readLocalVaultSnapshot(USER_ID, { indexedDBApi })
+    expect(stored).toMatchObject({ userId: USER_ID, revision: 0 })
+    expect(stored.cacheEnvelope).not.toBeNull()
+    expect(storage.getItem(cacheKey)).not.toBeNull()
+  })
+
   it('preserva a cópia antiga se ela divergir de um cofre já existente', async () => {
     const storage = new MemoryStorage()
     const oldState = { pj_tx2: [{ id: 'newer-plaintext-copy', valor: 700 }] }
@@ -507,7 +556,7 @@ describe('persistência IndexedDB do cofre local', () => {
     expect((await readLocalVaultSnapshot(USER_ID, { indexedDBApi })).userId).toBe(USER_ID)
   })
 
-  it('bloqueia a abertura se houver dados antigos sem identificação de conta', async () => {
+  it('mantém o cofre existente acessível e preserva dados antigos sem identificação de conta', async () => {
     const storage = new MemoryStorage()
     const unscopedState = [{ id: 'legacy-global-after-migration', valor: 777 }]
     storage.setItem('pj_tx2', JSON.stringify(unscopedState))
@@ -518,10 +567,14 @@ describe('persistência IndexedDB do cofre local', () => {
       queueEnvelope: null,
     }, { indexedDBApi })
 
-    await expect(migrateLegacyLocalStorageToVault({
+    const result = await migrateLegacyLocalStorageToVault({
       userId: USER_ID, keyring, dataKey: key, storage, indexedDBApi,
-    })).rejects.toThrow(/sem identificação de conta/i)
+    })
 
+    expect(result.alreadyPresent).toBe(true)
+    expect(result.cleanupPending).toBe(true)
+    expect(result.warning).toMatch(/sem identificação de conta/i)
+    expect(result.legacyKeysRemoved).toEqual([])
     expect(storage.getItem('pj_tx2')).toBe(JSON.stringify(unscopedState))
     expect((await readLocalVaultSnapshot(USER_ID, { indexedDBApi })).userId).toBe(USER_ID)
   })
