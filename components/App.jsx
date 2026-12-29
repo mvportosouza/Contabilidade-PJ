@@ -927,12 +927,6 @@ const handleSubmit=async()=>{
 
   return (
     <div className="app-shell" style={{fontFamily:"Georgia,serif",background:C.bg,minHeight:"100vh",maxWidth:430,margin:"0 auto",position:"relative"}}>
-      <style>{`@media print {
-        body { background: #fff !important; }
-        .app-shell { max-width: none !important; box-shadow: none !important; }
-        .app-header, .app-bottom-nav, button[aria-label="Gerar Relatório (PDF)"] { display: none !important; }
-        .app-shell > div { position: static !important; }
-      }`}</style>
 
       {/* Header */}
       <div className="app-header" style={{background:"linear-gradient(180deg,#0F1E35,#1A3055)",position:"sticky",top:0,zIndex:30,boxShadow:"0 2px 12px rgba(0,0,0,0.2)"}}>
