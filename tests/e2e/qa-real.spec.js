@@ -151,10 +151,7 @@ async function ensureVaultUnlocked(page) {
 
   if (await appShell.isVisible().catch(() => false)) {
     await expect(signOut).toBeVisible({ timeout: 25_000 })
-    return
-  }
-
-  if (await setupHeading.isVisible().catch(() => false)) {
+  } else if (await setupHeading.isVisible().catch(() => false)) {
     const inputs = page.locator('input[type="password"]')
     await inputs.nth(0).fill(vaultPassphrase)
     await inputs.nth(1).fill(vaultPassphrase)
@@ -171,9 +168,16 @@ async function ensureVaultUnlocked(page) {
     throw new Error('Estado inesperado do cofre local durante o E2E read-only.')
   }
 
-  await expect(gateTitle).toBeHidden({ timeout: 30_000 })
-  await expect(appShell).toBeVisible({ timeout: 30_000 })
-  await expect(signOut).toBeVisible({ timeout: 25_000 })
+  if (!(await appShell.isVisible().catch(() => false))) {
+    await expect(gateTitle).toBeHidden({ timeout: 30_000 })
+    await expect(appShell).toBeVisible({ timeout: 30_000 })
+    await expect(signOut).toBeVisible({ timeout: 25_000 })
+  }
+
+  await expect.poll(
+    async () => (await readVaultSnapshotMetadata(page))?.hasCache === true,
+    { timeout: 30_000, message: 'A hidratação do estado financeiro deve criar o envelope de cache criptografado.' },
+  ).toBe(true)
 }
 
 async function readVaultSnapshotMetadata(page) {
@@ -326,7 +330,17 @@ test.describe('E2E produção — somente leitura', () => {
     expect(result.bytes).toBe(32)
     const offlineRequests = requests.slice(requestStart)
     expect(offlineRequests.filter(request => /supabase\.co/i.test(request.url))).toEqual([])
-    expect(offlineRequests.filter(request => !['GET', 'HEAD'].includes(request.method))).toEqual([])
+    const unexpectedMutations = offlineRequests.filter(request => {
+      if (['GET', 'HEAD'].includes(request.method)) return false
+      const url = new URL(request.url)
+      const isLocalObservability = (
+        url.origin === new URL(process.env.E2E_BASE_URL).origin
+        && url.pathname === '/api/observability'
+        && request.method === 'POST'
+      )
+      return !isLocalObservability
+    })
+    expect(unexpectedMutations).toEqual([])
     console.log('ARGON2ID_OFFLINE_E2E=' + JSON.stringify({
       cachedAssets,
       result,

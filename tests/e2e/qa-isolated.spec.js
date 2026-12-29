@@ -48,10 +48,7 @@ async function ensureVaultUnlocked(page) {
 
   if (await appShell.isVisible().catch(() => false)) {
     await expect(signOut).toBeVisible({ timeout: 25_000 })
-    return
-  }
-
-  if (await setupHeading.isVisible().catch(() => false)) {
+  } else if (await setupHeading.isVisible().catch(() => false)) {
     const inputs = page.locator('input[type="password"]')
     await inputs.nth(0).fill(vaultPassphrase)
     await inputs.nth(1).fill(vaultPassphrase)
@@ -70,9 +67,16 @@ async function ensureVaultUnlocked(page) {
     throw new Error('Estado inesperado do cofre local durante o E2E QA.')
   }
 
-  await expect(gateTitle).toBeHidden({ timeout: 30_000 })
-  await expect(appShell).toBeVisible({ timeout: 30_000 })
-  await expect(signOut).toBeVisible({ timeout: 25_000 })
+  if (!(await appShell.isVisible().catch(() => false))) {
+    await expect(gateTitle).toBeHidden({ timeout: 30_000 })
+    await expect(appShell).toBeVisible({ timeout: 30_000 })
+    await expect(signOut).toBeVisible({ timeout: 25_000 })
+  }
+
+  await expect.poll(
+    async () => (await readVaultSnapshotMetadata(page))?.hasCache === true,
+    { timeout: 30_000, message: 'A hidratação do estado financeiro deve criar o envelope de cache criptografado.' },
+  ).toBe(true)
 }
 
 async function readVaultSnapshotMetadata(page) {
