@@ -652,7 +652,14 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
       name: filename, mimeType: 'application/json', buffer: fileBuffer,
     })
     await expect.poll(() => promptCount, { timeout: 10_000 }).toBe(3)
-    await expect(page.getByText(/Backup importado e validado com sucesso/i)).toBeVisible({ timeout: 20_000 })
+
+    // Import success notifications are intentionally transient. Assert the
+    // durable restored state instead of racing the toast's short display time.
+    const importedCard = page.locator('[data-testid="transaction-card"]').filter({ hasText: transactionName })
+    await expect(importedCard).toHaveCount(1, { timeout: 30_000 })
+    await expect(importedCard).toContainText(fiscal.numeroNota)
+    await expect(importedCard).toContainText(fiscal.descricaoServico)
+
     await page.reload()
     await ensureVaultUnlocked(page)
     await openTransactions(page)
