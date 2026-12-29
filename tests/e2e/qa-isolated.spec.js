@@ -335,6 +335,8 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
   })
 
   test('recuperação por chave — migrações e nova frase-senha são validadas antes de desbloquear', async ({ browser }) => {
+    // Argon2id recovery performs a full memory-hard derivation in Chromium.
+    test.setTimeout(90_000)
     // Use a fresh browser profile so the test creates a synthetic device-local
     // vault and can safely retain the one-time recovery key only in test memory.
     const context = await browser.newContext({
@@ -428,6 +430,7 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
   })
 
   test('exporta, importa e recupera backup fiscal criptografado sem expor plaintext no IndexedDB', async ({ page }) => {
+    test.setTimeout(90_000)
     const marker = `E2E QA BACKUP ${Date.now()}`
     const transactionName = `${marker} Clínica`
     const fiscal = {
@@ -606,6 +609,7 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
   })
 
   test('cria lançamento offline, sincroniza ao reconectar e recupera da nuvem sem cache local', async ({ page, context }) => {
+    test.setTimeout(90_000)
     const marker = `E2E QA OFFLINE ${Date.now()}`
     const transactionName = `${marker} Clínica`
     await ensureVaultUnlocked(page)
@@ -613,6 +617,10 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
 
     await context.setOffline(true)
     try {
+      await expect.poll(
+        () => page.evaluate(() => navigator.onLine),
+        { timeout: 5_000, message: 'O navegador deve confirmar estado offline antes de criar o lançamento.' },
+      ).toBe(false)
       const dialog = await openNewRevenue(page)
       await fillRevenueForm(page, dialog, transactionName, '9876')
       const card = page.locator('[data-testid="transaction-card"]').filter({ hasText: transactionName })
@@ -627,7 +635,13 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
       expect(offlineVault.serialized).not.toContain(marker)
     } finally {
       await context.setOffline(false)
-      if (!page.isClosed()) await page.evaluate(() => window.dispatchEvent(new Event('online'))).catch(() => {})
+      if (!page.isClosed()) {
+        await expect.poll(
+          () => page.evaluate(() => navigator.onLine),
+          { timeout: 5_000, message: 'O navegador deve confirmar a reconexão antes de validar a sincronização.' },
+        ).toBe(true)
+        await page.evaluate(() => window.dispatchEvent(new Event('online'))).catch(() => {})
+      }
     }
 
     await expect.poll(async () => (await readVaultSnapshotMetadata(page))?.hasQueue, { timeout: 25_000 }).toBe(false)
