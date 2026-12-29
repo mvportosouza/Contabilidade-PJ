@@ -317,6 +317,93 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     }
   })
 
+  test('recuperação por chave — migrações e nova frase-senha são validadas antes de desbloquear', async ({ browser }) => {
+    // Use a fresh browser profile so the test creates a synthetic device-local
+    // vault and can safely retain the one-time recovery key only in test memory.
+    const context = await browser.newContext()
+    try {
+      const page = await context.newPage()
+      const observedSupabaseHosts = new Set()
+      page.on('request', request => {
+        try {
+          const hostname = new URL(request.url()).hostname.toLowerCase()
+          if (hostname.endsWith('.supabase.co')) observedSupabaseHosts.add(hostname)
+        } catch {}
+      })
+
+      await page.goto('/')
+      const loginForm = page.locator('form').filter({ has: page.locator('input[type="email"]') })
+      await expect(loginForm.locator('input[type="email"]')).toBeVisible({ timeout: 20_000 })
+      await loginForm.locator('input[type="email"]').fill(email)
+      await loginForm.locator('input[type="password"]').fill(password)
+      await loginForm.locator('button[type="submit"]').click()
+
+      const setupHeading = page.getByRole('heading', { name: 'Configure seu cofre' })
+      await expect(setupHeading).toBeVisible({ timeout: 30_000 })
+      const initialPassphrase = 'E2E QA recovery phrase before 2026'
+      const nextPassphrase = 'E2E QA recovery phrase after 2026'
+      const setupInputs = page.locator('input[type="password"]')
+      await setupInputs.nth(0).fill(initialPassphrase)
+      await setupInputs.nth(1).fill(initialPassphrase)
+      await page.getByRole('button', { name: 'Criar cofre e gerar recuperação' }).click()
+
+      const recoveryLocator = page.locator('textarea[aria-label="Chave de recuperação do cofre"]')
+      await expect(recoveryLocator).toBeVisible()
+      const recoveryKey = await recoveryLocator.inputValue()
+      expect(recoveryKey).toMatch(/^[A-Za-z0-9+/]+=*$/)
+      await page.getByRole('checkbox').check()
+      await page.getByRole('button', { name: 'Confirmar e ativar o cofre' }).click()
+      await expect(page.locator('.app-bottom-nav')).toBeVisible({ timeout: 30_000 })
+      await expect(page.getByRole('button', { name: /^Sair$/i })).toBeVisible()
+      await expect.poll(
+        () => observedSupabaseHosts.has(`${approvedQaBackendId}.supabase.co`),
+        { timeout: 15_000 },
+      ).toBe(true)
+
+      await page.getByRole('button', { name: /^Sair$/i }).click()
+      await expect(loginForm.locator('input[type="email"]')).toBeVisible({ timeout: 15_000 })
+      await loginForm.locator('input[type="email"]').fill(email)
+      await loginForm.locator('input[type="password"]').fill(password)
+      await loginForm.locator('button[type="submit"]').click()
+
+      const unlockHeading = page.getByRole('heading', { name: 'Desbloqueie seu cofre' })
+      await expect(unlockHeading).toBeVisible({ timeout: 30_000 })
+      await page.getByRole('button', { name: 'Esqueci a frase-senha' }).click()
+      await expect(page.getByRole('heading', { name: 'Recuperar acesso' })).toBeVisible()
+      await page.locator('textarea').fill(recoveryKey)
+      const recoveryInputs = page.locator('input[type="password"]')
+      await recoveryInputs.nth(0).fill(nextPassphrase)
+      await recoveryInputs.nth(1).fill(nextPassphrase)
+      await page.getByRole('button', { name: 'Recuperar e definir nova senha' }).click()
+
+      await expect(page.locator('.app-bottom-nav')).toBeVisible({ timeout: 30_000 })
+      await expect(page.getByText(/Acesso recuperado/i)).toBeVisible()
+      const recoveredVault = await readVaultSnapshotMetadata(page)
+      expect(recoveredVault).toMatchObject({ hasKeyring: true })
+      expect(recoveredVault.serialized).not.toContain(recoveryKey)
+
+      await page.getByRole('button', { name: /^Sair$/i }).click()
+      await expect(loginForm.locator('input[type="email"]')).toBeVisible({ timeout: 15_000 })
+      await loginForm.locator('input[type="email"]').fill(email)
+      await loginForm.locator('input[type="password"]').fill(password)
+      await loginForm.locator('button[type="submit"]').click()
+      await expect(unlockHeading).toBeVisible({ timeout: 30_000 })
+      await page.locator('input[type="password"]').fill(nextPassphrase)
+      await page.getByRole('button', { name: 'Desbloquear', exact: true }).click()
+      await expect(page.locator('.app-bottom-nav')).toBeVisible({ timeout: 30_000 })
+      await expect(page.getByRole('heading', { name: 'Cofre financeiro local' })).toBeHidden()
+
+      expect([...observedSupabaseHosts].filter(host => host !== `${approvedQaBackendId}.supabase.co`)).toEqual([])
+      console.log('LOCAL_VAULT_RECOVERY_E2E=' + JSON.stringify({
+        recoveryKeyLength: recoveryKey.length,
+        recoveredKeyring: recoveredVault.hasKeyring,
+        verifiedNewPassphrase: true,
+      }))
+    } finally {
+      await context.close()
+    }
+  })
+
   test('exporta, importa e recupera backup fiscal criptografado sem expor plaintext no IndexedDB', async ({ page }) => {
     const marker = `E2E QA BACKUP ${Date.now()}`
     const transactionName = `${marker} Clínica`
