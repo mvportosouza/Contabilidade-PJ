@@ -663,7 +663,7 @@ describe('persistência IndexedDB do cofre local', () => {
     expect(archive.entries).toHaveLength(1)
     expect(archive.entries[0].copies[0]).toMatchObject({
       kind: 'cache',
-      payload: oldState,
+      payload: { state: oldState },
     })
     expect(JSON.stringify(stored)).not.toContain('newer-plaintext-copy')
     expect(JSON.stringify(stored)).not.toContain('previous-vault-copy')
