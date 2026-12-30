@@ -318,7 +318,9 @@ export default function LocalVaultGate({ userId, children }) {
         readRemoteState: readAuthenticatedAccountState,
       })
       assertOperationCurrent(operation)
-      const expectedRevision = Number.isSafeInteger(snapshot.revision) ? snapshot.revision : 0
+      const migratedSnapshot = await readLocalVaultSnapshot(userId)
+      if (!migratedSnapshot) throw new Error('O cofre local não foi encontrado após a migração automática.')
+      const expectedRevision = Number.isSafeInteger(migratedSnapshot.revision) ? migratedSnapshot.revision : 0
       const updatedSnapshot = await replaceVaultKeyring(userId, recovered.keyring, { expectedRevision })
       assertOperationCurrent(operation)
       finishUnlock(recovered.dataKey, operation)
