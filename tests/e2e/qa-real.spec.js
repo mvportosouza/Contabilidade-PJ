@@ -435,11 +435,12 @@ test.describe('E2E produção — somente leitura', () => {
     await page.getByRole('button', { name: /Revisar cópias antigas deste dispositivo/ }).click()
     await page.getByRole('button', { name: 'Verificar cópias antigas agora' }).click()
 
-    await expect(page.getByText('Lançamentos', { exact: true })).toBeVisible()
-    await expect(page.getByText('Dados da empresa', { exact: true })).toBeVisible()
-    await expect(page.getByText(/Lista · 1 item\(ns\)/)).toBeVisible()
-    await expect(page.getByText(/Objeto · 1 item\(ns\)/)).toBeVisible()
-    await expect(page.getByText(/E2E PRIVATE LEGACY PAYLOAD|E2E PRIVATE LEGACY COMPANY/)).toHaveCount(0)
+    const reviewDialog = page.getByRole('dialog')
+    await expect(reviewDialog.getByText('Lançamentos', { exact: true })).toBeVisible()
+    await expect(reviewDialog.getByText('Dados da empresa', { exact: true })).toBeVisible()
+    await expect(reviewDialog.getByText(/Lista · 1 item\(ns\)/)).toBeVisible()
+    await expect(reviewDialog.getByText(/Objeto · 1 item\(ns\)/)).toBeVisible()
+    await expect(reviewDialog.getByText(/E2E PRIVATE LEGACY PAYLOAD|E2E PRIVATE LEGACY COMPANY/)).toHaveCount(0)
 
     page.on('dialog', async dialog => {
       expect(dialog.type()).toBe('prompt')
