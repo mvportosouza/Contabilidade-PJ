@@ -409,7 +409,7 @@ test.describe('E2E produção — somente leitura', () => {
     })
   })
 
-  test('configuração inicial — ativa o cofre sem alterar registros da conta', async ({ page }) => {
+  test('migração inicial sem vínculo — ativa o cofre sem alterar registros da conta', async ({ page }) => {
     await page.goto('/')
     await expect(page).toHaveTitle(/Marcus Vinícius Porto Souza LTDA/i)
     const authForm = page.locator('form').filter({ has: page.locator('input[type="email"]') })
