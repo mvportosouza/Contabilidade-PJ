@@ -4,6 +4,8 @@
 
 Este projeto deve permanecer nos planos gratuitos de GitHub, Vercel e Supabase. Não introduzir serviços pagos, planos superiores, add-ons faturáveis, caches Redis hospedados ou ferramentas que exijam assinatura. Mudanças de dependências devem preservar o comportamento atual e passar pelo CI, auditoria npm, testes unitários, build e E2E.
 
+**Registro obrigatório para auditorias:** consulte primeiro [Limitações Free e decisões de custo zero](LIMITACOES_FREE_E_DECISOES_CUSTO_ZERO.md). Os itens nele classificados como `ACEITO / NÃO REABRIR` não devem gerar nova investigação ou tentativa de correção em auditorias rotineiras. Reavaliar somente mediante os gatilhos registrados.
+
 ## ESLint 10 e plugins do Next.js
 
 O projeto mantém ESLint 10.17.0 com eslint-config-next 16.5.3. O Next.js documenta suporte do seu pacote de configuração ao ESLint 10, mas também informa que alguns plugins incluídos ainda podem não declarar ESLint 10 nos respectivos peer dependencies. Isso pode gerar avisos npm de peer dependency mesmo quando lint/build funcionam.
