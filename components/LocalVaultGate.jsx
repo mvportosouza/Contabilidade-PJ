@@ -18,6 +18,21 @@ import {
 import { readLocalVaultSnapshot } from '../lib/localVaultIndexedDb'
 import { replaceVaultKeyring } from '../lib/localVaultStorageAdapter'
 import { syncPendingChanges } from '../lib/storage'
+import { supabase } from '../lib/supabaseClient'
+
+async function readAuthenticatedAccountState(userId) {
+  const { data, error } = await supabase
+    .from('app_state')
+    .select('state, updated_at')
+    .eq('user_id', userId)
+    .maybeSingle()
+  if (error) throw error
+  return {
+    available: true,
+    state: data?.state || null,
+    updatedAt: data?.updated_at || null,
+  }
+}
 
 export default function LocalVaultGate({ userId, children }) {
   const [mode, setMode] = useState('checking')
@@ -200,6 +215,7 @@ export default function LocalVaultGate({ userId, children }) {
         keyring: pendingSetup.keyring,
         dataKey: pendingSetup.dataKey,
         isCurrent: () => isOperationCurrent(operation),
+        readRemoteState: readAuthenticatedAccountState,
       })
       assertOperationCurrent(operation)
       const stored = await readLocalVaultSnapshot(userId)
@@ -208,7 +224,7 @@ export default function LocalVaultGate({ userId, children }) {
       setSnapshot(stored)
       finishUnlock(pendingSetup.dataKey, operation)
       if (migration.cleanupPending) {
-        setNotice(migration.warning || 'O cofre foi ativado. Cópias antigas sem identificação de conta foram preservadas para revisão e não foram importadas.')
+        setNotice(migration.warning || 'A migração automática será concluída quando a conexão com a conta estiver disponível.')
       } else if (migration.legacyKeysRemoved?.length) {
         setNotice('Cofre ativado. Cópias antigas vinculadas à conta foram verificadas e migradas com segurança.')
       }
@@ -242,13 +258,16 @@ export default function LocalVaultGate({ userId, children }) {
         keyring: snapshot.keyring,
         dataKey,
         isCurrent: () => isOperationCurrent(operation),
+        readRemoteState: readAuthenticatedAccountState,
       })
       assertOperationCurrent(operation)
       finishUnlock(dataKey, operation)
-      if (cleanup.cleanupPending) {
-        setNotice(cleanup.warning || 'Cofre desbloqueado. Algumas cópias antigas foram preservadas para revisão.')
+      if (cleanup.legacyKeysMigrated?.length) {
+        setNotice('Dados antigos incorporados automaticamente à conta e protegidos pelo cofre local.')
+      } else if (cleanup.cleanupPending) {
+        setNotice(cleanup.warning || 'A migração automática será concluída quando a conexão com a conta estiver disponível.')
       } else if (cleanup.legacyKeysRemoved?.length) {
-        setNotice('Cofre desbloqueado. Cópias antigas verificadas foram removidas com segurança.')
+        setNotice('Cofre desbloqueado. Os dados locais antigos estão protegidos automaticamente.')
       }
     } catch (cause) {
       if (isOperationCurrent(operation)) {
@@ -296,9 +315,12 @@ export default function LocalVaultGate({ userId, children }) {
         keyring: recovered.keyring,
         dataKey: recovered.dataKey,
         isCurrent: () => isOperationCurrent(operation),
+        readRemoteState: readAuthenticatedAccountState,
       })
       assertOperationCurrent(operation)
-      const expectedRevision = Number.isSafeInteger(snapshot.revision) ? snapshot.revision : 0
+      const migratedSnapshot = await readLocalVaultSnapshot(userId)
+      if (!migratedSnapshot) throw new Error('O cofre local não foi encontrado após a migração automática.')
+      const expectedRevision = Number.isSafeInteger(migratedSnapshot.revision) ? migratedSnapshot.revision : 0
       const updatedSnapshot = await replaceVaultKeyring(userId, recovered.keyring, { expectedRevision })
       assertOperationCurrent(operation)
       finishUnlock(recovered.dataKey, operation)
