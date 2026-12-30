@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Card, Field, MoneyIn, CloseBtn } from "../AppUI";
 import { fmtBRL, parseBRL } from "../appShared";
 import { sortByPaymentDate } from "../../lib/dateSorting";
+import { calculateAnnualPFIRPF, calculatePFExpenseDeductions, getPFTaxableOtherIncome, getPFWithheldOtherIncome } from "../../lib/pfPlanning";
 
 const CATEGORIES = ["Despesas médicas", "Plano de saúde", "Previdência PGBL", "Educação", "Previdência oficial / INSS", "Dependentes", "Pensão alimentícia", "Outras despesas / verificar elegibilidade"];
 const blank = () => ({ id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, data: new Date().toISOString().slice(0,10), categoria: CATEGORIES[0], descricao: "", valor: "", beneficiario: "Titular", comprovante: "Sim", reembolso: "", prestador: "", documento: "" });
@@ -17,6 +18,11 @@ export function PlanejamentoPF({ year, month, C, txs = [], plMap = {}, irrfMap =
   const [showForm,setShowForm] = useState(false);
   useEffect(() => { let active = true; if (!loaded && typeof window !== "undefined") { import("../../lib/storage").then(async ({sGet}) => { const data = await sGet("pj_pf_despesas") || []; if (!active) return; setItems(Array.isArray(data)?data:[]); setLoaded(true); }); } return () => { active = false; }; }, [loaded]);
   const persistItems = async next => { setItems(next); const {sSet}=await import("../../lib/storage"); await sSet("pj_pf_despesas",next); };
+  useEffect(() => {
+    const handleRestored = event => setItems(Array.isArray(event.detail) ? event.detail : []);
+    window.addEventListener("pj-pf-deductions-restored", handleRestored);
+    return () => window.removeEventListener("pj-pf-deductions-restored", handleRestored);
+  }, []);
 
   const yearItems = items.filter(x => Number(String(x.data||"").slice(0,4)) === Number(year));
   const monthItems = yearItems.filter(x => Number(String(x.data||"").slice(5,7)) === Number(month)+1);
@@ -25,55 +31,44 @@ export function PlanejamentoPF({ year, month, C, txs = [], plMap = {}, irrfMap =
       .filter(x => `${x.descricao} ${x.categoria} ${x.prestador} ${x.documento}`.toLowerCase().includes(search.toLowerCase())),
   );
   const total = list => list.reduce((sum,x)=>sum+Math.max(0,Number(x.valor)||0),0);
-  const medical = list => list.filter(x=>["Despesas médicas","Plano de saúde"].includes(x.categoria)).reduce((s,x)=>s+Math.max(0,(Number(x.valor)||0)-(Number(x.reembolso)||0)),0);
+  const medical = list => calculatePFExpenseDeductions(list, 0, 0).medical;
   const periodItems = view === "mensal" ? monthItems : yearItems;
   const periodLabel = view === "mensal" ? `${String(month+1).padStart(2,"0")}/${year}` : String(year);
   const monthKeys = view === "mensal" ? [`${year}-${String(month+1).padStart(2,"0")}`] : Array.from({length:12},(_,i)=>`${year}-${String(i+1).padStart(2,"0")}`);
   const sumMap = map => monthKeys.reduce((sum,key)=>sum+Math.max(0,Number(map?.[key])||0),0);
   const plTotal = sumMap(plMap);
   const inssTotal = monthKeys.reduce((sum,key)=>{const pl=Math.max(0,Number(plMap?.[key])||0);return sum+(typeof calcINSS === "function" ? calcINSS(pl) : pl*0.11);},0);
-  const irrfTotal = monthKeys.reduce((sum,key)=>{const pl=Math.max(0,Number(plMap?.[key])||0);const inss=typeof calcINSS === "function" ? calcINSS(pl) : pl*0.11;const manual=Number(irrfMap?.[key]);const value=Number.isFinite(manual)&&manual>0?manual:(typeof calcIRRF === "function" ? Number(calcIRRF(pl,{inss})?.valor||0) : 0);return sum+Math.max(0,value);},0);
-  const otherIncome = view === "mensal" ? (Number(pfOtherIncomeMap?.[String(year)]?.valor)||0)/12 : Number(pfOtherIncomeMap?.[String(year)]?.valor)||0;
+  const otherIncomeRecord = pfOtherIncomeMap?.[String(year)] || {};
+  const annualOtherIncome = getPFTaxableOtherIncome(otherIncomeRecord);
+  const otherIncome = view === "mensal" ? annualOtherIncome / 12 : annualOtherIncome;
+  const otherIncomeWithheld = view === "mensal" ? getPFWithheldOtherIncome(otherIncomeRecord) / 12 : getPFWithheldOtherIncome(otherIncomeRecord);
   const taxableIncome = plTotal + otherIncome;
+  const irrfTotal = monthKeys.reduce((sum,key)=>{const pl=Math.max(0,Number(plMap?.[key])||0);const inss=typeof calcINSS === "function" ? calcINSS(pl) : pl*0.11;const manual=Number(irrfMap?.[key]);const value=Number.isFinite(manual)&&manual>0?manual:(typeof calcIRRF === "function" ? Number(calcIRRF(pl,{inss})?.valor||0) : 0);return sum+Math.max(0,value);},0) + otherIncomeWithheld;
   const pgblTotal = total((view === "mensal" ? monthItems : yearItems).filter(x=>x.categoria === "Previdência PGBL"));
   const pgblLimit = taxableIncome * .12;
   const eligiblePgbl = Math.min(pgblTotal,pgblLimit);
   const medicalNet = medical(periodItems);
-  // Estimativa fiscal separa cálculo mensal de ajuste anual. Para o ano-calendário 2026,
-  // aplica a tabela anual e a redução criada pela Lei 15.270/2025; não trata despesas médicas
-  // como dedução automática quando não forem elegíveis/comprovadas.
-  const annualMedical = medical(yearItems);
-  const annualEducation = Math.min(3561.50, total(yearItems.filter(x => x.categoria === "Educação")));
-  const annualLegalDeductions = inssTotal + eligiblePgbl + annualMedical + annualEducation;
-  const annualSimplifiedDeduction = 17640;
-  const annualDeductionUsed = Math.max(annualLegalDeductions, annualSimplifiedDeduction);
-  const annualTaxBase = Math.max(0, taxableIncome - annualDeductionUsed);
-  const annualBrackets = [
-    {limite:29145.60, aliquota:0, deducao:0},
-    {limite:33919.80, aliquota:.075, deducao:2185.92},
-    {limite:45012.60, aliquota:.15, deducao:4729.91},
-    {limite:55976.16, aliquota:.225, deducao:8105.85},
-    {limite:Infinity, aliquota:.275, deducao:10904.66},
-  ];
-  const annualBracket = annualBrackets.find(b => annualTaxBase <= b.limite) || annualBrackets[annualBrackets.length-1];
-  const annualNormalTax = Math.max(0, annualTaxBase * annualBracket.aliquota - annualBracket.deducao);
-  const annualReduction = taxableIncome <= 60000 ? annualNormalTax : taxableIncome <= 88200 ? Math.max(0, 8429.73 - .095575 * taxableIncome) : 0;
-  const annualTaxDue = Math.max(0, annualNormalTax - annualReduction);
+  const annualExpenseDeductions = calculatePFExpenseDeductions(yearItems, annualOtherIncome + (sumMap(plMap)), inssTotal);
+  const annualMedical = annualExpenseDeductions.medical;
+  const annualEducation = annualExpenseDeductions.education;
+  const annualLegalDeductions = annualExpenseDeductions.legalDeductions;
+  const annualIRPF = calculateAnnualPFIRPF({ year, taxableIncome: annualOtherIncome + plTotal, legalDeductions: annualLegalDeductions, withheld: irrfTotal });
+  const annualSimplifiedDeduction = annualIRPF.available ? annualIRPF.simplifiedDeduction : null;
+  const annualDeductionUsed = annualIRPF.available ? annualIRPF.deductionUsed : null;
+  const annualTaxDue = annualIRPF.taxDue;
   const estimateMonthTax = key => {
     const pl = Math.max(0, Number(plMap?.[key]) || 0);
     const inss = typeof calcINSS === "function" ? Math.max(0, Number(calcINSS(pl)) || 0) : pl * .11;
     const hasManual = Object.prototype.hasOwnProperty.call(irrfMap || {}, key) && Number.isFinite(Number(irrfMap[key]));
     const withheld = hasManual ? Math.max(0, Number(irrfMap[key]) || 0) : (typeof calcIRRF === "function" ? Math.max(0, Number(calcIRRF(pl, {inss})?.valor || 0)) : 0);
-    const monthRows = yearItems.filter(x => String(x.data||"").slice(0,7) === key);
-    const monthPgbl = total(monthRows.filter(x => x.categoria === "Previdência PGBL"));
-    const monthMedical = medical(monthRows);
-    const monthOtherIncome = (Number(pfOtherIncomeMap?.[String(year)]?.valor) || 0) / 12;
-    const base = Math.max(0, pl + monthOtherIncome - inss - Math.min(monthPgbl, Math.max(0, pl + monthOtherIncome) * .12) - monthMedical);
-    const estimatedTax = typeof calcIRRF === "function" ? Math.max(0, Number(calcIRRF(base, {inss:0})?.valor || 0)) : 0;
+    const monthOtherIncome = annualOtherIncome / 12;
+    const monthlyTaxableIncome = Math.max(0, pl + monthOtherIncome);
+    // Despesas médicas e pagamentos PGBL do ano não reduzem automaticamente o IRRF mensal.
+    const estimatedTax = typeof calcIRRF === "function" ? Math.max(0, Number(calcIRRF(monthlyTaxableIncome, {inss})?.valor || 0)) : 0;
     return {withheld, estimatedTax, balance: withheld - estimatedTax};
   };
   const refundProjection = view === "anual"
-    ? irrfTotal - annualTaxDue
+    ? (annualIRPF.available ? annualIRPF.balance : null)
     : monthKeys.reduce((sum,key)=>sum+estimateMonthTax(key).balance,0);
   const currencyInput = (label,value) => <Field label={label}><input value={fmtBRL(value)} readOnly aria-readonly="true" style={{...inputStyle,background:"#F7F4EF",color:C.navyMid}}/></Field>;
   return <div data-testid="pf-expenses-panel" data-loaded={loaded?"true":"false"} style={{display:"grid",gap:14}}>
