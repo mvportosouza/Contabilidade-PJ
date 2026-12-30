@@ -68,11 +68,11 @@ Em 26/12/2026, a stack de referência é:
 
 A fonte de verdade para dependências npm é `package.json` + `package-lock.json`; para a Edge Function, é o `deno.json` próprio. Não fazer downgrade apenas para silenciar avisos de peer dependency: o Next.js 16.4+ declara suporte ao ESLint 10, mas alguns plugins internos ainda não atualizaram seus peer ranges.
 
-## Estado atual da CSP
+## Estado anterior da CSP — baseline histórico de 28/12/2026
 
 A CSP permanece deliberadamente com `script-src 'self' 'unsafe-inline'` e `style-src 'self' 'unsafe-inline'`. A aplicação usa Pages Router, estilos inline e um Service Worker que mantém a rota raiz como shell offline. Uma CSP com nonce precisa tratar renderização dinâmica, `_document`, cache/offline e atualização do Service Worker em conjunto; trocar somente o header poderia bloquear a hidratação ou tornar o shell offline inconsistente.
 
-A remoção de `unsafe-inline` em scripts e estilos fica como hardening separado, condicionado a um desenho compatível com Pages Router, shell offline e cache/CDN. Em 28/12/2026 foi adicionada uma segunda política `Content-Security-Policy-Report-Only`, sem `unsafe-inline` em `script-src` e `style-src`. A política aplicada (`Content-Security-Policy`) permaneceu inalterada: o shadow policy apenas registra eventos no navegador e não bloqueia recursos.
+No snapshot de 28/12/2026, a remoção de `unsafe-inline` ainda era um hardening futuro. Esse estado foi superado pelas PRs #228 e #229 em 29/12/2026. O baseline Report-Only descrito nesta seção permanece como registro histórico; não representa a política efetiva atualmente publicada.
 
 O E2E de produção somente leitura e o E2E Preview contra QA validam a presença da política Report-Only, confirmam que as violações têm `disposition=report`, e registram um resumo dos directives/recursos reportados no log do workflow. A coleta é feita no browser, sem endpoint público de relatório, sem enviar conteúdo financeiro e sem persistir payloads CSP no backend. O baseline deve ser analisado antes de qualquer etapa de enforcement.
 
@@ -104,3 +104,20 @@ A documentação oficial atual do Next.js Pages Router explica que nonces são g
 ## Validação
 
 A versão atual deve passar CI completo (ESLint, testes unitários, build, lockfile, Deno check e auditoria npm), E2E Preview contra QA e E2E de produção somente leitura antes de qualquer release.
+
+
+## 14. Enforcement completo em Production — PRs #228 e #229 (2026-12-29)
+
+As PRs #228 (`style-src`) e #229 (remoção de `unsafe-inline` sem perder renderização estática) foram integradas. A política efetiva consultada diretamente em `https://contabilidade-pj.vercel.app/` contém:
+
+```text
+default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; style-src-elem 'self'; style-src-attr 'none'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://qthvrxnldlttvyspnesc.supabase.co wss://qthvrxnldlttvyspnesc.supabase.co; worker-src 'self' blob:; manifest-src 'self'; frame-src 'none'; media-src 'self'
+```
+
+- `unsafe-inline` não está presente em `script-src`, `style-src`, nem em outra diretiva da política efetiva.
+- `unsafe-eval` também não está presente. `wasm-unsafe-eval` permanece especificamente para compilar o WebAssembly usado pelo Worker Argon2id; não autoriza avaliação dinâmica de JavaScript.
+- `style-src-elem 'self'` e `style-src-attr 'none'` bloqueiam elementos/atributos de estilo inline não autorizados.
+- A política Report-Only também não permite `unsafe-inline`; inclui `https://vercel.live` em `script-src` apenas para o recurso de feedback do ambiente de Preview.
+- O deployment Production `dpl_DTqzoQ34svwdbnaYN24zPaAmrdGm` está `READY`. Os workflows E2E read-only de Preview/QA e Production, executados após os merges, concluíram com sucesso.
+
+A análise de risco de nonce continua válida como alternativa arquitetural, mas deixou de ser requisito para remover `unsafe-inline`: o enforcement atual já foi endurecido sem introduzir nonce por requisição ou sacrificar o shell estático/offline.
