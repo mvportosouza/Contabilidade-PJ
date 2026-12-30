@@ -3,7 +3,6 @@ import Image from "next/image";
 import { useState, useEffect, useRef, useMemo } from "react";
 import { deleteAllAppData, sGet, sSet, replaceState, syncPendingChanges } from "../lib/storage";
 import { useLocalVaultControls } from "../lib/localVaultContext";
-import { inspectUnscopedLegacyStorage, createUnscopedLegacyArchivePayload } from "../lib/localLegacyArchive";
 import { normalizeExpenseCategory, normalizeExpenseTransaction, normalizeExpenseFavorite } from "../lib/expenseCategories";
 import { updatePassword, deleteAccount } from "../lib/auth";
 import { ACCOUNTING_PL_BY_MONTH, COMPANY_ACTIVITY_START_DATE, reconcileLegacyAccountingPL, reconcileNoopManualPLOverrides } from "../lib/accounting";
@@ -92,9 +91,6 @@ function App() {
   const [favoriteEdit,setFavoriteEdit]=useState(null);
   const [accountActionBusy,setAccountActionBusy]=useState(false);
   const [syncActionBusy,setSyncActionBusy]=useState(false);
-  const [showLegacyReview,setShowLegacyReview]=useState(false);
-  const [legacyReview,setLegacyReview]=useState(null);
-  const [legacyReviewBusy,setLegacyReviewBusy]=useState(false);
   const importFileRef = useRef(null);
   const [hideVal,setHideVal]=useState(false);
   const [toast,setToast]=useState(null);
@@ -820,90 +816,6 @@ const handleSubmit=async()=>{
       notify(e?.message||"Não foi possível gerar o backup criptografado.","err");
     }
   };
-
-  const inspectLegacyCopies = () => {
-    try {
-      const report = inspectUnscopedLegacyStorage(window.localStorage)
-      setLegacyReview(report)
-      if (report.unreadableCount > 0) {
-        notify('Algumas cópias não puderam ser lidas. Nenhuma foi alterada; o arquivo completo ficará indisponível até a leitura ser possível.', 'warn')
-      } else if (report.items.length === 0) {
-        notify('Nenhuma das chaves antigas conhecidas foi encontrada neste endereço.', 'ok')
-      }
-    } catch (error) {
-      notify(error?.message || 'Não foi possível revisar as cópias antigas deste endereço.', 'err')
-    }
-  }
-
-  const exportLegacyCopiesEncrypted = async () => {
-    if (legacyReviewBusy) return
-    const password = askBackupPassword(
-      'Crie uma senha para proteger o arquivo de resgate das cópias antigas.\n\nMínimo: 8 caracteres.\n\nEssa senha será necessária para abrir o arquivo.',
-      true,
-    )
-    if (password === null) return
-
-    setLegacyReviewBusy(true)
-    try {
-      const archive = createUnscopedLegacyArchivePayload(window.localStorage)
-      const plaintextSize = textEncoder.encode(JSON.stringify(archive)).byteLength
-      if (plaintextSize > MAX_BACKUP_BYTES) {
-        throw new Error('As cópias antigas excedem o limite de 5 MB do arquivo criptografado.')
-      }
-
-      const encrypted = await encryptBackup(archive, password)
-      const recovered = await decryptBackup(encrypted, password)
-      if (JSON.stringify(recovered) !== JSON.stringify(archive)) {
-        throw new Error('A conferência do arquivo criptografado falhou. As cópias originais foram preservadas.')
-      }
-
-      const json = JSON.stringify(encrypted, null, 2)
-      const byteSize = textEncoder.encode(json).byteLength
-      if (byteSize > MAX_BACKUP_BYTES) {
-        throw new Error('O arquivo de resgate criptografado excede o limite de 5 MB.')
-      }
-
-      const stamp = new Date().toISOString().slice(0, 10)
-      const filename = `contabilidade-pj-dados-legados-${stamp}.json`
-      const blob = new Blob([json], { type: 'application/json;charset=utf-8' })
-      const file = new File([blob], filename, { type: 'application/json' })
-
-      if (typeof navigator !== 'undefined'
-        && navigator.share
-        && typeof navigator.canShare === 'function'
-        && navigator.canShare({ files: [file] })) {
-        try {
-          await navigator.share({
-            title: 'Arquivo de resgate — Contabilidade PJ',
-            text: 'Arquivo criptografado das cópias antigas deste dispositivo.',
-            files: [file],
-          })
-          inspectLegacyCopies()
-          notify('Arquivo criptografado conferido. As cópias antigas continuam intactas.', 'ok')
-          return
-        } catch (shareError) {
-          if (shareError?.name === 'AbortError') return
-        }
-      }
-
-      const url = URL.createObjectURL(blob)
-      const link = document.createElement('a')
-      link.href = url
-      link.download = filename
-      document.body.appendChild(link)
-      link.click()
-      link.remove()
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-      inspectLegacyCopies()
-      notify('Arquivo criptografado conferido e gerado. As cópias antigas continuam intactas.', 'ok')
-    } catch (error) {
-      if (error?.name !== 'AbortError') {
-        notify(error?.message || 'Não foi possível criar o arquivo criptografado.', 'err')
-      }
-    } finally {
-      setLegacyReviewBusy(false)
-    }
-  }
 
   const restoreBackup=async(text)=>{
     try{
@@ -1744,13 +1656,6 @@ const handleSubmit=async()=>{
               <div style={{fontSize:15,marginBottom:4}}>📥 Importar dados</div>
               <div style={{fontSize:11,fontWeight:"normal",opacity:0.88,lineHeight:1.45}}>Selecionar um único arquivo JSON criptografado e restaurar os dados salvos.</div>
             </button>
-            <button
-              onClick={()=>{setLegacyReview(null);setShowSettings(false);setShowLegacyReview(true);}}
-              style={{width:"100%",background:"white",border:`1px solid ${C.border}`,borderRadius:14,padding:"16px",color:C.navyMid,fontFamily:"inherit",fontSize:14,fontWeight:"700",cursor:"pointer",textAlign:"left"}}
-            >
-              <div style={{fontSize:15,marginBottom:4}}>🗂️ Revisar cópias antigas deste dispositivo</div>
-              <div style={{fontSize:11,fontWeight:"normal",color:C.muted,lineHeight:1.45}}>Conferir nomes, formatos e quantidades sem exibir os dados ou associá-los à conta.</div>
-            </button>
           </div>
 
           <div style={{borderTop:`1px solid ${C.border}`,marginTop:16,paddingTop:16}}>
@@ -1851,91 +1756,6 @@ const handleSubmit=async()=>{
             <p style={{margin:0,fontSize:11,color:"#8A5A20",lineHeight:1.55}}>
               Os dados importados passam pela validação do aplicativo antes de substituir os dados atuais.
             </p>
-          </div>
-        </Modal>
-      )}
-
-      {showLegacyReview && (
-        <Modal onClose={()=>{if(!legacyReviewBusy)setShowLegacyReview(false);}}>
-          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:16}}>
-            <div>
-              <h2 style={{margin:0,fontSize:18,color:C.navy,fontWeight:"normal"}}>🗂️ Revisar cópias antigas</h2>
-              <p style={{margin:"4px 0 0",fontSize:11,color:C.muted}}>Inventário local · sem importação automática</p>
-            </div>
-            <CloseBtn onClick={()=>{if(!legacyReviewBusy)setShowLegacyReview(false);}}/>
-          </div>
-
-          <div style={{background:"#FFF8F0",border:"1px solid #F0E0C7",borderRadius:12,padding:"12px 13px",marginBottom:14}}>
-            <p style={{margin:0,fontSize:12,color:"#80551F",lineHeight:1.55}}>
-              Esta análise consulta somente as chaves antigas conhecidas no armazenamento local deste endereço. Exibe nomes, formatos, tamanhos e quantidades — nunca os valores financeiros. Não importa, não modifica e não apaga nenhuma cópia.
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={inspectLegacyCopies}
-            disabled={legacyReviewBusy}
-            style={{width:"100%",background:`linear-gradient(135deg,${C.navy},${C.navyMid})`,border:"none",borderRadius:12,padding:14,color:"white",fontFamily:"inherit",fontSize:14,fontWeight:"700",cursor:"pointer",opacity:legacyReviewBusy?0.6:1}}
-          >
-            {legacyReviewBusy?"Preparando arquivo…":"Verificar cópias antigas agora"}
-          </button>
-
-          {legacyReview && (
-            <div style={{marginTop:16}}>
-              <p style={{margin:"0 0 4px",fontSize:11,color:C.muted}}>Endereço inspecionado</p>
-              <p style={{margin:"0 0 12px",fontSize:12,color:C.text,fontFamily:"monospace",overflowWrap:"anywhere"}}>{legacyReview.origin || "Origem indisponível"}</p>
-
-              {legacyReview.items.length===0 && legacyReview.unreadableCount===0 ? (
-                <div style={{background:"#EDF7F0",border:"1px solid #B7D2BE",borderRadius:12,padding:13}}>
-                  <p style={{margin:0,fontSize:13,fontWeight:"700",color:"#225B39"}}>Nenhuma chave antiga conhecida encontrada.</p>
-                  <p style={{margin:"5px 0 0",fontSize:11,color:"#356A48",lineHeight:1.5}}>Isso vale apenas para o endereço exibido acima. Outros domínios do aplicativo possuem armazenamento separado.</p>
-                </div>
-              ) : (
-                <>
-                  <p style={{margin:"0 0 9px",fontSize:12,color:C.text,fontWeight:"700"}}>
-                    {legacyReview.items.filter(item=>item.status==="found").length} cópia(s) encontrada(s)
-                    {legacyReview.unreadableCount>0? ` · ${legacyReview.unreadableCount} não puderam ser lidas`:""}
-                  </p>
-                  <div style={{display:"grid",gap:8}}>
-                    {legacyReview.items.map(item=>(
-                      <div key={item.key} style={{background:"white",border:`1px solid ${C.border}`,borderRadius:11,padding:"10px 11px"}}>
-                        <p style={{margin:0,fontSize:12,fontWeight:"700",color:C.text}}>{item.label}</p>
-                        <p style={{margin:"3px 0 0",fontSize:10,color:C.muted,fontFamily:"monospace",overflowWrap:"anywhere"}}>{item.key}</p>
-                        <p style={{margin:"5px 0 0",fontSize:11,color:item.status==="unreadable"?C.red:C.navyMid}}>
-                          {item.status==="unreadable"
-                            ?"Não foi possível ler esta chave."
-                            :`${item.format} · ${item.itemCount===null?"quantidade indisponível":`${item.itemCount} item(ns)`} · ${item.bytes.toLocaleString("pt-BR")} bytes`}
-                        </p>
-                      </div>
-                    ))}
-                  </div>
-
-                  {legacyReview.unreadableCount>0 ? (
-                    <div style={{marginTop:12,padding:12,borderRadius:10,background:C.redLight,color:C.red,fontSize:11,lineHeight:1.5}}>
-                      O arquivo completo foi desabilitado porque nem todas as chaves puderam ser lidas. Nenhuma cópia foi alterada.
-                    </div>
-                  ) : legacyReview.items.some(item=>item.status==="found") ? (
-                    <div style={{marginTop:14}}>
-                      <button
-                        type="button"
-                        onClick={exportLegacyCopiesEncrypted}
-                        disabled={legacyReviewBusy}
-                        style={{width:"100%",background:`linear-gradient(135deg,${C.navy},${C.navyMid})`,border:"none",borderRadius:12,padding:14,color:"white",fontFamily:"inherit",fontSize:13,fontWeight:"700",cursor:legacyReviewBusy?"wait":"pointer",opacity:legacyReviewBusy?0.6:1}}
-                      >
-                        {legacyReviewBusy?"Criptografando…":"🔐 Criar arquivo de resgate criptografado"}
-                      </button>
-                      <p style={{margin:"8px 0 0",fontSize:10,color:C.muted,lineHeight:1.5}}>
-                        Inclui uma cópia exata dos valores encontrados, protegida com AES-256-GCM. Crie uma senha exclusiva e guarde o arquivo fora do aparelho. O arquivo de resgate não é um backup comum e não deve ser importado pelo botão “Importar dados”.
-                      </p>
-                    </div>
-                  ) : null}
-                </>
-              )}
-            </div>
-          )}
-
-          <div style={{display:"flex",justifyContent:"flex-end",marginTop:16}}>
-            <button type="button" onClick={()=>{if(!legacyReviewBusy)setShowLegacyReview(false);}} disabled={legacyReviewBusy} style={{border:`1px solid ${C.border}`,background:"white",borderRadius:10,padding:"10px 14px",color:C.navyMid,fontFamily:"inherit",fontSize:12,fontWeight:"700"}}>Fechar</button>
           </div>
         </Modal>
       )}
