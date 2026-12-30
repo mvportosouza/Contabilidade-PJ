@@ -77,14 +77,14 @@ describe('Lote 02 — validação de backup', () => {
 
 
 describe('migração entre versões de backup', () => {
-  it('importa backup v10 para o esquema atual e mantém dados fiscais após nova normalização', () => {
-    const legacyV10 = {
-      version: BACKUP_VERSION - 1,
+  it('importa backup v11 para o esquema atual e mantém dados fiscais após nova normalização', () => {
+    const legacyV11 = {
+      version: 11,
       schema: 'contabilidade-pj-backup',
       exportedAt: '2026-12-20T12:00:00.000Z',
       transactions: [{
         ...tx,
-        id: 'legacy-v10-fiscal',
+        id: 'legacy-v11-fiscal',
         nome: 'Clínica Backup Legado',
         recebido: false,
         cnae: '8630-5/04',
@@ -93,7 +93,7 @@ describe('migração entre versões de backup', () => {
         indOp: '030102',
         municipioPrestacao: 'Aracaju/SE',
         notaGerada: true,
-        numeroNota: 'NF-V10-001',
+        numeroNota: 'NF-V11-001',
         dataEmissao: '2026-08-31',
       }],
       favorites: [],
@@ -102,12 +102,12 @@ describe('migração entre versões de backup', () => {
       irrfMap: { '2026-08': 120.50 },
     };
 
-    const migrated = normalizeBackup(legacyV10);
+    const migrated = normalizeBackup(legacyV11);
     expect(migrated.version).toBe(BACKUP_VERSION);
     expect(migrated.schema).toBe('contabilidade-pj-backup');
     expect(migrated.txs).toHaveLength(1);
     expect(migrated.txs[0]).toMatchObject({
-      id: 'legacy-v10-fiscal',
+      id: 'legacy-v11-fiscal',
       nome: 'Clínica Backup Legado',
       recebido: false,
       cnae: '8630-5/04',
@@ -115,7 +115,7 @@ describe('migração entre versões de backup', () => {
       nbs: '1.2301.23.00',
       indOp: '030102',
       municipioPrestacao: 'Aracaju/SE',
-      numeroNota: 'NF-V10-001',
+      numeroNota: 'NF-V11-001',
       dataEmissao: '2026-08-31',
     });
     expect(migrated.plMap).toEqual({ '2026-08': 5000 });
@@ -128,5 +128,49 @@ describe('migração entre versões de backup', () => {
     expect(restoredAgain.plMap).toEqual(migrated.plMap);
     expect(restoredAgain.ctbMap).toEqual(migrated.ctbMap);
     expect(restoredAgain.irrfMap).toEqual(migrated.irrfMap);
+  });
+
+  it('round-trips PF deductions in backup v12 without dropping fiscal fields', () => {
+    const pfDeductions = [{
+      id: 'pf-12-1',
+      data: '2026-08-30',
+      categoria: 'Despesas médicas',
+      descricao: 'Consulta odontológica',
+      valor: 300,
+      beneficiario: 'Titular',
+      comprovante: 'Sim',
+      reembolso: 50,
+      prestador: 'Clínica',
+      documento: '12345678000199',
+    }];
+    const first = normalizeBackup(backup({ pfDeductions }));
+    const restored = normalizeBackup(first);
+    expect(first.version).toBe(12);
+    expect(first.pfDeductions).toEqual(pfDeductions);
+    expect(restored.pfDeductions).toEqual(pfDeductions);
+  });
+
+  it('imports v11 backups without PF expenses as an empty PF list', () => {
+    const legacy = backup({ version: 11 });
+    delete legacy.pfDeductions;
+    expect(normalizeBackup(legacy).pfDeductions).toEqual([]);
+  });
+
+  it('rejects duplicate PF expense identifiers and invalid expense categories', () => {
+    const row = {
+      id: 'pf-duplicate',
+      data: '2026-08-30',
+      categoria: 'Despesas médicas',
+      descricao: 'Consulta',
+      valor: 100,
+      beneficiario: 'Titular',
+      comprovante: 'Sim',
+      reembolso: 0,
+      prestador: '',
+      documento: '',
+    };
+    expect(() => normalizeBackup(backup({ pfDeductions: [row, row] }))).toThrow(/id duplicado/i);
+    expect(() => normalizeBackup(backup({ pfDeductions: [{ ...row, categoria: 'Despesa inválida' }] })))
+      .toThrow(/categoria inválida/i);
   });
 });
