@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BACKUP_VERSION, MAX_BACKUP_BYTES, normalizeBackup } from '../../lib/validators'
+import { BACKUP_VERSION, MAX_BACKUP_BYTES, normalizeBackup, resolveBackupPFDeductions } from '../../lib/validators'
 
 const tx = {
   id: 'tx-1',
@@ -154,6 +154,32 @@ describe('migração entre versões de backup', () => {
     const legacy = backup({ version: 11 });
     delete legacy.pfDeductions;
     expect(normalizeBackup(legacy).pfDeductions).toEqual([]);
+  });
+
+  it('preserves current PF deductions when restoring a legacy v11 backup', () => {
+    const current = [{
+      id: 'local-pf-1',
+      data: '2026-08-30',
+      categoria: 'Despesas médicas',
+      descricao: 'Despesa local posterior ao backup',
+      valor: 240,
+      beneficiario: 'Titular',
+      comprovante: 'Sim',
+      reembolso: 0,
+      prestador: '',
+      documento: '',
+    }];
+    const legacyPayload = backup({ version: 11 });
+    delete legacyPayload.pfDeductions;
+    const normalized = normalizeBackup(legacyPayload);
+    expect(resolveBackupPFDeductions(legacyPayload, normalized, current)).toEqual(current);
+  });
+
+  it('honors an explicit empty PF list in a v12 backup', () => {
+    const current = [{ id: 'local-pf-1', valor: 240 }];
+    const currentBackup = backup({ pfDeductions: [] });
+    const normalized = normalizeBackup(currentBackup);
+    expect(resolveBackupPFDeductions(currentBackup, normalized, current)).toEqual([]);
   });
 
   it('rejects duplicate PF expense identifiers and invalid expense categories', () => {
