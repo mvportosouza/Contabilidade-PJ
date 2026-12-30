@@ -23,7 +23,11 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
   const [chartInfo,setChartInfo]=useState(null);
   const [dreExpanded,setDreExpanded]=useState(false);
   const [otherDraft,setOtherDraft]=useState({descricao:"",valor:"",irrf:"",irrfExclusive:"",incluirBase:true,tributavel:true});
-  const data=getAnnualStatistics(txs,plMap,irrfMap,year,calcIRRF,calcTributacao,calcINSS)
+  const taxOptions = {
+    regimeTributario: empresa?.regimeTributario || "simples_puro",
+    cbsIbsRegime: empresa?.regimeTributario === "simples_hibrido" ? "regular" : "simples",
+  };
+  const data=getAnnualStatistics(txs,plMap,irrfMap,year,calcIRRF,calcTributacao,calcINSS,taxOptions)
     .map((row,i)=>({...row,mes:MS[i]}));
   const quarterlyDre = getQuarterlyManagementDre(data);
 
@@ -297,7 +301,7 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
                   </td>
                   {quarterlyDre.periods.map((period,i)=>(
                     <td key={period.key} style={{padding:"8px 7px",textAlign:"right",whiteSpace:"nowrap",color:row.unavailable?C.muted:row.kind==="total"?C.navyMid:C.text,fontWeight:row.kind==="total"||row.kind==="subtotal"?"bold":"normal"}}>
-                      {row.unavailable?"N/D":fmtBRL(row.values[i]||0)}
+                      {row.unavailable || row.values[i] == null ? "N/D" : fmtBRL(row.values[i])}
                     </td>
                   ))}
                 </tr>
