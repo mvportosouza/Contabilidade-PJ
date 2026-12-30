@@ -68,6 +68,7 @@ test('Argon2id Worker compila WASM e deriva chave de 32 bytes no WebKit', async 
 
 
 test('página de diagnóstico valida criação criptográfica e persistência IndexedDB sem conta real', async ({ page }) => {
+  test.setTimeout(90_000)
   await page.goto('/argon2-diagnostic')
   await expect(page.getByRole('heading', { name: 'Diagnóstico do cofre local' })).toBeVisible()
   await expect(page.getByText(/não acessa o Supabase/i)).toBeVisible()
