@@ -315,6 +315,7 @@ export default function LocalVaultGate({ userId, children }) {
         keyring: recovered.keyring,
         dataKey: recovered.dataKey,
         isCurrent: () => isOperationCurrent(operation),
+        readRemoteState: readAuthenticatedAccountState,
       })
       assertOperationCurrent(operation)
       const expectedRevision = Number.isSafeInteger(snapshot.revision) ? snapshot.revision : 0
