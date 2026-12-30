@@ -224,7 +224,7 @@ export default function LocalVaultGate({ userId, children }) {
       setSnapshot(stored)
       finishUnlock(pendingSetup.dataKey, operation)
       if (migration.cleanupPending) {
-        setNotice(migration.warning || 'O cofre foi ativado. Cópias antigas sem identificação de conta foram preservadas para revisão e não foram importadas.')
+        setNotice(migration.warning || 'A migração automática será concluída quando a conexão com a conta estiver disponível.')
       } else if (migration.legacyKeysRemoved?.length) {
         setNotice('Cofre ativado. Cópias antigas vinculadas à conta foram verificadas e migradas com segurança.')
       }
@@ -258,6 +258,7 @@ export default function LocalVaultGate({ userId, children }) {
         keyring: snapshot.keyring,
         dataKey,
         isCurrent: () => isOperationCurrent(operation),
+        readRemoteState: readAuthenticatedAccountState,
       })
       assertOperationCurrent(operation)
       finishUnlock(dataKey, operation)
