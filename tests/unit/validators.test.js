@@ -225,7 +225,7 @@ describe('validação e backup',()=>{
      favs:[],
      darfReconciliationMap:{'2026-11':{guideInssAmount:593.47,guideIrrfAmount:147.68}},
    });
-   expect(backup.version).toBe(11);
+   expect(backup.version).toBe(12);
    expect(backup).not.toHaveProperty('darfReconciliationMap');
  });
 });
