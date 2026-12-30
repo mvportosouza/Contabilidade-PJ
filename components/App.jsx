@@ -762,7 +762,7 @@ const handleSubmit=async()=>{
     return first;
   };
 
-  const buildBackup=()=>normalizeBackup({
+  const buildBackup=(pfDeductions=[])=>normalizeBackup({
     version:BACKUP_VERSION,
     schema:"contabilidade-pj-backup",
     txs,
@@ -774,6 +774,7 @@ const handleSubmit=async()=>{
     ctbMap,
     irrfMap,
     pfOtherIncomeMap,
+    pfDeductions,
     saldoMap:saldoDia01Map,
     dasPaidMap,
     exportedAt:new Date().toISOString(),
@@ -786,7 +787,8 @@ const handleSubmit=async()=>{
       );
       if(password===null) return;
 
-      const backup=buildBackup();
+      const pfDeductions=await sGet("pj_pf_despesas")||[];
+      const backup=buildBackup(pfDeductions);
       const plaintextSize=textEncoder.encode(JSON.stringify(backup)).byteLength;
       if(plaintextSize>MAX_BACKUP_BYTES) throw new Error("O backup excede o limite de 5 MB.");
       const encrypted=await encryptBackup(backup,password);
@@ -842,7 +844,7 @@ const handleSubmit=async()=>{
       // Strict validation happens before any write, including type checks,
       // version/schema checks, unknown-field checks and collection limits.
       const d=normalizeBackup(backupData);
-      const {txs:txData,favs:favData,socios:socioData,empresa:empresaData,plMap:plData,plManual:manualData,ctbMap:ctbData,irrfMap:irrfData,pfOtherIncomeMap:pfOtherData,saldoMap:saldoData,dasPaidMap:dasPaidData}=d;
+      const {txs:txData,favs:favData,socios:socioData,empresa:empresaData,plMap:plData,plManual:manualData,ctbMap:ctbData,irrfMap:irrfData,pfOtherIncomeMap:pfOtherData,pfDeductions:pfDeductionsData,saldoMap:saldoData,dasPaidMap:dasPaidData}=d;
       const payrollInputs={...ACCOUNTING_PL_BY_MONTH,...manualData};
       const dasFromTransactions=deriveDASPaidMapFromTransactions(txData,dasPaidData,payrollInputs,{
         activityStartDate:COMPANY_ACTIVITY_START_DATE,
@@ -861,6 +863,7 @@ const handleSubmit=async()=>{
         pj_ctb:ctbData,
         pj_irrf:irrfData,
         pj_pf_outros:pfOtherData,
+        pj_pf_despesas:pfDeductionsData,
         pj_saldos:saldoData,
         pj_das_paid:dasPaidData,
       });
@@ -872,6 +875,7 @@ const handleSubmit=async()=>{
       setCtbMap(ctbData);
       setIrrfMap(irrfData);
       setPfOtherIncomeMap(pfOtherData);
+      window.dispatchEvent(new CustomEvent("pj-pf-deductions-restored",{detail:pfDeductionsData}));
       setSaldoDia01Map(saldoData);
       setDasPaidMap(dasPaidData);
       setPlManual(manualData);
