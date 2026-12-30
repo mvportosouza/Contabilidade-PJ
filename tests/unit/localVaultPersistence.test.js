@@ -454,7 +454,7 @@ describe('persistência IndexedDB do cofre local', () => {
       dataKey: key,
       storage,
       indexedDBApi,
-      readRemoteState: async () => ({ available: true, state: scopedState, updatedAt: UPDATED_AT }),
+      readRemoteState: async () => ({ available: true, state: scopedState, updatedAt: '2026-12-28T10:00:00.000Z' }),
     })
     const stored = await readLocalVaultSnapshot(USER_ID, { indexedDBApi })
     const cache = await decryptLocalVaultPayload({
@@ -739,7 +739,7 @@ describe('persistência IndexedDB do cofre local', () => {
       dataKey: key,
       storage,
       indexedDBApi,
-      readRemoteState: async () => ({ available: true, state: currentState, updatedAt: UPDATED_AT }),
+      readRemoteState: async () => ({ available: true, state: currentState, updatedAt: '2026-12-28T10:00:00.000Z' }),
     })
     const stored = await readLocalVaultSnapshot(USER_ID, { indexedDBApi })
     const cache = await decryptLocalVaultPayload({
