@@ -436,23 +436,58 @@ describe('persistência IndexedDB do cofre local', () => {
     expect(queue.baseUpdatedAt).toBe('2026-12-27T10:00:00.000Z')
   })
 
-  it('interrompe a migração se encontrar dados antigos sem identificação de conta', async () => {
+  it('ativa o cofre sem atribuir dados globais antigos e preserva essas cópias para revisão', async () => {
     const storage = new MemoryStorage()
     const unscopedState = [{ id: 'legacy-global', valor: 321 }]
+    const scopedState = { pj_tx2: [{ id: 'account-scoped', valor: 450 }] }
+    const cacheKey = `pj_app_state_cache_v3_${USER_ID}`
     storage.setItem('pj_tx2', JSON.stringify(unscopedState))
-    storage.setItem(`pj_app_state_cache_v3_${USER_ID}`, JSON.stringify({
+    storage.setItem(cacheKey, JSON.stringify({
       version: 3,
-      state: { pj_tx2: [{ id: 'account-scoped' }] },
+      state: scopedState,
       dirty: false,
     }))
 
-    await expect(migrateLegacyLocalStorageToVault({
+    const result = await migrateLegacyLocalStorageToVault({
       userId: USER_ID, keyring, dataKey: key, storage, indexedDBApi,
-    })).rejects.toThrow(/sem identificação de conta/i)
+    })
+    const stored = await readLocalVaultSnapshot(USER_ID, { indexedDBApi })
+    const cache = await decryptLocalVaultPayload({
+      envelope: stored.cacheEnvelope, key, userId: USER_ID, recordType: 'cache',
+    })
 
+    expect(result.migrated).toBe(true)
+    expect(result.cleanupPending).toBe(true)
+    expect(result.legacyKeysPreserved).toEqual(['pj_tx2'])
+    expect(result.warning).toMatch(/não foram importados nem apagados/i)
+    expect(cache.state).toEqual(scopedState)
+    expect(cache.state.pj_tx2).not.toEqual(unscopedState)
     expect(storage.getItem('pj_tx2')).toBe(JSON.stringify(unscopedState))
-    expect(storage.getItem(`pj_app_state_cache_v3_${USER_ID}`)).not.toBeNull()
-    expect(await readLocalVaultSnapshot(USER_ID, { indexedDBApi })).toBeNull()
+    expect(storage.getItem(cacheKey)).toBeNull()
+    expect(stored.userId).toBe(USER_ID)
+  })
+
+  it('cria o snapshot inicial mesmo quando só existem chaves globais sem identificação', async () => {
+    const storage = new MemoryStorage()
+    const unscopedState = [{ id: 'legacy-global-only', valor: 654 }]
+    storage.setItem('pj_tx2', JSON.stringify(unscopedState))
+    storage.setItem('pj_empresa', JSON.stringify({ razaoSocial: 'Empresa legada' }))
+
+    const result = await migrateLegacyLocalStorageToVault({
+      userId: USER_ID, keyring, dataKey: key, storage, indexedDBApi,
+    })
+    const stored = await readLocalVaultSnapshot(USER_ID, { indexedDBApi })
+
+    expect(result.migrated).toBe(true)
+    expect(result.cachePresent).toBe(false)
+    expect(result.queuePresent).toBe(false)
+    expect(result.cleanupPending).toBe(true)
+    expect(result.legacyKeysPreserved).toEqual(['pj_tx2', 'pj_empresa'])
+    expect(stored.keyring).toEqual(keyring)
+    expect(stored.cacheEnvelope).toBeNull()
+    expect(stored.queueEnvelope).toBeNull()
+    expect(storage.getItem('pj_tx2')).toBe(JSON.stringify(unscopedState))
+    expect(storage.getItem('pj_empresa')).toBe(JSON.stringify({ razaoSocial: 'Empresa legada' }))
   })
 
   it('interrompe a migração se cache v3 e v2 contiverem dados divergentes', async () => {
