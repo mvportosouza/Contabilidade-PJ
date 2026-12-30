@@ -983,7 +983,8 @@ const handleSubmit=async()=>{
             contasPagar={getPreviousMonthPayables({
               txs, effectivePlMap, plManualMap:plManual, accountingPlMap:ACCOUNTING_PL_BY_MONTH,
               ctbMap, year, month, calcTributacao, calcIRRF,
-              dasPaidMap:effectiveDasPaidMap, activityStartDate:COMPANY_ACTIVITY_START_DATE
+              dasPaidMap:effectiveDasPaidMap, activityStartDate:COMPANY_ACTIVITY_START_DATE,
+              regimeTributario:empresa?.regimeTributario || "simples_puro"
             })}
           />
         )}
