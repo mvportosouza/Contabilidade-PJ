@@ -48,7 +48,7 @@ function proLaboreObservation(data, partnerName) {
   return `Pró-Labore — ${partnerName} — referente ao mês de ${MONTHS[month - 1]} ${year}`;
 }
 function createBlankEmpresa() {
-  return { cnpj:"", inscricaoMunicipal:"", razaoSocial:"", dataAbertura:"", endereco:"", cep:"", email:"", telefone:"" };
+  return { cnpj:"", inscricaoMunicipal:"", razaoSocial:"", dataAbertura:"", endereco:"", cep:"", email:"", telefone:"", regimeTributario:"simples_puro" };
 }
 
 function App() {
@@ -1547,6 +1547,13 @@ const handleSubmit=async()=>{
             </Field>
             <Field label="Inscrição Municipal">
               <input value={empresaDraft.inscricaoMunicipal} onChange={e=>setEmpresaDraft(v=>({...v,inscricaoMunicipal:e.target.value}))} placeholder="Inscrição Municipal" style={iSt}/>
+            </Field>
+            <Field label="Modalidade de Tributação">
+              <select value={empresaDraft.regimeTributario || "simples_puro"} onChange={e=>setEmpresaDraft(v=>({...v,regimeTributario:e.target.value}))} style={iSt}>
+                <option value="simples_puro">Simples Nacional Puro</option>
+                <option value="simples_hibrido">Simples Nacional Híbrido (CBS/IBS pelo regime regular)</option>
+              </select>
+              <p style={{margin:"6px 0 0",fontSize:10,color:C.muted,lineHeight:1.45}}>O modo híbrido pressupõe opção formal já realizada na Receita Federal. Este campo apenas registra a modalidade e orienta as estimativas do aplicativo.</p>
             </Field>
             <Field label="Razão Social">
               <input value={empresaDraft.razaoSocial} onChange={e=>setEmpresaDraft(v=>({...v,razaoSocial:e.target.value}))} placeholder="Razão Social" style={iSt}/>
