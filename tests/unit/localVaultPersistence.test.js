@@ -645,6 +645,7 @@ describe('persistência IndexedDB do cofre local', () => {
     const scopedState = { pj_tx2: [{ id: 'legacy-scoped-equal-to-vault', valor: 450 }] }
     const cacheKey = `pj_app_state_cache_v3_${USER_ID}`
     const cachePayload = {
+      version: 3,
       state: scopedState,
       remoteUpdatedAt: '2026-12-28T10:00:00.000Z',
       localUpdatedAt: null,
