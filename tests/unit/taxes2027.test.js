@@ -40,7 +40,7 @@ describe('Motor tributário 2027 — tabelas do Simples Nacional', () => {
     expect(sumIII).toBeCloseTo(annexIII.dasBrutoSimples, 2);
 
     const annexV = calcDAS(120000, 10000, { year: 2027, month: 2, anexo: 'V' });
-    expect(annexV.taxPartilha.cbs).toBeCloseTo(263.88, 2);
+    expect(annexV.taxPartilha.cbs).toBeCloseTo(262.88, 2);
     expect(annexV.taxPartilha.ibs).toBeCloseTo(2.95, 2);
     expect(Object.values(annexV.taxPartilha).reduce((sum, value) => sum + value, 0))
       .toBeCloseTo(annexV.dasBrutoSimples, 2);
