@@ -202,7 +202,7 @@ describe('restore transacional', () => {
       pj_tx2: [{ id: 'new', tipo: 'despesa', valor: 20, data: '2026-08-30' }],
       pj_favs2: [{ id: 'fav', tipo: 'despesa', nome: 'Fornecedor' }],
       pj_pf_despesas: [{ id: 'pf-restore', data: '2026-08-30', categoria: 'Despesas médicas', valor: 123 }],
-      pj_pl: { '2026-08': 5000 }, pj_plm: {}, pj_ctb: {}, pj_irrf: {}, pj_pf_outros: {}, pj_das_paid: {}, pj_pf_despesas: [], pj_socios: [], pj_empresa: { cnpj: '', inscricaoMunicipal: '', razaoSocial: '', dataAbertura: '', endereco: '', cep: '', email: '', telefone: '' },
+      pj_pl: { '2026-08': 5000 }, pj_plm: {}, pj_ctb: {}, pj_irrf: {}, pj_pf_outros: {}, pj_das_paid: {}, pj_socios: [], pj_empresa: { cnpj: '', inscricaoMunicipal: '', razaoSocial: '', dataAbertura: '', endereco: '', cep: '', email: '', telefone: '' },
     }
 
     await storage.replaceState(next)
