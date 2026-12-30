@@ -37,17 +37,17 @@ export function PlanejamentoPF({ year, month, C, txs = [], plMap = {}, irrfMap =
   const monthKeys = view === "mensal" ? [`${year}-${String(month+1).padStart(2,"0")}`] : Array.from({length:12},(_,i)=>`${year}-${String(i+1).padStart(2,"0")}`);
   const sumMap = map => monthKeys.reduce((sum,key)=>sum+Math.max(0,Number(map?.[key])||0),0);
   const plTotal = sumMap(plMap);
-  const inssTotal = monthKeys.reduce((sum,key)=>{const pl=Math.max(0,Number(plMap?.[key])||0);return sum+(typeof calcINSS === "function" ? calcINSS(pl) : pl*0.11);},0);
+  const inssTotal = monthKeys.reduce((sum,key)=>{const pl=Math.max(0,Number(plMap?.[key])||0);return sum+(typeof calcINSS === "function" ? calcINSS(pl,{year}) : pl*0.11);},0);
   const otherIncomeRecord = pfOtherIncomeMap?.[String(year)] || {};
   const annualOtherIncome = getPFTaxableOtherIncome(otherIncomeRecord);
   const otherIncome = view === "mensal" ? annualOtherIncome / 12 : annualOtherIncome;
   const otherIncomeWithheld = view === "mensal" ? getPFWithheldOtherIncome(otherIncomeRecord) / 12 : getPFWithheldOtherIncome(otherIncomeRecord);
   const taxableIncome = plTotal + otherIncome;
-  const irrfTotal = monthKeys.reduce((sum,key)=>{const pl=Math.max(0,Number(plMap?.[key])||0);const inss=typeof calcINSS === "function" ? calcINSS(pl) : pl*0.11;const manual=Number(irrfMap?.[key]);const value=Number.isFinite(manual)&&manual>0?manual:(typeof calcIRRF === "function" ? Number(calcIRRF(pl,{inss})?.valor||0) : 0);return sum+Math.max(0,value);},0) + otherIncomeWithheld;
+  const irrfTotal = monthKeys.reduce((sum,key)=>{const pl=Math.max(0,Number(plMap?.[key])||0);const inss=typeof calcINSS === "function" ? calcINSS(pl,{year}) : pl*0.11;const manual=Number(irrfMap?.[key]);const value=Number.isFinite(manual)&&manual>0?manual:(typeof calcIRRF === "function" ? Number(calcIRRF(pl,{inss,year})?.valor||0) : 0);return sum+Math.max(0,value);},0) + otherIncomeWithheld;
   const annualMonthKeys = Array.from({length:12},(_,i)=>`${year}-${String(i+1).padStart(2,"0")}`);
   const annualPLTotal = annualMonthKeys.reduce((sum,key)=>sum+Math.max(0,Number(plMap?.[key])||0),0);
-  const annualINSSTotal = annualMonthKeys.reduce((sum,key)=>{const pl=Math.max(0,Number(plMap?.[key])||0);return sum+(typeof calcINSS === "function" ? calcINSS(pl) : pl*0.11);},0);
-  const annualIRRFWithheld = annualMonthKeys.reduce((sum,key)=>{const pl=Math.max(0,Number(plMap?.[key])||0);const inss=typeof calcINSS === "function" ? calcINSS(pl) : pl*0.11;const manual=Number(irrfMap?.[key]);const value=Number.isFinite(manual)&&manual>0?manual:(typeof calcIRRF === "function" ? Number(calcIRRF(pl,{inss})?.valor||0) : 0);return sum+Math.max(0,value);},0) + getPFWithheldOtherIncome(otherIncomeRecord);
+  const annualINSSTotal = annualMonthKeys.reduce((sum,key)=>{const pl=Math.max(0,Number(plMap?.[key])||0);return sum+(typeof calcINSS === "function" ? calcINSS(pl,{year}) : pl*0.11);},0);
+  const annualIRRFWithheld = annualMonthKeys.reduce((sum,key)=>{const pl=Math.max(0,Number(plMap?.[key])||0);const inss=typeof calcINSS === "function" ? calcINSS(pl,{year}) : pl*0.11;const manual=Number(irrfMap?.[key]);const value=Number.isFinite(manual)&&manual>0?manual:(typeof calcIRRF === "function" ? Number(calcIRRF(pl,{inss,year})?.valor||0) : 0);return sum+Math.max(0,value);},0) + getPFWithheldOtherIncome(otherIncomeRecord);
   const annualTaxableIncome = annualPLTotal + annualOtherIncome;
   const pgblTotal = total((view === "mensal" ? monthItems : yearItems).filter(x=>x.categoria === "Previdência PGBL"));
   const pgblLimit = taxableIncome * .12;
@@ -55,8 +55,6 @@ export function PlanejamentoPF({ year, month, C, txs = [], plMap = {}, irrfMap =
   const eligiblePgbl = periodExpenseDeductions.pgblDeductible;
   const medicalNet = periodExpenseDeductions.medical;
   const annualExpenseDeductions = calculatePFExpenseDeductions(yearItems, annualTaxableIncome, annualINSSTotal);
-  const annualMedical = annualExpenseDeductions.medical;
-  const annualEducation = annualExpenseDeductions.education;
   const annualLegalDeductions = annualExpenseDeductions.legalDeductions;
   const annualIRPF = calculateAnnualPFIRPF({ year, taxableIncome: annualTaxableIncome, legalDeductions: annualLegalDeductions, withheld: annualIRRFWithheld });
   const annualSimplifiedDeduction = annualIRPF.available ? annualIRPF.simplifiedDeduction : null;
@@ -64,13 +62,13 @@ export function PlanejamentoPF({ year, month, C, txs = [], plMap = {}, irrfMap =
   const annualTaxDue = annualIRPF.taxDue;
   const estimateMonthTax = key => {
     const pl = Math.max(0, Number(plMap?.[key]) || 0);
-    const inss = typeof calcINSS === "function" ? Math.max(0, Number(calcINSS(pl)) || 0) : pl * .11;
+    const inss = typeof calcINSS === "function" ? Math.max(0, Number(calcINSS(pl,{year})) || 0) : pl * .11;
     const hasManual = Object.prototype.hasOwnProperty.call(irrfMap || {}, key) && Number.isFinite(Number(irrfMap[key]));
-    const withheld = hasManual ? Math.max(0, Number(irrfMap[key]) || 0) : (typeof calcIRRF === "function" ? Math.max(0, Number(calcIRRF(pl, {inss})?.valor || 0)) : 0);
+    const withheld = hasManual ? Math.max(0, Number(irrfMap[key]) || 0) : (typeof calcIRRF === "function" ? Math.max(0, Number(calcIRRF(pl, {inss,year})?.valor || 0)) : 0);
     const monthOtherIncome = annualOtherIncome / 12;
     const monthlyTaxableIncome = Math.max(0, pl + monthOtherIncome);
     // Despesas médicas e pagamentos PGBL do ano não reduzem automaticamente o IRRF mensal.
-    const estimatedTax = typeof calcIRRF === "function" ? Math.max(0, Number(calcIRRF(monthlyTaxableIncome, {inss})?.valor || 0)) : 0;
+    const estimatedTax = typeof calcIRRF === "function" ? Math.max(0, Number(calcIRRF(monthlyTaxableIncome, {inss,year})?.valor || 0)) : 0;
     const otherWithheld = getPFWithheldOtherIncome(otherIncomeRecord) / 12;
     return {withheld: withheld + otherWithheld, estimatedTax, balance: withheld + otherWithheld - estimatedTax};
   };
