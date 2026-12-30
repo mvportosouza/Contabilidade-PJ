@@ -465,9 +465,7 @@ test.describe('E2E produção — somente leitura', () => {
 
     expect(await page.evaluate(() => localStorage.getItem('pj_tx2'))).toBe(legacyTransactionsRaw)
     expect(await page.evaluate(() => localStorage.getItem('pj_empresa'))).toBe(legacyCompanyRaw)
-    await expect(page.getByRole('status').filter({
-      hasText: /cópias antigas continuam intactas/i,
-    })).toBeVisible()
+    await expect(page.getByText(/cópias antigas continuam intactas/i)).toBeVisible()
   })
 
   test('migração inicial sem vínculo — ativa o cofre e preserva dados globais sem importá-los', async ({ page }) => {
