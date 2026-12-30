@@ -841,10 +841,19 @@ const handleSubmit=async()=>{
         backupData=parsed;
       }
 
+      // Backups created before v12 never contained PF deductions. Preserve the
+      // current local collection when importing them; absence is not an instruction
+      // to erase data created after the old backup. A v12 empty array is explicit.
+      const backupContainsPFDeductions = Object.prototype.hasOwnProperty.call(backupData || {}, "pfDeductions");
+      const existingPFDeductions = backupContainsPFDeductions
+        ? null
+        : (await sGet("pj_pf_despesas") || []);
+
       // Strict validation happens before any write, including type checks,
       // version/schema checks, unknown-field checks and collection limits.
       const d=normalizeBackup(backupData);
-      const {txs:txData,favs:favData,socios:socioData,empresa:empresaData,plMap:plData,plManual:manualData,ctbMap:ctbData,irrfMap:irrfData,pfOtherIncomeMap:pfOtherData,pfDeductions:pfDeductionsData,saldoMap:saldoData,dasPaidMap:dasPaidData}=d;
+      const pfDeductionsData = backupContainsPFDeductions ? d.pfDeductions : existingPFDeductions;
+      const {txs:txData,favs:favData,socios:socioData,empresa:empresaData,plMap:plData,plManual:manualData,ctbMap:ctbData,irrfMap:irrfData,pfOtherIncomeMap:pfOtherData,saldoMap:saldoData,dasPaidMap:dasPaidData}=d;
       const payrollInputs={...ACCOUNTING_PL_BY_MONTH,...manualData};
       const dasFromTransactions=deriveDASPaidMapFromTransactions(txData,dasPaidData,payrollInputs,{
         activityStartDate:COMPANY_ACTIVITY_START_DATE,
