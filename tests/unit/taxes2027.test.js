@@ -5,6 +5,7 @@ import {
   IBS_TOTAL_RATE_2027,
   INSS_TETO_2026,
   calcDAS,
+  calcTributacao,
   calcINSS,
   calcIRRF,
   getINSSCeilingReference,
@@ -77,6 +78,28 @@ describe('Motor tributário 2027 — transição CBS/IBS e regime regular', () =
     expect(result.cbsIbsRegime).toBe('simples');
     expect(result.valor).toBe(result.dasBrutoSimples);
     expect(result.cbsIbsRemovedFromDas).toEqual({ cbs: 0, ibs: 0 });
+  });
+
+  it('não inventa DAS final no modo híbrido após o início da cobrança', () => {
+    const result = calcTributacao([], {}, 2027, 2, 10000, {
+      regimeTributario: 'simples_hibrido',
+    });
+    expect(result.cbsIbsRegime).toBe('regular');
+    expect(result.cbsIbsCollectionActive).toBe(true);
+    expect(result.cbsIbsCalculationAvailable).toBe(false);
+    expect(result.dasBrutoSimples).toBeGreaterThan(0);
+    expect(result.das).toBeNull();
+    expect(result.totalTributos).toBeNull();
+  });
+
+  it('mantém o DAS comum no modo híbrido antes de 1º de março de 2027', () => {
+    const result = calcTributacao([], {}, 2027, 1, 10000, {
+      regimeTributario: 'simples_hibrido',
+    });
+    expect(result.cbsIbsRegime).toBe('regular');
+    expect(result.cbsIbsCollectionActive).toBe(false);
+    expect(result.cbsIbsCalculationAvailable).toBe(true);
+    expect(result.das).toBe(result.dasBrutoSimples);
   });
 
   it('só calcula o complemento regular com bases, alíquotas e créditos informados', () => {
