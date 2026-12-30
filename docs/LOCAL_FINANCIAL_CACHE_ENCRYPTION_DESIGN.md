@@ -322,7 +322,7 @@ Esta etapa prepara a primeira integração funcional em branch isolada; não est
 
 ### Legado e atribuição
 - Cache/fila versionados e vinculados ao userId são migrados e conferidos antes da remoção.
-- No primeiro setup, chaves globais antigas sem userId (`pj_tx2`, `pj_empresa`, `pj_app_state_cache_v1` e outras) interrompem a migração e permanecem intactas. Não serão atribuídas automaticamente à conta conectada, pois podem pertencer a uma sessão/conta anterior.
+- No primeiro setup, chaves globais antigas sem userId (`pj_tx2`, `pj_empresa`, `pj_app_state_cache_v1` e outras) não são atribuídas automaticamente à conta conectada. O cofre pode ser criado e ativado, mas essas chaves permanecem intactas, fora da criptografia do cofre, e a interface exibe um aviso explícito para revisão. A migração automática continua limitada ao cache/fila vinculados ao userId. Essa decisão evita misturar contas ou apagar cópias antigas, sem impedir o acesso à conta autenticada.
 - Se já existir um snapshot criptografado íntegro, a presença de chaves globais sem userId não bloqueia o desbloqueio: a interface avisa e preserva essas chaves para revisão. Antes disso, cache/fila versionados são comparados ao snapshot; divergência ou formato inválido continua bloqueando o unlock para não ocultar alterações financeiras não sincronizadas.
 - Caso uma cópia versionada restante divirja do snapshot criptografado em uma tentativa repetida, a migração interrompe a limpeza e preserva a cópia divergente para revisão.
 

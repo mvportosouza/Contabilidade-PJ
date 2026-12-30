@@ -419,7 +419,7 @@ test.describe('E2E produção — somente leitura', () => {
     })
   })
 
-  test('migração inicial sem vínculo — bloqueia setup e preserva dados globais', async ({ page }) => {
+  test('migração inicial sem vínculo — ativa o cofre e preserva dados globais sem importá-los', async ({ page }) => {
     const legacyState = [{ id: 'E2E GLOBAL UNASSIGNED', valor: 1200 }]
     await page.addInitScript(value => {
       localStorage.setItem('pj_tx2', JSON.stringify(value))
@@ -441,11 +441,17 @@ test.describe('E2E produção — somente leitura', () => {
     await page.getByRole('checkbox').check()
     await page.getByRole('button', { name: 'Confirmar e ativar o cofre' }).click()
 
-    await expect(page.getByText(/dados financeiros antigos sem identificação de conta/i)).toBeVisible()
-    await expect(page.getByRole('heading', { name: 'Guarde sua chave de recuperação' })).toBeVisible()
-    expect(await readVaultSnapshotMetadata(page)).toBeNull()
+    await expect(page.getByRole('status').filter({
+      hasText: /continuam fora da criptografia do cofre/i,
+    })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Guarde sua chave de recuperação' })).toBeHidden()
+    await expect(page.locator('.app-bottom-nav')).toBeVisible({ timeout: 30_000 })
     expect(await page.evaluate(() => localStorage.getItem('pj_tx2')))
       .toBe(JSON.stringify(legacyState))
+    await expect.poll(
+      async () => (await readVaultSnapshotMetadata(page))?.hasKeyring === true,
+      { timeout: 15_000 },
+    ).toBe(true)
   })
 
   test('acesso sem autenticação — aplicação apresenta tela de login', async ({ browser }) => {

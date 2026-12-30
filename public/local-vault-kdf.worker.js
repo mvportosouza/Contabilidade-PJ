@@ -10,6 +10,9 @@ self.onmessage = async event => {
 
   let salt
   let derived
+  let keyBytes
+  let stage = 'VALIDATE_PARAMETERS'
+
   try {
     const {
       passphrase,
@@ -32,13 +35,16 @@ self.onmessage = async event => {
     }
 
     salt = new Uint8Array(saltBuffer)
+    stage = 'LOAD_WASM_BUNDLE'
     if (!self.hashwasm?.argon2id) {
       importScripts(ARGON2_BUNDLE)
     }
     if (typeof self.hashwasm?.argon2id !== 'function') {
+      stage = 'WASM_EXPORT_MISSING'
       throw new Error('Argon2id WASM module unavailable')
     }
 
+    stage = 'ARGON2_MEMORY_AND_EXECUTION'
     derived = await self.hashwasm.argon2id({
       password: passphrase,
       salt,
@@ -50,26 +56,44 @@ self.onmessage = async event => {
     })
 
     if (!(derived instanceof Uint8Array) || derived.length !== 32) {
+      stage = 'INVALID_DERIVED_OUTPUT'
       throw new Error('Invalid Argon2id output')
     }
 
-    const keyBytes = Uint8Array.from(derived)
+    keyBytes = Uint8Array.from(derived)
     derived.fill(0)
     derived = null
     salt.fill(0)
     salt = null
 
+    stage = 'TRANSFER_RESULT'
     self.postMessage({
       type: 'derived',
       ok: true,
       keyBuffer: keyBytes.buffer,
     }, [keyBytes.buffer])
-  } catch {
+    keyBytes = null
+  } catch (error) {
     if (derived?.fill) derived.fill(0)
     if (salt?.fill) salt.fill(0)
-    self.postMessage({
-      type: 'derived',
-      ok: false,
-    })
+    if (keyBytes?.fill) keyBytes.fill(0)
+
+    // Report only a stable stage code and error class. Never return the
+    // passphrase, salt, stack, or raw exception message to the main thread.
+    const errorName = typeof error?.name === 'string'
+      && /^[A-Za-z][A-Za-z0-9]{0,39}$/.test(error.name)
+      ? error.name
+      : 'Error'
+
+    try {
+      self.postMessage({
+        type: 'derived',
+        ok: false,
+        code: stage,
+        errorName,
+      })
+    } catch {
+      // The caller's Worker.onerror/timeout handler remains the final fallback.
+    }
   }
 }
