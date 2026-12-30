@@ -6,7 +6,7 @@ import { useLocalVaultControls } from "../lib/localVaultContext";
 import { normalizeExpenseCategory, normalizeExpenseTransaction, normalizeExpenseFavorite } from "../lib/expenseCategories";
 import { updatePassword, deleteAccount } from "../lib/auth";
 import { ACCOUNTING_PL_BY_MONTH, COMPANY_ACTIVITY_START_DATE, reconcileLegacyAccountingPL, reconcileNoopManualPLOverrides } from "../lib/accounting";
-import { BACKUP_VERSION, MAX_BACKUP_BYTES, cryptoId, formatCnpj, isValidCnpj, isValidCpf, normalizeBackup, normalizeCnpj, normalizeDateOnly, normalizeEmpresa, normalizeMonthKey, normalizeSocio } from "../lib/validators";
+import { BACKUP_VERSION, MAX_BACKUP_BYTES, cryptoId, formatCnpj, isValidCnpj, isValidCpf, normalizeBackup, resolveBackupPFDeductions, normalizeCnpj, normalizeDateOnly, normalizeEmpresa, normalizeMonthKey, normalizeSocio } from "../lib/validators";
 import { calculateMonthlyDividends, distributionObservation, updateDistributionCompanyData, withCalculatedDividendHistory } from "../lib/dividends";
 import { calculateMonthlyFinance } from "../lib/finance";
 import {
@@ -844,15 +844,12 @@ const handleSubmit=async()=>{
       // Backups created before v12 never contained PF deductions. Preserve the
       // current local collection when importing them; absence is not an instruction
       // to erase data created after the old backup. A v12 empty array is explicit.
-      const backupContainsPFDeductions = Object.prototype.hasOwnProperty.call(backupData || {}, "pfDeductions");
-      const existingPFDeductions = backupContainsPFDeductions
-        ? null
-        : (await sGet("pj_pf_despesas") || []);
+      const existingPFDeductions = await sGet("pj_pf_despesas") || [];
 
       // Strict validation happens before any write, including type checks,
       // version/schema checks, unknown-field checks and collection limits.
       const d=normalizeBackup(backupData);
-      const pfDeductionsData = backupContainsPFDeductions ? d.pfDeductions : existingPFDeductions;
+      const pfDeductionsData = resolveBackupPFDeductions(backupData, d, existingPFDeductions);
       const {txs:txData,favs:favData,socios:socioData,empresa:empresaData,plMap:plData,plManual:manualData,ctbMap:ctbData,irrfMap:irrfData,pfOtherIncomeMap:pfOtherData,saldoMap:saldoData,dasPaidMap:dasPaidData}=d;
       const payrollInputs={...ACCOUNTING_PL_BY_MONTH,...manualData};
       const dasFromTransactions=deriveDASPaidMapFromTransactions(txData,dasPaidData,payrollInputs,{
