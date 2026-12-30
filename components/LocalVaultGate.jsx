@@ -262,10 +262,12 @@ export default function LocalVaultGate({ userId, children }) {
       })
       assertOperationCurrent(operation)
       finishUnlock(dataKey, operation)
-      if (cleanup.legacyKeysMigrated?.length) {
+      if (cleanup.legacyCopiesArchived > 0) {
+        setNotice('Cofre desbloqueado. Uma cópia local divergente foi preservada criptografada dentro do cofre.')
+      } else if (cleanup.legacyKeysMigrated?.length) {
         setNotice('Dados antigos incorporados automaticamente à conta e protegidos pelo cofre local.')
       } else if (cleanup.cleanupPending) {
-        setNotice(cleanup.warning || 'A migração automática será concluída quando a conexão com a conta estiver disponível.')
+        setNotice(cleanup.warning || 'A migração automática continuará sem apagar as cópias preservadas.')
       } else if (cleanup.legacyKeysRemoved?.length) {
         setNotice('Cofre desbloqueado. Os dados locais antigos estão protegidos automaticamente.')
       }
@@ -310,7 +312,7 @@ export default function LocalVaultGate({ userId, children }) {
       assertOperationCurrent(operation)
       // Recovery must pass the same legacy-data and snapshot checks as a
       // passphrase unlock before making the recovered key active in memory.
-      await migrateLegacyLocalStorageToVault({
+      const cleanup = await migrateLegacyLocalStorageToVault({
         userId,
         keyring: recovered.keyring,
         dataKey: recovered.dataKey,
@@ -325,7 +327,9 @@ export default function LocalVaultGate({ userId, children }) {
       assertOperationCurrent(operation)
       finishUnlock(recovered.dataKey, operation)
       setSnapshot(updatedSnapshot)
-      setNotice('Acesso recuperado. Sua nova frase-senha foi salva e a chave de recuperação continua válida.')
+      setNotice(cleanup.legacyCopiesArchived > 0
+        ? 'Acesso recuperado. A nova frase-senha foi salva e a cópia divergente foi preservada criptografada no cofre.'
+        : 'Acesso recuperado. Sua nova frase-senha foi salva e a chave de recuperação continua válida.')
     } catch (cause) {
       if (isOperationCurrent(operation)) {
         setError(cause instanceof Error ? cause.message : 'Não foi possível recuperar o cofre.')
