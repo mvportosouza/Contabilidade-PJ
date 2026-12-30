@@ -700,6 +700,10 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     })
     await expect.poll(() => promptCount, { timeout: 10_000 }).toBe(3)
 
+    // Restore intentionally keeps the current dashboard tab. The test
+    // started the import from Planejamento PF, so navigate back to Lançamentos
+    // before asserting the restored transaction card.
+    await openTransactions(page)
     // Import success notifications are intentionally transient. Assert the
     // durable restored state instead of racing the toast's short display time.
     const importedCard = page.locator('[data-testid="transaction-card"]').filter({ hasText: transactionName })
