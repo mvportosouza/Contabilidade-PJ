@@ -223,13 +223,13 @@ function App() {
 
 
 
-  const INSS = calcINSS(PLef);
+  const INSS = calcINSS(PLef, { year });
 
   const CTB = Object.prototype.hasOwnProperty.call(ctbMap, plKey)
     ? Math.max(0, Number(ctbMap[plKey]) || 0)
     : 0;
 
-  const IRRFautoData = calcIRRF(PLef, { inss: INSS });
+  const IRRFautoData = calcIRRF(PLef, { inss: INSS, year });
   const IRRFauto = IRRFautoData.valor;
   // O IR é sempre calculado pelo motor a partir do pró-labore e do INSS.
   const IRRFef = IRRFauto;
