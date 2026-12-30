@@ -349,6 +349,10 @@ jobs:
         if: steps.preview.outputs.skip != 'true'
         run: npx playwright install --with-deps chromium
 
+      - name: Instalar WebKit para validação de compatibilidade Safari
+        if: steps.preview.outputs.skip != 'true'
+        run: npx playwright install --with-deps webkit
+
       - name: Executar E2E Preview somente leitura — SHA validado
         id: e2e
         if: steps.preview.outputs.skip != 'true'
@@ -360,6 +364,15 @@ jobs:
           E2E_PASSWORD: ${{ secrets.E2E_QA_PASSWORD }}
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
         run: npx playwright test --config=playwright.config.js tests/e2e/qa-real.spec.js
+
+      - name: Validar Argon2id Worker no motor WebKit
+        id: webkit-kdf
+        if: steps.preview.outputs.skip != 'true'
+        env:
+          CI: true
+          E2E_BASE_URL: ${{ steps.preview.outputs.base_url }}
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+        run: npx playwright test --config=playwright.webkit.config.js tests/e2e/argon2-webkit.spec.js
 
       - name: Atualizar resultado do check no PR
         if: always() && steps.preview.outputs.check_run_id != '' && steps.preview.outputs.skip_reason != 'dependabot'
