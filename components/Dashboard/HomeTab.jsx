@@ -25,7 +25,7 @@ export function DashTab({monthTxs,receitas,despesas,resultado,saldo,month,year,M
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:14}}>
         <div style={{minWidth:0}}>
           <p style={{margin:0,fontSize:10,color:C.muted,letterSpacing:2,textTransform:"uppercase"}}>Obrigações do mês</p>
-          <p style={{margin:"6px 0 0",fontSize:26,fontWeight:"bold",color:C.navyMid,letterSpacing:-0.7}}>{fmtBRL(totalObrig)}</p>
+          <p style={{margin:"6px 0 0",fontSize:26,fontWeight:"bold",color:C.navyMid,letterSpacing:-0.7}}>{totalObrig == null ? "N/D" : fmtBRL(totalObrig)}</p>
           <p style={{margin:"5px 0 0",fontSize:11,color:C.muted,lineHeight:1.45}}>DAS + DARF (INSS + IRRF PF) + Contabilidade</p>
         </div>
         <button onClick={openTaxation} style={{background:"none",border:"none",padding:0,marginTop:10,color:C.navyMid,fontFamily:"inherit",fontSize:13,fontWeight:"700",cursor:"pointer",whiteSpace:"nowrap"}}>Ver Tributação ›</button>
@@ -85,7 +85,7 @@ export function DashTab({monthTxs,receitas,despesas,resultado,saldo,month,year,M
           <p style={{margin:"4px 0 0",fontSize:11,color:"#BBB"}}>Tributos e obrigações de {contasPagar?.competenceLabel || "mês anterior"}</p>
         </div>
         <div style={{textAlign:"right"}}>
-          <p style={{margin:0,fontSize:18,fontWeight:"bold",color:C.navyMid}}>{fmtBRL(contasPagar?.total || 0)}</p>
+          <p style={{margin:0,fontSize:18,fontWeight:"bold",color:C.navyMid}}>{contasPagar?.total == null ? "N/D" : fmtBRL(contasPagar.total)}</p>
           <p style={{margin:"2px 0 0",fontSize:9,color:C.muted}}>Total</p>
         </div>
       </div>
@@ -94,7 +94,9 @@ export function DashTab({monthTxs,receitas,despesas,resultado,saldo,month,year,M
           <div key={item.label} style={{display:"flex",justifyContent:"space-between",alignItems:"center",background:"#FAFAF8",border:`1px solid ${C.border}`,borderRadius:12,padding:"11px 13px"}}>
             <div style={{minWidth:0}}>
               <p style={{margin:0,fontSize:13,fontWeight:"700",color:C.text}}>{item.label}</p>
-              {item.paymentStatus?.status==="paid" ? (
+              {item.amount == null ? (
+                <p style={{margin:"3px 0 0",fontSize:10,color:"#8A641F"}}>Aguardando bases, alíquotas e créditos de CBS/IBS.</p>
+              ) : item.paymentStatus?.status==="paid" ? (
                 <span style={{display:"inline-block",marginTop:4,fontSize:10,fontWeight:"700",color:"#218653",background:"#EAF7EF",border:"1px solid #B9E2C9",borderRadius:20,padding:"2px 8px"}}>
                   ✓ Pago{item.paymentStatus.latestDate ? " em " + new Date(item.paymentStatus.latestDate+"T12:00:00").toLocaleDateString("pt-BR") : ""}
                 </span>
@@ -104,7 +106,7 @@ export function DashTab({monthTxs,receitas,despesas,resultado,saldo,month,year,M
                 <p style={{margin:"3px 0 0",fontSize:10,color:C.muted}}>{item.timing}</p>
               )}
             </div>
-            <p style={{margin:0,fontSize:13,fontWeight:"bold",color:item.amount>0?C.navyMid:"#BBB"}}>{fmtBRL(item.amount)}</p>
+            <p style={{margin:0,fontSize:13,fontWeight:"bold",color:item.amount>0?C.navyMid:"#BBB"}}>{item.amount == null ? "N/D" : fmtBRL(item.amount)}</p>
           </div>
         ))}
       </div>

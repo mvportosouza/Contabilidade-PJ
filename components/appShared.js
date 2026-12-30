@@ -138,7 +138,7 @@ const sortFavorites = list => [...(Array.isArray(list) ? list : [])].sort((a,b)=
 });
 
 /* ══════════════════════════════════════════════════ */
-function getPreviousMonthPayables({txs, effectivePlMap, plManualMap = {}, accountingPlMap = {}, ctbMap, year, month, calcTributacao, calcIRRF, dasPaidMap = {}, activityStartDate}) {
+function getPreviousMonthPayables({txs, effectivePlMap, plManualMap = {}, accountingPlMap = {}, ctbMap, year, month, calcTributacao, calcIRRF, dasPaidMap = {}, activityStartDate, regimeTributario = 'simples_puro'}) {
   const previous = new Date(Number(year), Number(month) - 1, 1);
   const py = previous.getFullYear();
   const pm = previous.getMonth();
@@ -152,7 +152,12 @@ function getPreviousMonthPayables({txs, effectivePlMap, plManualMap = {}, accoun
     .reduce((s, t) => s + Math.max(0, Number(t.valor) || 0), 0);
 
   const taxation = typeof calcTributacao === "function"
-    ? calcTributacao(txs, effectivePlMap || {}, py, pm, revenue, { dasPaidMap, activityStartDate })
+    ? calcTributacao(txs, effectivePlMap || {}, py, pm, revenue, {
+      dasPaidMap,
+      activityStartDate,
+      regimeTributario,
+      cbsIbsRegime: regimeTributario === 'simples_hibrido' ? 'regular' : 'simples',
+    })
     : { das: 0 };
 
   const payrollTaxes = calculateCompetenceDarf({
@@ -184,9 +189,9 @@ function getPreviousMonthPayables({txs, effectivePlMap, plManualMap = {}, accoun
     }
     return {
       label,
-      amount: Math.max(0, Number(amount) || 0),
+      amount: amount == null ? null : Math.max(0, Number(amount) || 0),
       dueDate: d,
-      timing,
+      timing: amount == null ? 'Pendente de parâmetros CBS/IBS' : timing,
       paymentStatus,
     };
   };
@@ -197,8 +202,10 @@ function getPreviousMonthPayables({txs, effectivePlMap, plManualMap = {}, accoun
     cashYear: Number(year),
     cashMonth: Number(month),
   };
-  const dasAmount = Math.max(0, Number(taxation?.das) || 0);
-  const dasPaymentStatus = getObligationPaymentStatus(txs, {
+  const dasAmount = taxation?.das == null
+    ? null
+    : Math.max(0, Number(taxation.das) || 0);
+  const dasPaymentStatus = dasAmount == null ? null : getObligationPaymentStatus(txs, {
     ...paymentReference,
     payableType: "das",
     expectedAmount: dasAmount,
@@ -223,7 +230,9 @@ function getPreviousMonthPayables({txs, effectivePlMap, plManualMap = {}, accoun
   return {
     competenceLabel: MONTHS[pm] + " " + py,
     items,
-    total: items.reduce((s, item) => s + item.amount, 0),
+    total: items.some(item => item.amount == null)
+      ? null
+      : items.reduce((s, item) => s + item.amount, 0),
   };
 }
 
