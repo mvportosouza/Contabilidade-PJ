@@ -626,7 +626,7 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     await pfDialog.locator('select').first().selectOption({ label: 'Despesas médicas' })
     await pfDialog.getByPlaceholder('Ex.: consulta odontológica').fill(pfExpenseDescription)
     await pfDialog.locator('input[type="date"]').fill(new Date().toISOString().slice(0, 10))
-    await pfDialog.locator('input[placeholder="0,00"]').first().fill('350')
+    await pfDialog.locator('input[placeholder="0,00"]').first().fill('35000')
     await pfDialog.getByRole('button', { name: 'Salvar despesa', exact: true }).click()
     const seededPfRow = page.locator('[data-testid="pf-expense-row"]').filter({ hasText: pfExpenseDescription })
     await expect(seededPfRow).toHaveCount(1)
@@ -671,6 +671,7 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
       algorithm: 'AES-256-GCM',
       kdf: 'PBKDF2-SHA-256',
       iterations: 250000,
+      backupVersion: 12,
       integrity: { algorithm: 'SHA-256' },
     })
     expect(encryptedEnvelope.integrity.value).toMatch(/^[a-f0-9]{64}$/)
