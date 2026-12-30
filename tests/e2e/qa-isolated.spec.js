@@ -526,7 +526,29 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     }
   })
 
-  test('exporta, importa e recupera backup fiscal criptografado sem expor plaintext no IndexedDB', async ({ page }) => {
+  test('CORS QA — preflight delete-account aceita somente a origem oficial QA', async ({ page }) => {
+    const origin = 'https://contabilidade-pj-git-qa-mvportosouza.vercel.app'
+    const response = await page.request.fetch(
+      `https://${approvedQaBackendId}.supabase.co/functions/v1/delete-account`,
+      {
+        method: 'OPTIONS',
+        headers: {
+          Origin: origin,
+          'Access-Control-Request-Method': 'POST',
+          'Access-Control-Request-Headers': 'authorization, x-client-info, apikey, content-type',
+        },
+      },
+    )
+
+    expect(response.status()).toBe(204)
+    expect(response.headers()['access-control-allow-origin']).toBe(origin)
+    expect(response.headers()['access-control-allow-methods']).toContain('POST')
+    expect(response.headers()['access-control-allow-methods']).toContain('OPTIONS')
+    expect(response.headers()['access-control-allow-headers']).toContain('authorization')
+    expect(response.headers()['access-control-allow-headers']).toContain('content-type')
+  })
+
+  test('exporta, importa e recupera backup fiscal e despesas PF criptografadas sem expor plaintext no IndexedDB', async ({ page }) => {
     test.setTimeout(90_000)
     const marker = `E2E QA BACKUP ${Date.now()}`
     const transactionName = `${marker} Clínica`
@@ -595,6 +617,22 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     await clickToggleAndConfirm(dialog.getByText('✅ Sim', { exact: true }).last())
 
     await submitRevenueForm(page, dialog, transactionName)
+
+    const pfExpenseDescription = `E2E QA PF ${Date.now()} consulta`
+    await page.locator('.app-bottom-nav').getByRole('button', { name: 'Planejamento PF' }).click()
+    await page.getByRole('button', { name: '+ Cadastrar', exact: true }).click()
+    const pfDialog = page.getByRole('dialog').last()
+    await expect(pfDialog.getByText('Cadastro de Despesas Dedutíveis')).toBeVisible()
+    await pfDialog.locator('select').first().selectOption({ label: 'Despesas médicas' })
+    await pfDialog.getByPlaceholder('Ex.: consulta odontológica').fill(pfExpenseDescription)
+    await pfDialog.locator('input[type="date"]').fill(new Date().toISOString().slice(0, 10))
+    await pfDialog.locator('input[placeholder="0,00"]').first().fill('350')
+    await pfDialog.getByRole('button', { name: 'Salvar despesa', exact: true }).click()
+    const seededPfRow = page.locator('[data-testid="pf-expense-row"]').filter({ hasText: pfExpenseDescription })
+    await expect(seededPfRow).toHaveCount(1)
+    await settleQaStorage(page)
+    await openTransactions(page)
+
     const seededCard = page.locator('[data-testid="transaction-card"]').filter({ hasText: transactionName })
     const seededVault = await readVaultSnapshotMetadata(page)
     expect(seededVault).toMatchObject({ schemaVersion: 1, hasKeyring: true, hasCache: true, hasQueue: false })
@@ -626,6 +664,7 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     const encryptedEnvelope = JSON.parse(backupText)
     expect(backupText).not.toContain(marker)
     expect(backupText).not.toContain(fiscal.numeroNota)
+    expect(backupText).not.toContain(pfExpenseDescription)
     expect(encryptedEnvelope).toMatchObject({
       format: 'contabilidade-pj-encrypted-backup',
       version: 2,
@@ -645,6 +684,13 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     await cardToRemove.getByRole('button', { name: /Excluir/i }).click()
     await expect(page.getByText(transactionName, { exact: true })).toHaveCount(0)
 
+    await page.locator('.app-bottom-nav').getByRole('button', { name: 'Planejamento PF' }).click()
+    const pfRowToRemove = page.locator('[data-testid="pf-expense-row"]').filter({ hasText: pfExpenseDescription })
+    await expect(pfRowToRemove).toHaveCount(1)
+    await pfRowToRemove.getByRole('button', { name: 'Excluir', exact: true }).click()
+    await expect(pfRowToRemove).toHaveCount(0)
+    await settleQaStorage(page)
+
     await page.getByRole('button', { name: 'Configurações' }).click()
     const importButton = page.getByRole('button').filter({ hasText: '📥 Importar dados' })
     await importButton.click()
@@ -662,6 +708,13 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
 
     await page.reload()
     await ensureVaultUnlocked(page)
+
+    await page.locator('.app-bottom-nav').getByRole('button', { name: 'Planejamento PF' }).click()
+    const restoredPfRow = page.locator('[data-testid="pf-expense-row"]').filter({ hasText: pfExpenseDescription })
+    await expect(restoredPfRow).toHaveCount(1, { timeout: 20_000 })
+    await expect(restoredPfRow).toContainText('Despesas médicas')
+    await expect(restoredPfRow).toContainText('350,00')
+    await settleQaStorage(page)
     await openTransactions(page)
 
     const restoredCard = page.locator('[data-testid="transaction-card"]').filter({ hasText: transactionName })
@@ -679,8 +732,16 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     expect(restoredVault).toMatchObject({ schemaVersion: 1, hasKeyring: true, hasCache: true, hasQueue: false })
     expect(restoredVault.serialized).not.toContain(marker)
     expect(restoredVault.serialized).not.toContain(fiscal.numeroNota)
+    expect(restoredVault.serialized).not.toContain(pfExpenseDescription)
 
-    const beforeInvalid = restoredVault.serialized
+    await page.locator('.app-bottom-nav').getByRole('button', { name: 'Planejamento PF' }).click()
+    const pfCleanupRow = page.locator('[data-testid="pf-expense-row"]').filter({ hasText: pfExpenseDescription })
+    await expect(pfCleanupRow).toHaveCount(1)
+    await pfCleanupRow.getByRole('button', { name: 'Excluir', exact: true }).click()
+    await expect(pfCleanupRow).toHaveCount(0)
+    await settleQaStorage(page)
+
+    const beforeInvalid = (await readVaultSnapshotMetadata(page)).serialized
     const corrupted = JSON.parse(JSON.stringify(encryptedEnvelope))
     corrupted.integrity.value = '0'.repeat(64)
     const corruptBuffer = Buffer.from(JSON.stringify(corrupted))
