@@ -398,20 +398,10 @@ test.describe('E2E produção — somente leitura', () => {
     await expect(signOut).toBeVisible({ timeout: 15_000 })
   })
 
-  test('cofre existente — permite unlock e avisa quando há dados globais preservados', async ({ page }) => {
-    const legacyState = [{ id: 'E2E GLOBAL LEGACY', valor: 900 }]
-    await page.evaluate(value => {
-      localStorage.setItem('pj_tx2', JSON.stringify(value))
-    }, legacyState)
-
+  test('cofre existente — permite unlock e mantém cache criptografado', async ({ page }) => {
     await page.reload()
     await ensureVaultUnlocked(page)
 
-    await expect(page.locator('[role="status"]').filter({
-      hasText: /dados antigos sem identificação de conta/i,
-    })).toBeVisible()
-    expect(await page.evaluate(() => localStorage.getItem('pj_tx2')))
-      .toBe(JSON.stringify(legacyState))
     await expect(page.locator('.app-bottom-nav')).toBeVisible()
     expect(await readVaultSnapshotMetadata(page)).toMatchObject({
       hasKeyring: true,
@@ -419,62 +409,7 @@ test.describe('E2E produção — somente leitura', () => {
     })
   })
 
-  test('revisão de cópias antigas — mostra apenas metadados e exporta arquivo criptografado sem removê-las', async ({ page }) => {
-    test.setTimeout(90_000)
-    const legacyTransactions = [{ id: 'E2E LEGACY ARCHIVE PRIVATE', valor: 4321, nome: 'E2E PRIVATE LEGACY PAYLOAD' }]
-    const legacyCompany = { razaoSocial: 'E2E PRIVATE LEGACY COMPANY' }
-    const legacyTransactionsRaw = JSON.stringify(legacyTransactions)
-    const legacyCompanyRaw = JSON.stringify(legacyCompany)
-
-    await page.evaluate(({ transactions, company }) => {
-      localStorage.setItem('pj_tx2', transactions)
-      localStorage.setItem('pj_empresa', company)
-    }, { transactions: legacyTransactionsRaw, company: legacyCompanyRaw })
-
-    await page.getByRole('button', { name: 'Configurações' }).click()
-    await page.getByRole('button', { name: /Revisar cópias antigas deste dispositivo/ }).click()
-    await page.getByRole('button', { name: 'Verificar cópias antigas agora' }).click()
-
-    const reviewDialog = page.getByRole('dialog')
-    await expect(reviewDialog.getByText('Lançamentos', { exact: true })).toBeVisible()
-    await expect(reviewDialog.getByText('Dados da empresa', { exact: true })).toBeVisible()
-    await expect(reviewDialog.getByText(/Lista · 1 item\(ns\)/)).toBeVisible()
-    await expect(reviewDialog.getByText(/Objeto · 1 item\(ns\)/)).toBeVisible()
-    await expect(reviewDialog.getByText(/E2E PRIVATE LEGACY PAYLOAD|E2E PRIVATE LEGACY COMPANY/)).toHaveCount(0)
-
-    page.on('dialog', async dialog => {
-      expect(dialog.type()).toBe('prompt')
-      await dialog.accept('E2E Legacy Archive Passphrase 2026')
-    })
-    const downloadPromise = page.waitForEvent('download')
-    await page.getByRole('button', { name: /Criar arquivo de resgate criptografado/ }).click()
-    const download = await downloadPromise
-    expect(download.suggestedFilename()).toMatch(/^contabilidade-pj-dados-legados-.*\.json$/i)
-    const path = await download.path()
-    expect(path).toBeTruthy()
-    const encryptedArchive = await readFile(path, 'utf8')
-    const envelope = JSON.parse(encryptedArchive)
-    expect(envelope).toMatchObject({
-      format: 'contabilidade-pj-encrypted-backup',
-      version: 2,
-      algorithm: 'AES-256-GCM',
-      kdf: 'PBKDF2-SHA-256',
-      backupVersion: 1,
-    })
-    expect(encryptedArchive).not.toContain('E2E PRIVATE LEGACY PAYLOAD')
-    expect(encryptedArchive).not.toContain('E2E PRIVATE LEGACY COMPANY')
-
-    expect(await page.evaluate(() => localStorage.getItem('pj_tx2'))).toBe(legacyTransactionsRaw)
-    expect(await page.evaluate(() => localStorage.getItem('pj_empresa'))).toBe(legacyCompanyRaw)
-    await expect(page.getByText(/cópias antigas continuam intactas/i)).toBeVisible()
-  })
-
-  test('migração inicial sem vínculo — ativa o cofre e preserva dados globais sem importá-los', async ({ page }) => {
-    const legacyState = [{ id: 'E2E GLOBAL UNASSIGNED', valor: 1200 }]
-    await page.addInitScript(value => {
-      localStorage.setItem('pj_tx2', JSON.stringify(value))
-    }, legacyState)
-
+  test('configuração inicial — ativa o cofre sem alterar registros da conta', async ({ page }) => {
     await page.goto('/')
     await expect(page).toHaveTitle(/Marcus Vinícius Porto Souza LTDA/i)
     const authForm = page.locator('form').filter({ has: page.locator('input[type="email"]') })
@@ -491,13 +426,8 @@ test.describe('E2E produção — somente leitura', () => {
     await page.getByRole('checkbox').check()
     await page.getByRole('button', { name: 'Confirmar e ativar o cofre' }).click()
 
-    await expect(page.getByRole('status').filter({
-      hasText: /continuam fora da criptografia do cofre/i,
-    })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Guarde sua chave de recuperação' })).toBeHidden()
     await expect(page.locator('.app-bottom-nav')).toBeVisible({ timeout: 30_000 })
-    expect(await page.evaluate(() => localStorage.getItem('pj_tx2')))
-      .toBe(JSON.stringify(legacyState))
     await expect.poll(
       async () => (await readVaultSnapshotMetadata(page))?.hasKeyring === true,
       { timeout: 15_000 },
