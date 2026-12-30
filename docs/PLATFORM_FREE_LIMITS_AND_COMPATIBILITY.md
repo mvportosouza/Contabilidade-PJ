@@ -27,15 +27,15 @@ No inventário live de 28/12/2026, Production estava em PostgreSQL 17.6.1.155 e 
 
 O código não deve tentar atualizar PostgreSQL por SQL, migrations ou extensões. Não alterar configuração de compute/plano para forçar alinhamento e não contratar upgrade. Reavaliar no painel Supabase quando houver uma opção de manutenção disponível no plano Free, preservando backup e janela segura.
 
-## CSP e nonce
+## CSP e nonce — estado atualizado
 
 A aplicação usa Pages Router, hidratação client-side e estilos inline de componentes. O Service Worker v13 também mantém a resposta da rota raiz como shell offline. Uma CSP com nonce por resposta precisa considerar o cache desse HTML, a renderização dinâmica, `pages/_document.js` e a revalidação do shell; aplicar apenas um nonce no header pode causar mismatch de nonce em respostas armazenadas, bloqueio da hidratação ou falha offline.
 
-A política atual em `next.config.js` mantém `script-src 'self' 'unsafe-inline'` e `style-src 'self' 'unsafe-inline'`. Não remover essas diretivas até existir uma estratégia de shell offline compatível, testada em Preview com navegação, login, atualização do Service Worker, recarga e abertura offline. O hardening deve ser feito em PR separado, sem introduzir cache/serviço pago.
+Esse parágrafo descreve o baseline anterior às PRs #228 e #229. Em 29/12/2026, ambas foram integradas e a política efetiva de Production foi conferida diretamente: `script-src 'self' 'wasm-unsafe-eval'`, `style-src 'self'`, `style-src-elem 'self'` e `style-src-attr 'none'`. Não há `unsafe-inline` nem `unsafe-eval`. A exceção `wasm-unsafe-eval` permite apenas a compilação WebAssembly do Worker Argon2id. O deployment `dpl_DTqzoQ34svwdbnaYN24zPaAmrdGm` está READY, e os E2E read-only de Preview/QA e Production passaram após o merge. A discussão de nonce permanece como alternativa futura, não como uma pendência para remover inline allowances.
 
 ## Observabilidade e rate limit
 
-A API de observabilidade usa um rate limit em memória por instância, baseado no IP informado pela Vercel e armazenado somente como hash SHA-256. É uma proteção best-effort contra rajadas e não é um limite global distribuído porque uma solução compartilhada persistente exigiria infraestrutura adicional. A implementação não depende de Redis, Upstash, Vercel Pro, Supabase Pro ou outro serviço pago.
+A API de observabilidade usa um rate limit em memória por instância, baseado no IP informado pela Vercel e armazenado somente como hash SHA-256. É uma proteção best-effort contra rajadas e não é um limite global distribuído. Essa limitação não se aplica à exclusão de conta: a Edge Function `delete-account` usa o armazenamento PostgreSQL privado `private.edge_rate_limits` e a RPC atômica `public.consume_edge_rate_limit`, com chave SHA-256 da identidade autenticada, janela de 10 minutos e limite de 5 chamadas; a RPC falha fechada se o armazenamento não estiver disponível. Não reutilizar essa RPC para telemetria sem desenho próprio, porque ela é específica para exclusão de conta. O projeto Vercel tem apenas as variáveis públicas Supabase necessárias; não inserir `service_role` no Vercel para contornar isso. Manter o limitador de observabilidade como best-effort, sem Redis, Upstash, Vercel Pro, Supabase Pro ou outro serviço pago.
 
 ## Visibilidade pública do repositório — decisão arquitetural intencional
 
@@ -120,3 +120,12 @@ A leitura direta de `pg_extension` em Production e QA confirmou:
 | `uuid-ossp` | 1.1 | 1.1 |
 
 A diferença de patch em `supabase_vault` é monitorada e tratada como plataforma-gerenciada. Não executar `ALTER EXTENSION`, não usar migration para forçar versões, e não alterar compute/planos para obter alinhamento. Reavaliar somente quando o painel Supabase oferecer manutenção suportada e segura nos dois projetos.
+
+
+## Estado verificado após os merges de 29/12/2026
+
+- Os projetos Supabase Production e QA permanecem `ACTIVE_HEALTHY`. O PostgreSQL e a extensão `supabase_vault` estão em patches diferentes administrados pela plataforma; não forçar alinhamento por SQL, migration, compute ou upgrade.
+- A governança de migrations de QA é implementada na própria branch `qa` por `.github/workflows/qa-migration-governance.yml`. O run [52315973332](https://github.com/mvportosouza/Contabilidade-PJ/actions/runs/52315973332) concluiu a verificação remota read-only com sucesso. O ledger e o workflow da branch QA não devem ser confundidos com o histórico de Production em `main`.
+- Leaked Password Protection continua indisponível na configuração atual do plano Free; não tratar o warning como correção que exija contratação.
+- A verificação específica do Vercel Security Review não foi concluída pela integração (resposta HTTP 404); não declarar “zero findings” com base nessa consulta. Nenhum upgrade ou recurso pago foi habilitado.
+- Os workflows de escrita em QA permanecem manuais e exigem uma conta exclusivamente sintética. Os workflows read-only de Production/Preview continuam automatizados.
