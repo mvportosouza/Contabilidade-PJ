@@ -613,13 +613,14 @@ describe('persistência IndexedDB do cofre local', () => {
     expect(storage.getItem(cacheKey)).not.toBeNull()
   })
 
-  it('preserva a cópia antiga se ela divergir de um cofre já existente', async () => {
+  it('desbloqueia e arquiva criptograficamente um cache divergente sem perder a cópia original', async () => {
     const storage = new MemoryStorage()
     const oldState = { pj_tx2: [{ id: 'newer-plaintext-copy', valor: 700 }] }
     const encryptedState = { pj_tx2: [{ id: 'previous-vault-copy', valor: 600 }] }
     const cacheKey = `pj_app_state_cache_v3_${USER_ID}`
     const cacheEnvelope = await encryptLocalVaultPayload({
       payload: {
+        version: 3,
         state: encryptedState,
         remoteUpdatedAt: null,
         localUpdatedAt: '2026-12-28T10:00:00.000Z',
@@ -638,12 +639,88 @@ describe('persistência IndexedDB do cofre local', () => {
     storage.setItem(cacheKey, JSON.stringify({ version: 3, state: oldState, dirty: false }))
     unlockLocalVaultSession({ userId: USER_ID, dataKey: key, idleTimeoutMs: 60_000 })
 
-    await expect(migrateLegacyLocalStorageToVault({
+    const result = await migrateLegacyLocalStorageToVault({
       userId: USER_ID, keyring, dataKey: key, storage, indexedDBApi,
-    })).rejects.toThrow(/diverge do cofre/i)
+    })
 
-    expect(storage.getItem(cacheKey)).not.toBeNull()
-    expect((await readLocalVaultSnapshot(USER_ID, { indexedDBApi })).userId).toBe(USER_ID)
+    const stored = await readLocalVaultSnapshot(USER_ID, { indexedDBApi })
+    const restoredCache = await decryptLocalVaultPayload({
+      envelope: stored.cacheEnvelope, key, userId: USER_ID, recordType: 'cache',
+    })
+    const archive = await decryptLocalVaultPayload({
+      envelope: stored.migrationArchiveEnvelope,
+      key,
+      userId: USER_ID,
+      recordType: 'migration-archive',
+    })
+
+    expect(result.alreadyPresent).toBe(true)
+    expect(result.legacyCopiesArchived).toBe(1)
+    expect(result.cleanupPending).toBe(false)
+    expect(restoredCache.state).toEqual(encryptedState)
+    expect(storage.getItem(cacheKey)).toBeNull()
+    expect(archive).toMatchObject({ version: 1 })
+    expect(archive.entries).toHaveLength(1)
+    expect(archive.entries[0].copies[0]).toMatchObject({
+      kind: 'cache',
+      payload: oldState,
+    })
+    expect(JSON.stringify(stored)).not.toContain('newer-plaintext-copy')
+    expect(JSON.stringify(stored)).not.toContain('previous-vault-copy')
+  })
+
+  it('usa o cache legado mais recente e arquiva a versão anterior do cofre', async () => {
+    const storage = new MemoryStorage()
+    const newerState = { pj_tx2: [{ id: 'newer-cache-state', valor: 950 }] }
+    const encryptedState = { pj_tx2: [{ id: 'older-vault-state', valor: 400 }] }
+    const cacheKey = `pj_app_state_cache_v3_${USER_ID}`
+    const cacheEnvelope = await encryptLocalVaultPayload({
+      payload: {
+        version: 3,
+        state: encryptedState,
+        remoteUpdatedAt: '2026-12-27T10:00:00.000Z',
+        localUpdatedAt: '2026-12-28T10:00:00.000Z',
+        dirty: false,
+      },
+      key,
+      userId: USER_ID,
+      recordType: 'cache',
+    })
+    await writeLocalVaultSnapshot({
+      userId: USER_ID,
+      keyring,
+      cacheEnvelope,
+      queueEnvelope: null,
+    }, { indexedDBApi })
+    storage.setItem(cacheKey, JSON.stringify({
+      version: 3,
+      state: newerState,
+      remoteUpdatedAt: '2026-12-27T10:00:00.000Z',
+      localUpdatedAt: '2026-12-28T11:00:00.000Z',
+      dirty: false,
+    }))
+
+    const result = await migrateLegacyLocalStorageToVault({
+      userId: USER_ID, keyring, dataKey: key, storage, indexedDBApi,
+    })
+    const stored = await readLocalVaultSnapshot(USER_ID, { indexedDBApi })
+    const restoredCache = await decryptLocalVaultPayload({
+      envelope: stored.cacheEnvelope, key, userId: USER_ID, recordType: 'cache',
+    })
+    const archive = await decryptLocalVaultPayload({
+      envelope: stored.migrationArchiveEnvelope,
+      key,
+      userId: USER_ID,
+      recordType: 'migration-archive',
+    })
+
+    expect(result.legacyCopiesArchived).toBe(1)
+    expect(restoredCache.state).toEqual(newerState)
+    expect(restoredCache.dirty).toBe(false)
+    expect(storage.getItem(cacheKey)).toBeNull()
+    expect(archive.entries[0].copies[0].payload.state).toEqual(encryptedState)
+    expect(JSON.stringify(stored)).not.toContain('older-vault-state')
+    expect(JSON.stringify(stored)).not.toContain('newer-cache-state')
   })
 
   it('incorpora automaticamente cópias globais ao snapshot existente e remove o texto claro após conferência', async () => {
