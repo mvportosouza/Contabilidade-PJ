@@ -767,7 +767,8 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     await expect(pfCleanupRow).toHaveCount(0)
     await settleQaStorage(page)
 
-    const beforeInvalid = (await readVaultSnapshotMetadata(page)).serialized
+    const beforeInvalid = await readVaultSnapshotMetadata(page)
+    const keyringBeforeInvalid = beforeInvalid.keyringSerialized
     const corrupted = JSON.parse(JSON.stringify(encryptedEnvelope))
     corrupted.integrity.value = '0'.repeat(64)
     const corruptBuffer = Buffer.from(JSON.stringify(corrupted))
@@ -778,11 +779,24 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     await expect.poll(() => promptCount, { timeout: 10_000 }).toBe(4)
     await expect(page.getByText(/Backup corrompido|integridade/i)).toBeVisible({ timeout: 15_000 })
     const afterInvalid = await readVaultSnapshotMetadata(page)
-    expect(afterInvalid.serialized).toBe(beforeInvalid)
+    // Background vault persistence can advance the revision and re-encrypt the
+    // same cache with a fresh AES-GCM IV while the invalid backup is rejected.
+    // The rejection must preserve the keyring and the visible financial state.
+    expect(afterInvalid.keyringSerialized).toBe(keyringBeforeInvalid)
+    expect(afterInvalid).toMatchObject({ schemaVersion: 1, hasKeyring: true, hasCache: true, hasQueue: false })
+    expect(afterInvalid.serialized).not.toContain(marker)
+    expect(afterInvalid.serialized).not.toContain(fiscal.numeroNota)
+    expect(afterInvalid.serialized).not.toContain(pfExpenseDescription)
 
     await page.getByRole('dialog').getByRole('button', { name: '✕' }).click()
+    await page.locator('.app-bottom-nav').getByRole('button', { name: 'Planejamento PF' }).click()
+    const pfAfterInvalid = page.locator('[data-testid="pf-expense-row"]').filter({ hasText: pfExpenseDescription })
+    await expect(pfAfterInvalid).toHaveCount(0)
     await openTransactions(page)
     const finalCard = page.locator('[data-testid="transaction-card"]').filter({ hasText: transactionName })
+    await expect(finalCard).toHaveCount(1)
+    await expect(finalCard).toContainText(fiscal.numeroNota)
+    await expect(finalCard).toContainText(fiscal.descricaoServico)
     await openCardActions(page, finalCard)
     await finalCard.getByRole('button', { name: /Excluir/i }).click()
     await expect(page.getByText(transactionName, { exact: true })).toHaveCount(0)
