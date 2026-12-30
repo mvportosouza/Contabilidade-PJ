@@ -299,7 +299,9 @@ test.describe('E2E produção — somente leitura', () => {
   })
 
   test('Argon2id KDF offline — Worker e bundle WASM são pré-cacheados e derivam sem rede', async ({ page, context }) => {
-    test.skip(process.env.E2E_TARGET !== 'preview', 'O KDF Argon2id ainda é um protótipo restrito ao Preview.')
+    // The encrypted local vault uses Argon2id in Production as well as Preview.
+    // This synthetic, read-only check exercises only the Worker and cached WASM bundle;
+    // it does not authenticate, write app data, or call the Supabase database.
     test.setTimeout(90_000)
 
     const requests = []
