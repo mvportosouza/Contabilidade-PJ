@@ -26,7 +26,14 @@ class Argon2idWorkerMock {
     queueMicrotask(async () => {
       if (Argon2idWorkerMock.failNext) {
         Argon2idWorkerMock.failNext = false
-        this.onmessage?.({ data: { type: 'derived', ok: false } })
+        this.onmessage?.({
+          data: {
+            type: 'derived',
+            ok: false,
+            code: 'ARGON2_MEMORY_AND_EXECUTION',
+            errorName: 'RangeError',
+          },
+        })
         return
       }
 
@@ -320,11 +327,11 @@ describe('protótipo de keyring e recuperação independente', () => {
     vi.stubGlobal('Worker', Argon2idWorkerMock)
   })
 
-  it('falha fechado quando o Worker Argon2id reporta erro', async () => {
+  it('expõe diagnóstico seguro quando o Worker Argon2id não consegue reservar memória', async () => {
     const descriptor = createLocalVaultKeyDescriptor()
     Argon2idWorkerMock.failNext = true
     await expect(deriveLocalVaultKey(passphrase, descriptor))
-      .rejects.toBeInstanceOf(LocalVaultError)
+      .rejects.toThrow(/Safari não conseguiu reservar a memória necessária.*ARGON2_MEMORY_AND_EXECUTION\/RangeError/)
   })
 
   it('continua aceitando descritores PBKDF2 legados', async () => {
