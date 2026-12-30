@@ -190,7 +190,12 @@ function App() {
     }),
     [txs,dasPaidMap,effectivePlMap],
   );
-  const taxOptions = { dasPaidMap:effectiveDasPaidMap, activityStartDate:COMPANY_ACTIVITY_START_DATE };
+  const taxOptions = {
+    dasPaidMap:effectiveDasPaidMap,
+    activityStartDate:COMPANY_ACTIVITY_START_DATE,
+    regimeTributario:empresa?.regimeTributario || "simples_puro",
+    cbsIbsRegime:empresa?.regimeTributario === "simples_hibrido" ? "regular" : "simples",
+  };
   const tributacao = calcTributacao(txs, effectivePlMap, year, month, receitas, taxOptions);
   const {
     rbt12,
@@ -234,7 +239,7 @@ function App() {
   // O IR é sempre calculado pelo motor a partir do pró-labore e do INSS.
   const IRRFef = IRRFauto;
 
-  const totalObrig = DAS + INSS + CTB + IRRFef;
+  const totalObrig = DAS == null ? null : DAS + INSS + CTB + IRRFef;
 
   // Saldo atual parte do saldo bancário informado no dia 01 do mês selecionado
   // e soma o resultado dos lançamentos do próprio mês. O saldo informado é
@@ -1351,11 +1356,16 @@ const handleSubmit=async()=>{
             <div style={{paddingBottom:14}}>
               <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:6}}>
                 <div><p style={{margin:0,fontSize:13,fontWeight:"600",color:C.text}}>DAS — Simples Nacional</p><p style={{margin:"2px 0 0",fontSize:11,color:C.muted}}>Alíquota efetiva: {(aliq*100).toFixed(2)}% (Anexo {anexo})</p></div>
-                <p style={{margin:0,fontSize:16,fontWeight:"bold",color:"#E67E22"}}>{fmtMoney(DAS)}</p>
+                <p style={{margin:0,fontSize:16,fontWeight:"bold",color:"#E67E22"}}>{DAS == null ? "—" : fmtMoney(DAS)}</p>
               </div>
               <div style={{background:"#FFFBF0",borderRadius:10,padding:"8px 12px",border:"1px solid #F0E0A0"}}>
                 <p style={{margin:0,fontSize:11,color:"#7A5800",lineHeight:1.5}}>📊 RBT12 considerado: <b>{fmtMoney(rbt12)}</b>{mesesR<13&&<span><br/>📈 Regra de início de atividade · {mesesR} {mesesR===1?"mês":"meses"}</span>}</p>
               </div>
+              {tributacao.cbsIbsRegime === "regular" && tributacao.cbsIbsCollectionActive && !tributacao.cbsIbsCalculationAvailable && (
+                <p style={{margin:"8px 0 0",fontSize:11,color:"#8A641F",lineHeight:1.5}}>
+                  Regime híbrido selecionado. O valor final de DAS + CBS/IBS não está disponível porque ainda faltam bases, alíquotas e créditos da operação. O aplicativo não exibirá um valor incompleto.
+                </p>
+              )}
             </div>
             <Div/>
             <div style={{paddingBottom:14}}>
@@ -1397,7 +1407,7 @@ const handleSubmit=async()=>{
             <Div/>
             <div style={{paddingTop:14,display:"flex",justifyContent:"space-between",alignItems:"center"}}>
               <p style={{margin:0,fontSize:14,fontWeight:"700",color:C.text}}>Total de Obrigações</p>
-              <p style={{margin:0,fontSize:18,fontWeight:"bold",color:C.red}}>{fmtMoney(totalObrig)}</p>
+              <p style={{margin:0,fontSize:18,fontWeight:"bold",color:C.red}}>{totalObrig == null ? "Pendente de dados CBS/IBS" : fmtMoney(totalObrig)}</p>
             </div>
           </Card>
         </Modal>
