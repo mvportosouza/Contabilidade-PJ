@@ -419,6 +419,57 @@ test.describe('E2E produção — somente leitura', () => {
     })
   })
 
+  test('revisão de cópias antigas — mostra apenas metadados e exporta arquivo criptografado sem removê-las', async ({ page }) => {
+    test.setTimeout(90_000)
+    const legacyTransactions = [{ id: 'E2E LEGACY ARCHIVE PRIVATE', valor: 4321, nome: 'E2E PRIVATE LEGACY PAYLOAD' }]
+    const legacyCompany = { razaoSocial: 'E2E PRIVATE LEGACY COMPANY' }
+    const legacyTransactionsRaw = JSON.stringify(legacyTransactions)
+    const legacyCompanyRaw = JSON.stringify(legacyCompany)
+
+    await page.evaluate(({ transactions, company }) => {
+      localStorage.setItem('pj_tx2', transactions)
+      localStorage.setItem('pj_empresa', company)
+    }, { transactions: legacyTransactionsRaw, company: legacyCompanyRaw })
+
+    await page.getByRole('button', { name: 'Configurações' }).click()
+    await page.getByRole('button', { name: /Revisar cópias antigas deste dispositivo/ }).click()
+    await page.getByRole('button', { name: 'Verificar cópias antigas agora' }).click()
+
+    await expect(page.getByText('Lançamentos', { exact: true })).toBeVisible()
+    await expect(page.getByText('Dados da empresa', { exact: true })).toBeVisible()
+    await expect(page.getByText(/Lista · 1 item\(ns\)/)).toBeVisible()
+    await expect(page.getByText(/Objeto · 1 item\(ns\)/)).toBeVisible()
+    await expect(page.getByText(/E2E PRIVATE LEGACY PAYLOAD|E2E PRIVATE LEGACY COMPANY/)).toHaveCount(0)
+
+    page.on('dialog', async dialog => {
+      expect(dialog.type()).toBe('prompt')
+      await dialog.accept('E2E Legacy Archive Passphrase 2026')
+    })
+    const downloadPromise = page.waitForEvent('download')
+    await page.getByRole('button', { name: /Criar arquivo de resgate criptografado/ }).click()
+    const download = await downloadPromise
+    expect(download.suggestedFilename()).toMatch(/^contabilidade-pj-dados-legados-.*\.json$/i)
+    const path = await download.path()
+    expect(path).toBeTruthy()
+    const encryptedArchive = await readFile(path, 'utf8')
+    const envelope = JSON.parse(encryptedArchive)
+    expect(envelope).toMatchObject({
+      format: 'contabilidade-pj-encrypted-backup',
+      version: 2,
+      algorithm: 'AES-256-GCM',
+      kdf: 'PBKDF2-SHA-256',
+      backupVersion: 1,
+    })
+    expect(encryptedArchive).not.toContain('E2E PRIVATE LEGACY PAYLOAD')
+    expect(encryptedArchive).not.toContain('E2E PRIVATE LEGACY COMPANY')
+
+    expect(await page.evaluate(() => localStorage.getItem('pj_tx2'))).toBe(legacyTransactionsRaw)
+    expect(await page.evaluate(() => localStorage.getItem('pj_empresa'))).toBe(legacyCompanyRaw)
+    await expect(page.getByRole('status').filter({
+      hasText: /cópias antigas continuam intactas/i,
+    })).toBeVisible()
+  })
+
   test('migração inicial sem vínculo — ativa o cofre e preserva dados globais sem importá-los', async ({ page }) => {
     const legacyState = [{ id: 'E2E GLOBAL UNASSIGNED', valor: 1200 }]
     await page.addInitScript(value => {
