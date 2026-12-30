@@ -170,3 +170,16 @@ Esta seção complementa a fotografia de 2026-12-28 da Seção 10. Quando houver
 - Nenhum serviço pago, cache externo, Redis/Upstash, plano Vercel Pro, Supabase Pro ou compute adicional foi contratado.
 - Não houve migration, alteração de schema, mudança de Auth, mudança de variável Vercel, modificação de dados financeiros ou alteração de layout nesta atualização documental.
 - Manter os workflows de escrita de QA manuais, as conexões Production/QA separadas e as migrations aplicadas imutáveis.
+
+
+## 12. Registro central das limitações Free — não reabrir sem gatilho
+
+A lista consolidada e as condições para reavaliação foram centralizadas em [`docs/LIMITACOES_FREE_E_DECISOES_CUSTO_ZERO.md`](LIMITACOES_FREE_E_DECISOES_CUSTO_ZERO.md).
+
+Esse registro diferencia: (a) funções realmente indisponíveis nos planos Free; (b) decisões de arquitetura para preservar custo zero; e (c) findings aceitos por desenho de segurança ou por serem gerenciados pelo provedor.
+
+**Regra para as auditorias semanais:** não refazer investigações nem abrir tarefas para itens marcados como `ACEITO / NÃO REABRIR`. Se um Advisor repetir exatamente um finding documentado, classificá-lo como conhecido. Continuar procurando regressões novas e reabrir o item somente diante de um gatilho objetivo descrito no registro ou solicitação expressa do responsável.
+
+A limitação do rate limit de `/api/observability` por instância está registrada como decisão best-effort para manter custo zero; não deve voltar à fila como defeito enquanto o requisito continuar sendo proteção contra rajadas, e não enforcement global. A limitação não se aplica ao rate limit distribuído da exclusão de conta, que já usa PostgreSQL/RPC.
+
+O registro também documenta a ausência de backups automáticos/PITR no Supabase Free, os dois projetos Supabase que ocupam as duas vagas Free, o pooler IPv4, as restrições de rulesets/actions do GitHub Free e do Vercel Hobby, além das decisões aceitas que **não** são limitações do plano.
