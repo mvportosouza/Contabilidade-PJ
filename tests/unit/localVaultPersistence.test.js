@@ -436,7 +436,7 @@ describe('persistência IndexedDB do cofre local', () => {
     expect(queue.baseUpdatedAt).toBe('2026-12-27T10:00:00.000Z')
   })
 
-  it('ativa o cofre sem atribuir dados globais antigos e preserva essas cópias para revisão', async () => {
+  it('combina automaticamente chaves globais com o cache vinculado à conta no primeiro setup', async () => {
     const storage = new MemoryStorage()
     const unscopedState = [{ id: 'legacy-global', valor: 321 }]
     const scopedState = { pj_tx2: [{ id: 'account-scoped', valor: 450 }] }
@@ -449,20 +449,27 @@ describe('persistência IndexedDB do cofre local', () => {
     }))
 
     const result = await migrateLegacyLocalStorageToVault({
-      userId: USER_ID, keyring, dataKey: key, storage, indexedDBApi,
+      userId: USER_ID,
+      keyring,
+      dataKey: key,
+      storage,
+      indexedDBApi,
+      readRemoteState: async () => ({ available: true, state: scopedState, updatedAt: UPDATED_AT }),
     })
     const stored = await readLocalVaultSnapshot(USER_ID, { indexedDBApi })
     const cache = await decryptLocalVaultPayload({
       envelope: stored.cacheEnvelope, key, userId: USER_ID, recordType: 'cache',
     })
+    const queue = await decryptLocalVaultPayload({
+      envelope: stored.queueEnvelope, key, userId: USER_ID, recordType: 'sync-queue',
+    })
 
     expect(result.migrated).toBe(true)
-    expect(result.cleanupPending).toBe(true)
-    expect(result.legacyKeysPreserved).toEqual(['pj_tx2'])
-    expect(result.warning).toMatch(/não foram importados nem apagados/i)
-    expect(cache.state).toEqual(scopedState)
-    expect(cache.state.pj_tx2).not.toEqual(unscopedState)
-    expect(storage.getItem('pj_tx2')).toBe(JSON.stringify(unscopedState))
+    expect(result.cleanupPending).toBe(false)
+    expect(result.legacyKeysMigrated).toEqual(['pj_tx2'])
+    expect(cache.state.pj_tx2).toEqual([...scopedState.pj_tx2, ...unscopedState])
+    expect(queue.state).toEqual(cache.state)
+    expect(storage.getItem('pj_tx2')).toBeNull()
     expect(storage.getItem(cacheKey)).toBeNull()
     expect(stored.userId).toBe(USER_ID)
   })
