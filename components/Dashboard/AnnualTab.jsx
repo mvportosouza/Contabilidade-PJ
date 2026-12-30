@@ -23,7 +23,7 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
   const [chartInfo,setChartInfo]=useState(null);
   const [dreExpanded,setDreExpanded]=useState(false);
   const [otherDraft,setOtherDraft]=useState({descricao:"",valor:"",irrf:"",irrfExclusive:"",incluirBase:true,tributavel:true});
-  const data=getAnnualStatistics(txs,plMap,irrfMap,year,calcIRRF,calcTributacao)
+  const data=getAnnualStatistics(txs,plMap,irrfMap,year,calcIRRF,calcTributacao,calcINSS)
     .map((row,i)=>({...row,mes:MS[i]}));
   const quarterlyDre = getQuarterlyManagementDre(data);
 
@@ -32,10 +32,10 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
   const annualIrrfPf=Array.from({length:12},(_,i)=>{
     const key=`${year}-${String(i+1).padStart(2,"0")}`;
     const pl=Number(plMap?.[key]||0);
-    const inss=typeof calcINSS==="function"?calcINSS(pl):pl*0.11;
+    const inss=typeof calcINSS==="function"?calcINSS(pl,{year}):pl*0.11;
     return Object.prototype.hasOwnProperty.call(irrfMap||{},key) && Number(irrfMap[key])>0
       ? Number(irrfMap[key])
-      : (typeof calcIRRF==="function" ? Number(calcIRRF(pl,{inss})?.valor||0) : 0);
+      : (typeof calcIRRF==="function" ? Number(calcIRRF(pl,{inss,year})?.valor||0) : 0);
   }).reduce((sum,v)=>sum+Math.max(0,v),0);
 
   const highIncome=calculateHighIncomeEstimate({
@@ -43,7 +43,7 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
     plMap,
     year,
     otherIncome,
-    calcINSS,
+    calcINSS:(pl)=>calcINSS(pl,{year}),
     irrfPf:annualIrrfPf,
   });
 
