@@ -122,3 +122,51 @@ Este bloco substitui status operacionais anteriores deste documento. As seções
 - Manter os projetos, segredos e históricos de Production e QA separados.
 - Não alterar visibilidade do repositório, plano gratuito, compute, add-ons ou configurações de cobrança como parte desta auditoria.
 - A suíte E2E que escreve em QA permanece manual e exige conta exclusivamente sintética; os testes read-only continuam automatizados em Production.
+
+
+## 11. Atualização live após as PRs #227–#230 — 2026-12-29
+
+Esta seção complementa a fotografia de 2026-12-28 da Seção 10. Quando houver divergência entre o quadro histórico daquela data e esta atualização, prevalece a verificação live mais recente abaixo. As seções históricas não foram apagadas.
+
+### Achados da lista original que já foram resolvidos
+
+| Achado original | Estado verificado em 2026-12-29 | Evidência |
+|---|---|---|
+| Cache financeiro local sem criptografia própria | Corrigido e integrado ao fluxo real de autenticação/armazenamento. Cache e fila offline usam envelopes AES-GCM-256 em IndexedDB; a DEK não extraível é derivada/desbloqueada por Argon2id em Worker e possui invólucros independentes de frase-senha e recovery key. | PR #227; `lib/localVaultCrypto.js`, `lib/localVaultStorageAdapter.js`, `lib/localVaultMigration.js`, `components/LocalVaultGate.jsx`. |
+| CSP com `unsafe-inline` | Corrigido em Production. A política efetiva não contém `unsafe-inline` nem `unsafe-eval`; `wasm-unsafe-eval` permanece apenas para compilar o WASM do Worker Argon2id. `style-src-attr 'none'` e `style-src-elem 'self'` estão ativos. | PRs #228 e #229; header conferido diretamente no domínio Production após o deployment `dpl_DTqzoQ34svwdbnaYN24zPaAmrdGm`. |
+| QA sem event trigger automático de RLS | Corrigido. `ensure_rls` está habilitado em QA e Production; `public.app_state` e `public.profiles` têm RLS habilitado nos dois projetos. | QA migration `20261226223607`; Appendix A de `SUPABASE_MIGRATION_LEDGER.md`; consulta live aos dois bancos. |
+| Governança de migrations não compara QA automaticamente | Corrigido. O push em `qa` executa comparação remota read-only e protege migrations já aplicadas. | Workflow `Supabase QA Migration Governance`, run [52315973332](https://github.com/mvportosouza/Contabilidade-PJ/actions/runs/52315973332), concluído com sucesso. |
+| Privilégios excessivos de `service_role` | Corrigido para as tabelas de aplicação e a tabela privada de rate limit. Nenhum grant direto SELECT/INSERT/UPDATE/DELETE foi encontrado para `service_role` em `public.app_state`, `public.profiles` ou `private.edge_rate_limits`, em Production ou QA. | Migrations Production `20261228011711` e `20261228085405`; QA `20261228001658` e `20261228084022`; verificação SQL live. |
+| Documentação da remoção DARF desatualizada | Corrigido. O bucket `darf-documents` não existe e tem zero objetos nos dois projetos. | Seções 18/19 do `SUPABASE_MIGRATION_LEDGER.md`; consulta live a `storage.buckets` e `storage.objects` em Production e QA. |
+| Cobertura sem mínimo no CI | Corrigido. Os limites V8 permanecem em 50% statements, 35% branches, 40% functions e 55% lines. | `vitest.config.mjs`; PR #209; workflow Code coverage. |
+| Avisos peer dependency do ESLint 10 | Compatibilidade documentada; ESLint 10 foi mantido sem `--force`, `--legacy-peer-deps`, overrides artificiais ou downgrade. | PR #230; `docs/ESLint-10-PEER-COMPATIBILITY.md`; CI e audit aprovados. |
+
+### Verificações live desta atualização
+
+- Production e QA estão `ACTIVE_HEALTHY`. Os históricos remotos conferem exatamente com os ledgers: Production **25/25** e QA **13/13** versões, sem versão remota não documentada nem versão de ledger ausente.
+- O event trigger `ensure_rls` está ativo nos dois projetos. As tabelas públicas de aplicação `app_state` e `profiles` mantêm RLS habilitado.
+- `service_role` não possui grants diretos nas três tabelas citadas acima. A RPC `public.consume_edge_rate_limit(text, integer, integer)` mantém EXECUTE apenas para `service_role`; `anon` e `authenticated` não podem executá-la.
+- `private.edge_rate_limits` continua com RLS habilitado e sem policy, por desenho backend-only. Não adicionar policy ampla nem grants para eliminar o finding informativo.
+- QA contém a função adicional `public.export_analytics_bundle()`, ausente em Production: ela é `SECURITY INVOKER`, usa `search_path = ''` e `row_security = on`, filtra por `auth.uid()`, remove `user_id` do bundle e concede EXECUTE somente a `authenticated`. O SQL correspondente está na branch `qa`; não promover para Production nem alterar a função sem uma decisão funcional específica.
+- Os Security Advisors de ambos os projetos retornaram somente as duas condições aceitas: Leaked Password Protection desativada no plano Free e RLS sem policy em `private.edge_rate_limits`. As verificações de Performance e Health terminaram sem findings.
+- O header efetivo de Production foi conferido após o deployment. Não há `unsafe-inline` ou `unsafe-eval`; `wasm-unsafe-eval` é a única exceção de compilação WASM necessária ao Argon2id.
+- CI pós-merge: run [52636085616](https://github.com/mvportosouza/Contabilidade-PJ/actions/runs/52636085616) aprovado. Coverage: [52636085783](https://github.com/mvportosouza/Contabilidade-PJ/actions/runs/52636085783) aprovado. E2E read-only Production: [52636085632](https://github.com/mvportosouza/Contabilidade-PJ/actions/runs/52636085632) aprovado. E2E read-only Preview/QA do PR #230: [52635577488](https://github.com/mvportosouza/Contabilidade-PJ/actions/runs/52635577488) aprovado.
+- Vercel Production permanece `READY`. A PR #230 foi documental; não alterou dependências, lockfile ou código de runtime.
+
+### Riscos e limitações que permanecem
+
+| Item | Estado correto em 2026-12-29 | Tratamento |
+|---|---|---|
+| Rate limit de `/api/observability` | Continua local por instância Vercel e best-effort; não é limite global. | Manter como proteção contra rajadas, não como fronteira de segurança. A exclusão de conta é diferente: usa `private.edge_rate_limits` e RPC PostgreSQL atômica distribuída. Não colocar `service_role` no Vercel nem criar serviço externo pago para telemetria. |
+| PostgreSQL Production 17.6.1.155 × QA 17.12.0.002 | Diferença de patch gerenciada pela Supabase; ambos saudáveis na major 17. | Monitorar. Não forçar upgrade por SQL, migration ou mudança de compute. |
+| `supabase_vault` Production 0.3.1 × QA 0.3.2 | Diferença de versão gerenciada pela Supabase. | Monitorar; não executar `ALTER EXTENSION` para alinhamento artificial. |
+| Leaked Password Protection | Continua desativada; warning do Advisor em ambos os projetos. | Limitação aceita do plano Free. Não contratar upgrade por causa deste item. |
+| Vercel Security Review | A consulta específica pela integração retornou HTTP 404; portanto, esta revisão não foi validada independentemente e não deve ser descrita como “zero findings”. | Manter a ressalva. Não habilitar feature, plano ou add-on pago para esta auditoria. |
+| E2E de escrita em QA | Continua manual e exige confirmação `SIM — CONTA EXCLUSIVA`. | Barreira deliberada: a suíte cria, edita, restaura e remove dados sintéticos. Não automatizar execução de escrita em Production. |
+| Cofre local e XSS | O cache e a fila agora são criptografados, mas JavaScript malicioso executando na mesma origem ainda pode interagir com a sessão desbloqueada. Zerar buffers mutáveis é best-effort; não garante apagamento físico de memória. | Não alegar proteção contra XSS nem apagamento físico. Manter CSP, isolamento de conta, bloqueio por inatividade e recovery key. |
+
+### Restrições de custo e escopo preservadas
+
+- Nenhum serviço pago, cache externo, Redis/Upstash, plano Vercel Pro, Supabase Pro ou compute adicional foi contratado.
+- Não houve migration, alteração de schema, mudança de Auth, mudança de variável Vercel, modificação de dados financeiros ou alteração de layout nesta atualização documental.
+- Manter os workflows de escrita de QA manuais, as conexões Production/QA separadas e as migrations aplicadas imutáveis.
