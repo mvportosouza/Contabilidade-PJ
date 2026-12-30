@@ -838,7 +838,7 @@ const handleSubmit=async()=>{
   const exportLegacyCopiesEncrypted = async () => {
     if (legacyReviewBusy) return
     const password = askBackupPassword(
-      'Crie uma senha para proteger o arquivo de resgate das cópias antigas.\\n\\nMínimo: 8 caracteres.\\n\\nEssa senha será necessária para abrir o arquivo.',
+      'Crie uma senha para proteger o arquivo de resgate das cópias antigas.\n\nMínimo: 8 caracteres.\n\nEssa senha será necessária para abrir o arquivo.',
       true,
     )
     if (password === null) return
