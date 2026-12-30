@@ -580,7 +580,28 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     await page.reload()
     await ensureVaultUnlocked(page)
 
+    // Remove only synthetic leftovers from interrupted backup-v12 test runs.
+    // The QA account is isolated; no customer or production records match these prefixes.
+    await page.locator('.app-bottom-nav').getByRole('button', { name: 'Planejamento PF' }).click()
+    const stalePfRows = page.locator('[data-testid="pf-expense-row"]').filter({
+      hasText: /E2E QA PF \d+ consulta/,
+    })
+    for (let index = await stalePfRows.count() - 1; index >= 0; index -= 1) {
+      await stalePfRows.nth(index).getByRole('button', { name: 'Excluir', exact: true }).click()
+    }
+    await settleQaStorage(page)
+
     await openTransactions(page)
+    const staleBackupCards = page.locator('[data-testid="transaction-card"]').filter({
+      hasText: /E2E QA BACKUP \d+ Clínica/,
+    })
+    for (let index = await staleBackupCards.count() - 1; index >= 0; index -= 1) {
+      const staleCard = staleBackupCards.nth(index)
+      await openCardActions(page, staleCard)
+      await staleCard.getByRole('button', { name: /Excluir/i }).click()
+    }
+    await settleQaStorage(page)
+
     const dialog = await openNewRevenue(page)
     await fillRevenueForm(page, dialog, transactionName, '12345', { submit: false })
     await dialog.getByPlaceholder('Descreva o serviço prestado e o período correspondente')
