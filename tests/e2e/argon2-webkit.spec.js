@@ -67,10 +67,14 @@ test('Argon2id Worker compila WASM e deriva chave de 32 bytes no WebKit', async 
 })
 
 
-test('página de diagnóstico executa Argon2id sem login ou dados da conta', async ({ page }) => {
+test('página de diagnóstico valida criação criptográfica e persistência IndexedDB sem conta real', async ({ page }) => {
   await page.goto('/argon2-diagnostic')
   await expect(page.getByRole('heading', { name: 'Diagnóstico do cofre local' })).toBeVisible()
-  await expect(page.getByText(/Não exige login, não acessa o Supabase/i)).toBeVisible()
-  await page.getByRole('button', { name: 'Testar Argon2id neste aparelho' }).click()
-  await expect(page.getByRole('status')).toContainText('Compatibilidade confirmada', { timeout: 30_000 })
+  await expect(page.getByText(/não acessa o Supabase/i)).toBeVisible()
+  await expect(page.getByText(/identificador fictício/i)).toBeVisible()
+  await page.getByRole('button', { name: 'Testar criação e armazenamento neste aparelho' }).click()
+  const result = page.getByRole('status')
+  await expect(result).toContainText('Criação criptográfica: aprovada', { timeout: 60_000 })
+  await expect(result).toContainText('IndexedDB: aprovado', { timeout: 10_000 })
+  await expect(result).toContainText('registro sintético gravado, lido e removido', { timeout: 10_000 })
 })
