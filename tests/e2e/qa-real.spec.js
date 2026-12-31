@@ -52,6 +52,7 @@ function attachBrowserDiagnostics(page) {
     pageErrors: [],
     consoleErrors: [],
     failedRequests: [],
+    throttledResponses: [],
     scriptResponses: [],
     securityPolicyViolations: [],
     navigationResponses: [],
@@ -87,6 +88,13 @@ function attachBrowserDiagnostics(page) {
   page.on('response', response => {
     const request = response.request()
     const url = new URL(response.url())
+    if (response.status() === 429) {
+      diagnostics.throttledResponses.push({
+        method: request.method(),
+        url: `${url.origin}${url.pathname}`,
+        resourceType: request.resourceType(),
+      })
+    }
     if (request.isNavigationRequest() && request.resourceType() === 'document') {
       const headers = response.headers()
       diagnostics.navigationResponses.push({
@@ -692,17 +700,16 @@ test.describe('E2E produção — somente leitura', () => {
     }))
   })
 
-  test('smoke test — não há erros de console na navegação inicial', async ({ page }) => {
-    const errors = []
-    page.on('console', message => {
-      if (message.type() !== 'error') return
-      const errorText = message.text()
+  test('smoke test — não há erros de console na navegação inicial', async () => {
+    // Reuse the authenticated navigation from beforeEach. Reloading here
+    // triggers another Supabase auth refresh and can hit its rate limit.
+    const errors = (browserDiagnostics?.consoleErrors || []).filter(errorText => {
       const isVercelPreviewFeedbackCsp = process.env.E2E_TARGET === 'preview'
         && errorText.includes("Loading the script 'https://vercel.live/_next-live/feedback/feedback.js' violates the following Content Security Policy directive")
-      if (!isVercelPreviewFeedbackCsp) errors.push(errorText)
+      return !isVercelPreviewFeedbackCsp
     })
-    await page.reload()
-    await ensureVaultUnlocked(page)
-    expect(errors).toEqual([])
+    const throttledResponses = browserDiagnostics?.throttledResponses || []
+    expect(errors, 'Respostas HTTP 429 na navegação inicial: ' + JSON.stringify(throttledResponses)).toEqual([])
+    expect(throttledResponses).toEqual([])
   })
 })
