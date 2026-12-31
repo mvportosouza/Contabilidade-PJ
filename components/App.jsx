@@ -218,15 +218,12 @@ function App() {
     ? Math.max(0, Number(plManual[plKey]) || 0)
     : PLautomatic;
 
-  const proLaboreProgress = useMemo(
-    () => getMonthlyProLaboreProgress({
-      transactions: txs,
-      year,
-      month,
-      targetAmount: PLef,
-    }),
-    [txs, year, month, PLef],
-  );
+  const proLaboreProgress = getMonthlyProLaboreProgress({
+    transactions: txs,
+    year,
+    month,
+    targetAmount: PLef,
+  });
 
   useEffect(() => {
     // O campo sempre acompanha a sugestão automática até o usuário alterá-lo.
