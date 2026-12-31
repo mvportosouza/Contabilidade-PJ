@@ -71,7 +71,7 @@ Se não houver publicação nova, registrar `MONITORADO / SEM ALTERAÇÃO`, com 
 
 ## 6. Rotina recorrente
 
-Existe uma automação mensal chamada **Monitorar tabelas IRPF**, programada para o primeiro dia útil de cada mês às 08:00 (America/Maceio). Ela consulta as fontes oficiais, compara as tabelas vigentes e notifica somente quando encontrar publicação ou alteração oficial material.
+Existe uma automação mensal chamada **Monitorar tabelas IRPF**, programada para a primeira segunda-feira de cada mês às 08:00 (America/Maceio). Ela consulta as fontes oficiais, compara as tabelas vigentes e notifica somente quando encontrar publicação ou alteração oficial material.
 
 A automação é somente de monitoramento: não edita arquivos, não altera constantes, não faz deploy e não modifica dados fiscais automaticamente. Uma mudança encontrada gera um relatório com fonte, vigência, parâmetros afetados e recomendação de PR.
 
@@ -79,10 +79,10 @@ A automação é somente de monitoramento: não edita arquivos, não altera cons
 
 | Estado | Significado | Classificação |
 |---|---|---|
-| Publicado e implementado | Fonte oficial vigente e motor/testes alinhados | `CONFORME`
-| Publicado, PR em andamento | Mudança oficial identificada e correção versionada em revisão | `EM IMPLEMENTAÇÃO`, com PR e prazo definidos
-| Ainda não publicado | Nenhum parâmetro oficial aplicável foi publicado para o ano futuro | `MONITORADO / AGUARDANDO PUBLICAÇÃO OFICIAL`, não pendência
-| Fonte ambígua ou vigência incerta | Há atos conflitantes, transição ou regulamentação incompleta | `ANÁLISE NORMATIVA`, não presumir regra
+| Publicado e implementado | Fonte oficial vigente e motor/testes alinhados | `CONFORME` |
+| Publicado, PR em andamento | Mudança oficial identificada e correção versionada em revisão | `EM IMPLEMENTAÇÃO`, com PR e prazo definidos |
+| Ainda não publicado | Nenhum parâmetro oficial aplicável foi publicado para o ano futuro | `MONITORADO / AGUARDANDO PUBLICAÇÃO OFICIAL`, não pendência |
+| Fonte ambígua ou vigência incerta | Há atos conflitantes, transição ou regulamentação incompleta | `ANÁLISE NORMATIVA`, não presumir regra |
 
 Não classificar a ausência de uma tabela anual futura como defeito do software enquanto a Receita ainda não tiver publicado os parâmetros aplicáveis. Quando publicar, a atualização deixa de ser opcional e passa a ser uma correção fiscal com rastreabilidade.
 
