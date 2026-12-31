@@ -183,3 +183,35 @@ Esse registro diferencia: (a) funções realmente indisponíveis nos planos Free
 A limitação do rate limit de `/api/observability` por instância está registrada como decisão best-effort para manter custo zero; não deve voltar à fila como defeito enquanto o requisito continuar sendo proteção contra rajadas, e não enforcement global. A limitação não se aplica ao rate limit distribuído da exclusão de conta, que já usa PostgreSQL/RPC.
 
 O registro também documenta a ausência de backups automáticos/PITR no Supabase Free, os dois projetos Supabase que ocupam as duas vagas Free, o pooler IPv4, as restrições de rulesets/actions do GitHub Free e do Vercel Hobby, além das decisões aceitas que **não** são limitações do plano.
+
+## 13. Estado consolidado — criptografia cloud aceita e monitoramento IRPF (31/12/2026)
+
+Esta seção prevalece sobre snapshots históricos das seções anteriores quando houver divergência de status.
+
+### Criptografia da cópia cloud — risco aceito, não pendência
+
+- O cofre local está integrado: cache e fila offline usam AES-GCM-256 em IndexedDB, com Argon2id Worker, frase-senha local e recovery key.
+- O Supabase informa criptografia AES-256 em repouso e TLS em trânsito; autenticação e RLS por `auth.uid()` controlam o acesso às linhas.
+- O snapshot remoto `public.app_state.state` permanece JSONB e não é criptografado pela aplicação com uma chave exclusiva do usuário. Portanto, a cópia cloud não possui E2EE.
+- Esta ausência é classificada como **RISCO RESIDUAL ACEITO / DECISÃO DE CUSTO ZERO / NÃO REABRIR EM AUDITORIAS ROTINEIRAS**, e não como vulnerabilidade aberta ou tarefa pendente. O Supabase Free não fornece E2EE de aplicação gerenciada pronta; E2EE poderia ser desenvolvida na camada da aplicação sem trocar de plano, mas exigiria redesenho de chaves, sincronização, recuperação, busca e backups. O responsável optou por preservar a arquitetura e custo zero atuais.
+- Não recomendar plano pago, add-on, KMS externo, migration ou nova PR apenas para esse finding. Reabrir somente por solicitação explícita, requisito regulatório/contratual novo, incidente concreto ou aprovação de um novo projeto E2EE sem custo recorrente.
+- Isso não neutraliza findings independentes de RLS, grants, acesso entre usuários, credenciais, TLS ou incidentes: tais falhas continuam acionáveis.
+
+Fonte canônica: `docs/LIMITACOES_FREE_E_DECISOES_CUSTO_ZERO.md`, seção 3 e seção 4; arquitetura atual: `docs/LOCAL_FINANCIAL_CACHE_ENCRYPTION_DESIGN.md`, seção 22.
+
+### IRPF — monitoramento recorrente, não pendência por ausência de publicação
+
+- Em 31/12/2026, a Receita Federal apresentava a página Tributação de 2026 e a tabela anual do exercício 2027 / ano-calendário 2026. Não havia no índice oficial consultado uma página de Tributação de 2027 para o ano-calendário 2027 / exercício 2028.
+- A ausência de tabela futura publicada deve ser classificada como `MONITORADO / AGUARDANDO PUBLICAÇÃO OFICIAL`, não como falha de software. O motor não deve apresentar valores do exercício 2027 como se fossem definitivos para os rendimentos do ano-calendário 2027.
+- O procedimento e os parâmetros de referência estão em `docs/IRPF_TABLES_MONITORING.md`.
+- A automação **Monitorar tabelas IRPF** verifica mensalmente as páginas da Receita Federal, normas e DOU na primeira segunda-feira de cada mês às 08:00 (America/Maceio). Ela apenas informa alterações; não modifica o motor, cria PR, faz deploy ou altera Production.
+- Quando houver publicação oficial relevante, abrir PR com vigência, parâmetros, fontes e testes. Sem alteração oficial, registrar `MONITORADO / SEM ALTERAÇÃO` e não abrir pendência.
+
+### Classificação de encerramento
+
+| Tema | Estado de auditoria |
+|---|---|
+| Cofre local e criptografia local | Implementado e validado |
+| Cópia cloud JSONB sem E2EE | Risco residual aceito / não reabrir sem gatilho |
+| Tabelas IRPF do exercício 2027 / ano-calendário 2026 | Publicadas e identificadas por vigência |
+| Tabela anual do ano-calendário 2027 / exercício 2028 | Aguardando publicação oficial; monitoramento mensal ativo |

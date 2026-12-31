@@ -1,7 +1,7 @@
 # Limitações dos planos Free e decisões para manter custo zero
 
 **Status:** registro operacional permanente  
-**Última consolidação:** 29/12/2026  
+**Última consolidação:** 31/12/2026  
 **Escopo:** GitHub Free, Vercel Hobby e Supabase Free do Contabilidade-PJ  
 **Regra principal:** não reabrir estes itens em auditorias rotineiras enquanto o plano, o requisito e a arquitetura permanecerem iguais.
 
@@ -45,11 +45,14 @@ Antes de abrir uma nova frente de correção, consultar este registro.
 
 Estes itens não são necessariamente bloqueios técnicos do plano. São decisões deliberadas para não acrescentar infraestrutura paga ou complexidade desnecessária.
 
+**Regra específica para criptografia da cópia cloud:** a ausência de E2EE em `public.app_state.state` é um risco residual aceito por decisão de custo zero e desenho atual, não uma vulnerabilidade aberta nem uma pendência de remediação. A criptografia de disco AES-256 e o TLS da plataforma Supabase continuam ativos, assim como autenticação e RLS por usuário. E2EE de aplicação é tecnicamente possível em qualquer plano, mas não é uma opção gerenciada pronta no Supabase Free e exigiria redesenho próprio de payloads, chaves, recuperação, sincronização e compatibilidade. Não recomendar upgrade nem abrir PR para isso em auditorias rotineiras. Ver a seção 8 deste registro e a seção 22 de `LOCAL_FINANCIAL_CACHE_ENCRYPTION_DESIGN.md`.
+
 | Item | Estado e impacto | Decisão que não deve ser reaberta rotineiramente | Gatilho para reavaliação |
 |---|---|---|---|
 | **Rate limit de `/api/observability`** | Limitador em memória por instância Vercel, usando hash SHA-256 do IP. É best-effort e limita rajadas por instância; não é global/distribuído e não deve ser tratado como fronteira de segurança. | Manter como proteção leve de observabilidade. Não adicionar Redis, Upstash, serviço compartilhado pago, Vercel Pro ou Supabase Pro apenas para obter contador global. **Não reabrir em auditoria semanal.** | Reavaliar se telemetria passar a proteger uma operação sensível, se houver abuso comprovado entre instâncias, requisito de limite global/SLAs ou surgir alternativa compartilhada gratuita e suportada. |
 | **Rate limit da exclusão de conta** | Diferente da observabilidade: `delete-account` já utiliza `private.edge_rate_limits` e a RPC atômica `public.consume_edge_rate_limit(text, integer, integer)`, com identidade autenticada, janela de 10 minutos, limite de 5 chamadas e falha fechada. | Não confundir com o limitador por instância da observabilidade. Não reutilizar essa RPC específica de exclusão de conta para telemetria. Não colocar `service_role` no Vercel. | Reavaliar apenas se o contrato de segurança da exclusão de conta ou seu limite mudar. |
 | **Sem infraestrutura compartilhada adicional** | Não há Redis/Upstash, cache externo ou banco adicional dedicado à telemetria. | Preservar o desenho atual enquanto a observabilidade for best-effort. | Apenas com requisito novo e comparação explícita de alternativas sem custo; qualquer opção paga depende de autorização. |
+| **Cópia cloud JSONB sem E2EE** | `public.app_state.state` é sincronizado em JSONB legível pelo backend. O Supabase aplica AES-256 em repouso e TLS em trânsito, mas isso não é criptografia ponta a ponta controlada pelo usuário. | **RISCO RESIDUAL ACEITO / NÃO REABRIR.** Manter Supabase Free, autenticação, RLS por `auth.uid()` e transporte TLS. A ausência de E2EE é decisão de custo zero e arquitetura; não é falha de RLS nem finding acionável. Não contratar plano, add-on ou KMS externo. | Reavaliar somente com solicitação explícita, requisito regulatório/contratual novo, incidente de segurança, ou alternativa de E2EE da aplicação aprovada e compatível com sincronização, busca, backup e recuperação sem custo recorrente. |
 
 ## 4. Findings aceitos que não são limitação do plano Free
 
@@ -65,6 +68,7 @@ A classificação correta evita atribuir ao plano algo que é uma escolha de seg
 | Avisos peer dependency ESLint 10 | **Compatibilidade declarada pelos plugins upstream**, não limitação de plano nem vulnerabilidade por si só. | Não usar `--force`, `--legacy-peer-deps` ou downgrade só para silenciar aviso. Reavaliar quando os plugins publicarem faixas compatíveis e houver PR de atualização. |
 | Vercel Security Review retornando HTTP 404 pela integração | **Limitação de visibilidade da integração**, não evidência de falha do app nem prova de zero findings. | Manter a ressalva; não repetir a chamada em cada auditoria. Reabrir quando a integração disponibilizar o endpoint ou houver acesso independente autorizado ao relatório. |
 | Cofre local e risco de XSS | **Risco residual de segurança**, não limitação Free. Criptografia local protege dados em repouso, mas JavaScript malicioso na origem pode interagir com uma sessão desbloqueada. | Não afirmar proteção contra XSS nem apagamento físico garantido de memória. Manter CSP, sessão, bloqueio por inatividade e recovery key. |
+| **`public.app_state.state` em JSONB sem E2EE** | **Risco residual aceito / decisão de custo zero, não pendência de remediação.** A criptografia de infraestrutura AES-256/TLS do Supabase não equivale a E2EE; o backend consegue processar o JSONB. A plataforma não entrega E2EE de aplicação gerenciada no Free. A aplicação poderia implementar E2EE sem trocar de plano, mas isso exige redesenho e responsabilidade própria por chaves, recuperação, sincronização e exportação. | Em auditorias rotineiras, classificar como `ACEITO / NÃO REABRIR`, sem criar finding aberto, issue, PR, migration ou recomendação de upgrade. O aceite não significa que a cópia cloud é E2EE; significa que o risco conhecido está documentado e conscientemente mantido no modelo atual de custo zero. | Reabrir somente por gatilho explícito da seção 6. Um finding novo de RLS, exposição entre usuários, credencial privilegiada ou incidente continua sendo uma falha real e não pode ser descartado por este aceite. |
 
 ## 5. Como registrar novas limitações no futuro
 
@@ -92,6 +96,17 @@ Uma limitação aceita volta à fila somente quando ocorrer pelo menos um destes
 - Surgir incidente, evidência de exploração ou regressão real que ultrapasse o risco explicitamente aceito.
 - O responsável solicitar expressamente nova avaliação.
 
+## 8. Monitoramento das tabelas do IRPF — sem pendência até publicação oficial
+
+O acompanhamento das tabelas do IRPF é uma rotina periódica, não um finding permanente. A regra de ano-calendário × exercício, o estado das tabelas conhecidas e os critérios para atualizar o motor fiscal estão em [`docs/IRPF_TABLES_MONITORING.md`](IRPF_TABLES_MONITORING.md).
+
+- Conferir mensalmente a página oficial da Receita Federal e o Diário Oficial da União.
+- Distinguir tabela mensal de retenção do ano-calendário e tabela anual do exercício seguinte.
+- Não usar a tabela anual do exercício 2027 (rendimentos de 2026) como se fosse a tabela dos rendimentos recebidos em 2027.
+- Quando não houver publicação oficial nova, registrar `MONITORADO / SEM ALTERAÇÃO`, não `PENDENTE`.
+- Quando houver alteração efetiva, abrir atualização versionada do motor fiscal, com fonte normativa e testes em PR. Não alterar Production automaticamente.
+
+A automação recorrente **Monitorar tabelas IRPF** executa a conferência no primeiro dia útil de cada mês e notifica somente quando identificar publicação ou alteração oficial material.
 ## 7. Referências oficiais
 
 Consultadas em 29/12/2026; prevalece sempre a documentação oficial atual quando um gatilho de reavaliação ocorrer.

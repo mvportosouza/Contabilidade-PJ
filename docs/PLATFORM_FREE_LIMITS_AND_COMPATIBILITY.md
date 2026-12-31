@@ -131,3 +131,10 @@ A diferença de patch em `supabase_vault` é monitorada e tratada como plataform
 - Leaked Password Protection continua indisponível na configuração atual do plano Free; não tratar o warning como correção que exija contratação.
 - A verificação específica do Vercel Security Review não foi concluída pela integração (resposta HTTP 404); não declarar “zero findings” com base nessa consulta. Nenhum upgrade ou recurso pago foi habilitado.
 - Os workflows de escrita em QA permanecem manuais e exigem uma conta exclusivamente sintética. Os workflows read-only de Production/Preview continuam automatizados.
+
+## Estado vigente — criptografia cloud e monitoramento IRPF (31/12/2026)
+
+- A ausência de E2EE na coluna `public.app_state.state` é um **risco residual aceito / decisão de custo zero**, não uma pendência aberta. Supabase aplica AES-256 em repouso e TLS em trânsito, com autenticação e RLS; isso não é E2EE. E2EE da aplicação seria tecnicamente possível sem trocar de plano, mas exigiria um redesenho próprio. Não recomendar upgrade nem reabrir em auditorias rotineiras. Consultar `docs/LIMITACOES_FREE_E_DECISOES_CUSTO_ZERO.md` e a seção 22 de `docs/LOCAL_FINANCIAL_CACHE_ENCRYPTION_DESIGN.md`.
+- O monitoramento periódico das tabelas oficiais do IRPF está documentado em `docs/IRPF_TABLES_MONITORING.md`. A automação mensal consulta Receita Federal, normas e DOU; ausência de tabela anual futura é classificada como `MONITORADO / AGUARDANDO PUBLICAÇÃO OFICIAL`, não pendência.
+
+Esses registros não dispensam a correção de um incidente novo, falha de RLS, exposição entre contas ou parâmetro fiscal oficialmente publicado e não implementado.
