@@ -37,9 +37,12 @@ if (process.env.CI && e2eTarget === 'preview') {
 if (process.env.CI && e2eTarget === 'qa') {
   const suppliedHost = parsedBaseURL.hostname.toLowerCase()
   const qaPreviewMode = process.env.E2E_QA_PREVIEW_MODE === 'true'
-  const approvedQaPreviewHost = /^contabilidade-pj-git-security-vault-idb-mig-[a-z0-9-]+-mvportosouza\.vercel\.app$/
+  const approvedQaPreviewHosts = [
+    /^contabilidade-pj-git-security-vault-idb-mig-[a-z0-9-]+-mvportosouza\.vercel\.app$/,
+    /^contabilidade-pj-git-fix-fiscal-precision-c-[a-z0-9-]+-mvportosouza\.vercel\.app$/,
+  ]
   const validQaHost = qaPreviewMode
-    ? approvedQaPreviewHost.test(suppliedHost)
+    ? approvedQaPreviewHosts.some(pattern => pattern.test(suppliedHost))
     : suppliedHost === approvedQaHost
 
   if (parsedBaseURL.protocol !== 'https:' || !validQaHost) {

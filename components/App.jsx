@@ -415,7 +415,7 @@ function App() {
   });
   const suggestionToInput=value=>fmtIn(String(Math.round((Number(value)||0)*100)));
   const activeFixedObservation = formTipo === "despesa"
-    ? getFixedExpenseObservation(form.categoria, form.data)
+    ? getFixedExpenseObservation(form.categoria, form.data, form.competencia)
     : null;
   const registeredSocio = socios.find(socio => socio.cpf === String(form.beneficiarioCpf || "").replace(/\D/g, ""));
   const legacySocioOption = editId && form.beneficiarioCpf
@@ -458,7 +458,7 @@ function App() {
   const openEdit=tx=>{
     setEditId(tx.id);setFormTipo(tx.tipo);
     setFormSuggestion(null);setFormValueTouched(true);setFormDescriptionTouched(true);
-    setForm({valor:fmtIn(String(Math.round(tx.valor*100))),data:tx.data,nome:tx.nome||"",cnpj:tx.cnpj||"",telefone:tx.telefone||"",cep:tx.cep||"",endereco:tx.endereco||"",email:tx.email||"",especialidade:tx.especialidade||"",dente:tx.dente||"",categoria:tx.categoria||"",descricao:tx.descricao||"",notaGerada:tx.notaGerada||false,numeroNota:tx.numeroNota||"",dataEmissao:tx.dataEmissao||"",taxaISS:tx.taxaISS||"",informadoContab:tx.informadoContab||false,recebido:tx.recebido!==false,
+    setForm({valor:fmtIn(String(Math.round(tx.valor*100))),data:tx.data,nome:tx.nome||"",cnpj:tx.cnpj||"",telefone:tx.telefone||"",cep:tx.cep||"",endereco:tx.endereco||"",email:tx.email||"",especialidade:tx.especialidade||"",dente:tx.dente||"",categoria:tx.categoria||"",competencia:tx.competencia||(tx.tipo==="despesa"&&tx.categoria==="DAS"?getFormSuggestion("despesa","DAS",tx.data)?.competenceKey||"":""),descricao:tx.descricao||"",notaGerada:tx.notaGerada||false,numeroNota:tx.numeroNota||"",dataEmissao:tx.dataEmissao||"",taxaISS:tx.taxaISS||"",informadoContab:tx.informadoContab||false,recebido:tx.recebido!==false,
       cnae:tx.cnae||"8630-5/04",codigoServico:tx.codigoServico||"04.12.01",nbs:tx.nbs||"1.2301.23.00",indOp:tx.indOp||"030102",
       descontoAtivo:tx.descontoAtivo===true,descontoTipo:tx.descontoTipo||"valor",descontoValor:tx.descontoValor||"",issMunicipal:tx.issMunicipal===true,descricaoServico:tx.descricaoServico||"",
       saveAsFav:false,
@@ -471,13 +471,15 @@ function App() {
   const handleExpenseCategoryChange=category=>{
     category=normalizeExpenseCategory(category);
     if(editId){
-      const fixedObservation=getFixedExpenseObservation(category,form.data);
+      const suggestion=getFormSuggestion("despesa",category,form.data);
+      const competence=category==="DAS"?(form.competencia||suggestion?.competenceKey||""):"";
+      const fixedObservation=getFixedExpenseObservation(category,form.data,competence);
       const leavingProLabore=isProLaboreCategory(form.categoria)&&!isProLaboreCategory(category);
       const leavingManagedObservation=Boolean(
-        (getFixedExpenseObservation(form.categoria,form.data)||isProLaboreCategory(form.categoria))
+        (getFixedExpenseObservation(form.categoria,form.data,form.competencia)||isProLaboreCategory(form.categoria))
         && !fixedObservation && !isProLaboreCategory(category)
       );
-      setForm(f=>({...f,categoria:category,nome:category,
+      setForm(f=>({...f,categoria:category,nome:category,competencia:category==="DAS"?(f.competencia||competence):"",
         ...(fixedObservation?{descricao:fixedObservation}:(
           isProLaboreCategory(category)&&f.beneficiarioNome
             ? {descricao:proLaboreObservation(f.data,f.beneficiarioNome)}
@@ -488,13 +490,14 @@ function App() {
       return;
     }
     const suggestion=getFormSuggestion("despesa",category,form.data);
-    const fixedObservation=getFixedExpenseObservation(category,form.data);
+    const competence=suggestion?.kind==="das" ? suggestion.competenceKey : "";
+    const fixedObservation=getFixedExpenseObservation(category,form.data,competence);
     const leavingProLabore=isProLaboreCategory(form.categoria)&&!isProLaboreCategory(category);
     const leavingManagedObservation=Boolean(
-      (getFixedExpenseObservation(form.categoria,form.data)||isProLaboreCategory(form.categoria))
+      (getFixedExpenseObservation(form.categoria,form.data,form.competencia)||isProLaboreCategory(form.categoria))
       && !fixedObservation && !isProLaboreCategory(category)
     );
-    setForm(f=>({...f,categoria:category,nome:category,
+    setForm(f=>({...f,categoria:category,nome:category,competencia:competence,
       ...(!formValueTouched&&suggestion?{valor:suggestionToInput(suggestion.amount)}:{}),
       ...(fixedObservation?{descricao:fixedObservation}:(
         isProLaboreCategory(category)&&f.beneficiarioNome
@@ -507,7 +510,7 @@ function App() {
   };
   const handleFormDateChange=date=>{
     if(editId){
-      const fixedObservation=formTipo==="despesa"?getFixedExpenseObservation(form.categoria,date):null;
+      const fixedObservation=formTipo==="despesa"?getFixedExpenseObservation(form.categoria,date,form.competencia):null;
       setForm(f=>({...f,data:date,
         ...(fixedObservation?{descricao:fixedObservation}:(
           formTipo==="despesa"&&isProLaboreCategory(form.categoria)&&f.beneficiarioNome
@@ -518,8 +521,9 @@ function App() {
       return;
     }
     const suggestion=getFormSuggestion(formTipo,formTipo==="despesa"?form.categoria:"",date);
-    const fixedObservation=formTipo==="despesa"?getFixedExpenseObservation(form.categoria,date):null;
-    setForm(f=>({...f,data:date,
+    const competence=suggestion?.kind==="das" ? suggestion.competenceKey : form.competencia;
+    const fixedObservation=formTipo==="despesa"?getFixedExpenseObservation(form.categoria,date,competence):null;
+    setForm(f=>({...f,data:date,competencia:formTipo==="despesa"&&form.categoria==="DAS"?(suggestion?.competenceKey||f.competencia||""):"",
       ...(suggestion&&!formValueTouched?{valor:suggestionToInput(suggestion.amount)}:{}),
       ...(fixedObservation?{descricao:fixedObservation}:(
         isProLaboreCategory(form.categoria)&&f.beneficiarioNome
@@ -533,6 +537,7 @@ function App() {
   const applyFormSuggestion=()=>{
     if(!formSuggestion) return;
     setForm(f=>({...f,valor:suggestionToInput(formSuggestion.amount),
+      ...(formTipo==="despesa"&&formSuggestion.kind==="das"?{competencia:formSuggestion.competenceKey||f.competencia||""}:{}),
       ...(!formDescriptionTouched?{descricao:formSuggestion.description||""}:{})}));
     setFormValueTouched(false);
   };
@@ -564,10 +569,11 @@ const handleSubmit=async()=>{
     }
     const valor=parseBRL(form.valor); if(valor<=0){notify("Valor inválido.","err");return;}
     const normalizedData = normalizeDateOnly(form.data); if(!normalizedData){notify("Data inválida.","err");return;}
-    const fixedObservation=formTipo==="despesa"?getFixedExpenseObservation(form.categoria,normalizedData):null;
+    if(formTipo==="despesa"&&form.categoria==="DAS"&&!/^\d{4}-(0[1-9]|1[0-2])$/.test(form.competencia||"")){notify("Informe a competência da guia DAS (mês/ano).","err");return;}
+    const fixedObservation=formTipo==="despesa"?getFixedExpenseObservation(form.categoria,normalizedData,form.competencia):null;
     const savedDescription=formTipo==="distribuicao"?distributionObservation(normalizedData):(fixedObservation||form.descricao);
     const isProLaboreLaunch=formTipo==="despesa"&&isProLaboreCategory(form.categoria);
-    const tx={id:editId||cryptoId(),tipo:formTipo,valor,data:normalizedData,nome:form.nome||form.categoria||(formTipo==="distribuicao"?"Distribuição de Lucros":""),cnpj:form.cnpj,telefone:form.telefone,cep:form.cep,endereco:form.endereco,email:form.email,especialidade:form.especialidade,dente:form.dente,categoria:form.categoria,descricao:savedDescription,notaGerada:form.notaGerada,numeroNota:form.notaGerada?form.numeroNota:"",dataEmissao:form.notaGerada?(normalizeDateOnly(form.dataEmissao)||""):"",taxaISS:form.notaGerada?form.taxaISS:"",informadoContab:form.notaGerada?form.informadoContab:false,
+    const tx={id:editId||cryptoId(),tipo:formTipo,valor,data:normalizedData,competencia:formTipo==="despesa"&&form.categoria==="DAS"?(form.competencia||""):"",nome:form.nome||form.categoria||(formTipo==="distribuicao"?"Distribuição de Lucros":""),cnpj:form.cnpj,telefone:form.telefone,cep:form.cep,endereco:form.endereco,email:form.email,especialidade:form.especialidade,dente:form.dente,categoria:form.categoria,descricao:savedDescription,notaGerada:form.notaGerada,numeroNota:form.notaGerada?form.numeroNota:"",dataEmissao:form.notaGerada?(normalizeDateOnly(form.dataEmissao)||""):"",taxaISS:form.notaGerada?form.taxaISS:"",informadoContab:form.notaGerada?form.informadoContab:false,
       recebido:formTipo==="receita"?form.recebido!==false:true,
       cnae:formTipo==="receita"?(form.cnae||"8630-5/04"):"",
       codigoServico:formTipo==="receita"?(form.codigoServico||"04.12.01"):"",
@@ -1006,7 +1012,7 @@ const handleSubmit=async()=>{
           <AnualTab txs={txs} plMap={effectivePlMap} irrfMap={irrfMap} year={year} C={C} fmtBRL={fmtMoney} calcIRRF={calcIRRF} calcTributacao={calcTributacao} calcINSS={calcINSS} pfOtherIncomeMap={pfOtherIncomeMap} savePfOtherIncome={savePfOtherIncome} empresa={empresa} socios={socios}/>
         )}
 
-        {tab==="planejamentoPF" && <PlanejamentoPF year={year} month={month} C={C} txs={txs} plMap={effectivePlMap} irrfMap={irrfMap} pfOtherIncomeMap={pfOtherIncomeMap} calcINSS={calcINSS} calcIRRF={calcIRRF} />}
+        {tab==="planejamentoPF" && <PlanejamentoPF year={year} month={month} C={C} txs={txs} plMap={effectivePlMap} irrfMap={irrfMap} pfOtherIncomeMap={pfOtherIncomeMap} savePfOtherIncome={savePfOtherIncome} calcINSS={calcINSS} calcIRRF={calcIRRF} />}
 
         {tab==="estatistica" && (
           <StatTab
@@ -1104,6 +1110,7 @@ const handleSubmit=async()=>{
               </select>
             </Field>
             {(form.categoria==="DAS" || String(form.categoria||"").toUpperCase().includes("DARF")) && <p style={{margin:"-3px 0 9px",fontSize:11,color:C.navyMid,lineHeight:1.5,background:C.navyLight,borderRadius:9,padding:"8px 10px"}}>O valor sugerido corresponde à competência do mês anterior à data de pagamento. Confira e edite antes de salvar; o lançamento será a baixa do pagamento.</p>}
+            {form.categoria==="DAS" && <Field label="Competência da guia *"><input type="month" value={form.competencia||""} onChange={e=>setForm(f=>({...f,competencia:e.target.value}))} style={iSt}/></Field>}
             {isProLaboreCategory(form.categoria) ? (
               <Field label="Observação — Sócio *">
                 <select value={socioSelectValue} onChange={e=>selectSocio(e.target.value,{proLabore:true})} style={iSt}>

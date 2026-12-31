@@ -28,12 +28,39 @@ describe('Planejamento PF — elegibilidade das despesas', () => {
     expect(result.pgblDeductible).toBe(1200);
   });
 
+  it('aplica o limite de instrução separadamente ao titular e a cada dependente identificado', () => {
+    const result = calculatePFExpenseDeductions([
+      { categoria: 'Educação', valor: 5000, comprovante: 'Sim', beneficiario: 'Titular' },
+      { categoria: 'Educação', valor: 5000, comprovante: 'Sim', beneficiario: 'Dependente', beneficiarioNome: 'João da Silva' },
+      { categoria: 'Educação', valor: 4000, comprovante: 'Sim', beneficiario: 'Dependente', beneficiarioNome: 'Maria Souza' },
+      { categoria: 'Educação', valor: 2000, comprovante: 'Sim', beneficiario: 'Dependente', beneficiarioNome: 'João da Silva' },
+    ], 10000, 0);
+    expect(result.education).toBe(10684.50);
+  });
+
+  it('só deduz pensão alimentícia comprovada e amparada por instrumento legal', () => {
+    const result = calculatePFExpenseDeductions([
+      { categoria: 'Pensão alimentícia', valor: 1000, comprovante: 'Sim', beneficiario: 'Outra pessoa', beneficiarioNome: 'Alimentanda A', fundamentoLegal: 'Decisão judicial' },
+      { categoria: 'Pensão alimentícia', valor: 2000, comprovante: 'Sim', beneficiario: 'Outra pessoa', beneficiarioNome: 'Alimentanda B' },
+      { categoria: 'Pensão alimentícia', valor: 500, comprovante: 'Não', beneficiario: 'Outra pessoa', beneficiarioNome: 'Alimentanda C', fundamentoLegal: 'Escritura pública' },
+    ], 10000, 0);
+    expect(result.alimony).toBe(1000);
+    expect(result.legalDeductions).toBe(1000);
+  });
+
   it('não permite dedução PGBL quando não existe contribuição oficial informada', () => {
     const result = calculatePFExpenseDeductions([
       { categoria: 'Previdência PGBL', valor: 1000, comprovante: 'Sim', beneficiario: 'Titular' },
     ], 10000, 0);
     expect(result.pgblPaid).toBe(1000);
     expect(result.pgblDeductible).toBe(0);
+  });
+
+  it('aplica a dedução anual fixa para cada dependente legal informado', () => {
+    const result = calculatePFExpenseDeductions([], 50000, 1100, 2);
+    expect(result.dependents).toBe(2);
+    expect(result.dependentsDeduction).toBe(4550.16);
+    expect(result.legalDeductions).toBeCloseTo(5650.16, 2);
   });
 
   it('não trata despesas genéricas nem a categoria Dependentes como dedução automática', () => {
@@ -48,8 +75,9 @@ describe('Planejamento PF — elegibilidade das despesas', () => {
 describe('Planejamento PF — rendimentos e IRRF', () => {
   it('respeita os flags de base tributável de outros rendimentos', () => {
     expect(getPFTaxableOtherIncome({ valor: 1200 })).toBe(1200);
-    expect(getPFTaxableOtherIncome({ valor: 1200, incluirBase: false })).toBe(0);
+    expect(getPFTaxableOtherIncome({ valor: 1200, incluirBase: false })).toBe(1200);
     expect(getPFTaxableOtherIncome({ valor: 1200, tributavel: false })).toBe(0);
+    expect(getPFWithheldOtherIncome({ valor: 1200, irrf: 80, incluirBase: false })).toBe(80);
   });
 
   it('não compensa IRRF exclusivo no ajuste anual', () => {

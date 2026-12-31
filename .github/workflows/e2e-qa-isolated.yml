@@ -30,7 +30,7 @@ concurrency:
 jobs:
   e2e-qa:
     name: E2E QA (escrita controlada em ambiente isolado)
-    if: (github.ref == 'refs/heads/qa' || github.ref == 'refs/heads/security/vault-idb-migration-foundation-20261228') && inputs.confirm_isolated_account == 'SIM — CONTA EXCLUSIVA'
+    if: (github.ref == 'refs/heads/qa' || github.ref == 'refs/heads/security/vault-idb-migration-foundation-20261228' || github.ref == 'refs/heads/fix/fiscal-precision-closeout-20261231') && inputs.confirm_isolated_account == 'SIM — CONTA EXCLUSIVA'
     environment: qa
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -52,8 +52,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_REF" != "refs/heads/qa" && "$GITHUB_REF" != "refs/heads/security/vault-idb-migration-foundation-20261228" ]]; then
-            echo "::error::Workflow permitido somente na branch qa ou na branch de integração do cofre."
+          if [[ "$GITHUB_REF" != "refs/heads/qa" && "$GITHUB_REF" != "refs/heads/security/vault-idb-migration-foundation-20261228" && "$GITHUB_REF" != "refs/heads/fix/fiscal-precision-closeout-20261231" ]]; then
+            echo "::error::Workflow permitido somente nas branches QA aprovadas e na branch de correção fiscal explicitamente autorizada."
             exit 1
           fi
           if [[ "$E2E_QA_EXPECTED_SHA" != "$GITHUB_SHA" ]]; then
@@ -88,7 +88,11 @@ jobs:
           if (branch === 'refs/heads/qa' && hostname !== qaHost) {
             throw new Error('A branch qa só pode usar o alias QA isolado aprovado.')
           }
-          if (branch === 'refs/heads/security/vault-idb-migration-foundation-20261228' && !integrationPreviewHost.test(hostname)) {
+          if (
+            (branch === 'refs/heads/security/vault-idb-migration-foundation-20261228'
+              || branch === 'refs/heads/fix/fiscal-precision-closeout-20261231')
+            && !integrationPreviewHost.test(hostname)
+          ) {
             throw new Error('A branch de integração só pode usar o alias Preview da própria branch.')
           }
           const approvedBackendId = 'iuthzochhxqhqawvymvu'
@@ -228,7 +232,7 @@ jobs:
         env:
           CI: true
           E2E_TARGET: qa
-          E2E_QA_PREVIEW_MODE: ${{ github.ref == 'refs/heads/security/vault-idb-migration-foundation-20261228' && 'true' || 'false' }}
+          E2E_QA_PREVIEW_MODE: ${{ (github.ref == 'refs/heads/security/vault-idb-migration-foundation-20261228' || github.ref == 'refs/heads/fix/fiscal-precision-closeout-20261231') && 'true' || 'false' }}
           E2E_BASE_URL: ${{ inputs.preview_url }}
           E2E_QA_BACKEND_ID: ${{ vars.E2E_QA_BACKEND_ID }}
           E2E_QA_EXPECTED_BACKEND_ID: ${{ vars.E2E_QA_EXPECTED_BACKEND_ID }}

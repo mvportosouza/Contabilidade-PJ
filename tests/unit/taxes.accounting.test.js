@@ -5,6 +5,7 @@ import {
   calcTributacao,
   FATOR_R_MINIMO,
   SALARIO_MINIMO_2026,
+  SALARIO_MINIMO_2027,
 } from '../../lib/taxes'
 
 const receita = (data, valor, id = data) => ({
@@ -176,11 +177,14 @@ describe('Lote 13 — regras temporais do Fator R', () => {
     expect(paidNovemberCash.cpp12 - pendingNovemberCash.cpp12).toBeCloseTo(873.29, 2)
   })
 
-  it('aplica a janela deslocada de 2027: janeiro usa dezembro/2025 a novembro/2026', async () => {
+  it('preserva janela antiga em jan-fev e desloca o Fator R a partir de março/2027', async () => {
     const { fatorRPolicy, calcTributacao } = await import('../../lib/taxes')
-    const policy = fatorRPolicy(2027, 0)
-    expect(policy.policy).toBe('2027-shifted')
-    expect(policy.shiftedWindow).toBe(true)
+    const januaryPolicy = fatorRPolicy(2027, 0)
+    const marchPolicy = fatorRPolicy(2027, 2)
+    expect(januaryPolicy.policy).toBe('2026-11-cpp-actual')
+    expect(januaryPolicy.shiftedWindow).toBe(false)
+    expect(marchPolicy.policy).toBe('2027-shifted')
+    expect(marchPolicy.shiftedWindow).toBe(true)
 
     const txs = [
       receita('2025-12-15', 1000),
@@ -197,13 +201,17 @@ describe('Lote 13 — regras temporais do Fator R', () => {
       receita('2026-11-15', 12000),
       receita('2026-12-15', 13000),
     ]
-    const result = calcTributacao(txs, {}, 2027, 0, 0, {
-      dasPaidMap: {},
-    })
-    expect(result.rbt12).toBe(78000)
-    expect(result.periodo).toBe('normal-deslocado-2027')
-    expect(result.janelaFatorR.inicio).toBe('2025-12')
-    expect(result.janelaFatorR.fim).toBe('2026-11')
+    const january = calcTributacao(txs, {}, 2027, 0, 0, { dasPaidMap: {} })
+    expect(january.rbt12).toBe(90000)
+    expect(january.periodo).toBe('normal')
+    expect(january.janelaFatorR.inicio).toBe('2026-01')
+    expect(january.janelaFatorR.fim).toBe('2026-12')
+
+    const march = calcTributacao(txs, {}, 2027, 2, 0, { dasPaidMap: {} })
+    expect(march.rbt12).toBe(88000)
+    expect(march.periodo).toBe('normal-deslocado-2027')
+    expect(march.janelaFatorR.inicio).toBe('2026-02')
+    expect(march.janelaFatorR.fim).toBe('2027-01')
   })
 })
 
@@ -293,12 +301,12 @@ describe('Fator R no início de atividade a partir de 2027', () => {
       dasPaidMap: {},
     });
 
-    // April is month 1 legally, so Jan/2027 is NMIA 10. The 2027
-    // reference window ends Nov/2026 and has 8 available activity months.
+    // April is month 1 legally, so Jan/2027 is NMIA 10. Jan-Feb retain
+    // the pre-transition reference window through December 2026.
     expect(result.mesesAtividade).toBe(10);
-    expect(result.mesesNoPeriodoReferencia).toBe(8);
+    expect(result.mesesNoPeriodoReferencia).toBe(9);
     expect(result.janelaFatorR.inicio).toBe('2026-04');
-    expect(result.janelaFatorR.fim).toBe('2026-11');
+    expect(result.janelaFatorR.fim).toBe('2026-12');
     expect(result.rbt12).toBe(10500);
   });
 
@@ -342,7 +350,7 @@ describe('Fator R no início de atividade a partir de 2027', () => {
     expect(withoutPayment - withPayment).toBeCloseTo(873.29, 2);
   });
 
-  it('fixa o Fator R em 28% nos dois primeiros meses, independentemente de FSPA/RPAr', () => {
+  it('fixa Fator R em 28% nos dois primeiros meses desde janeiro/2027', () => {
     const txs = [
       receita('2027-01-15', 10000),
       receita('2027-02-15', 12000),
@@ -361,14 +369,49 @@ describe('Fator R no início de atividade a partir de 2027', () => {
     expect(secondMonth.atingiu).toBe(true)
   })
 
-  it('usa a primeira faixa do Anexo III sem RBT12 proporcional nos dois primeiros meses', () => {
+
+  it('aplica a primeira faixa e mantém o pró-labore mínimo nos dois primeiros PAs de 2027', () => {
+    const january = calcTributacao([], {}, 2027, 0, 10000, {
+      activityStartDate: '2027-01-01',
+    });
+    const february = calcTributacao([], {}, 2027, 1, 12000, {
+      activityStartDate: '2027-01-01',
+    });
+
+    expect(january.fatorR).toBe(0.28);
+    expect(february.fatorR).toBe(0.28);
+    expect(january.rbt12).toBe(0);
+    expect(february.rbt12).toBe(0);
+    expect(january.faixa).toBe(1);
+    expect(february.faixa).toBe(1);
+    expect(january.das).toBe(600);
+    expect(february.das).toBe(720);
+    expect(calcRecommendedPL([], {}, 2027, 0, { activityStartDate: '2027-01-01' }))
+      .toBe(SALARIO_MINIMO_2027);
+    expect(calcRecommendedPL([], {}, 2027, 1, { activityStartDate: '2027-01-01' }))
+      .toBe(SALARIO_MINIMO_2027);
+  });
+
+  it('mantém o fator R fixo em 28% para novas empresas em março/abril de 2027', () => {
     const txs = [
-      receita('2027-01-15', 40000),
-      receita('2027-02-15', 50000),
+      receita('2027-03-15', 10000),
+      receita('2027-04-15', 12000),
+    ];
+    const result = calcFatorR(txs, { '2027-03': 0, '2027-04': 0 }, 2027, 2, {
+      activityStartDate: '2027-03-01',
+    });
+    expect(result.fatorR).toBe(0.28);
+    expect(result.atingiu).toBe(true);
+  });
+
+  it('usa a primeira faixa do Anexo III nos dois primeiros meses pós-transição', () => {
+    const txs = [
+      receita('2027-03-15', 40000),
+      receita('2027-04-15', 50000),
     ]
 
-    const firstMonth = calcTributacao(txs, {}, 2027, 0, 40000)
-    const secondMonth = calcTributacao(txs, {}, 2027, 1, 50000)
+    const firstMonth = calcTributacao(txs, {}, 2027, 2, 40000)
+    const secondMonth = calcTributacao(txs, {}, 2027, 3, 50000)
 
     expect(firstMonth.fatorR).toBe(0.28)
     expect(secondMonth.fatorR).toBe(0.28)
@@ -432,6 +475,58 @@ describe('Fator R no início de atividade a partir de 2027', () => {
     expect(month14.janelaFatorR.fim).toBe('2027-02')
   })
 
+  it('substitui a CPP histórica da competência mesmo quando a parcela tardia usa chave sufixada', () => {
+    const txs = [
+      receita('2026-04-15', 3500),
+      receita('2026-05-15', 17408),
+      receita('2026-06-15', 21100.90),
+      receita('2026-07-15', 22380),
+      receita('2026-08-15', 22658),
+      receita('2026-09-15', 22323),
+      receita('2026-10-15', 29074),
+      receita('2026-11-15', 22387.35),
+    ];
+    const pl = {
+      '2026-04': 1621,
+      '2026-05': 4233.24,
+      '2026-06': 5883.61,
+      '2026-07': 6266.40,
+      '2026-08': 6368.88,
+      '2026-09': 6250.44,
+      '2026-10': 8140.72,
+    };
+    const base = calcFatorR(txs, pl, 2027, 1, {
+      activityStartDate: '2026-04-01',
+      dasPaidMap: {},
+    });
+    const partialGuidePayments = calcFatorR(txs, pl, 2027, 1, {
+      activityStartDate: '2026-04-01',
+      dasPaidMap: {
+        '2026-10': {
+          principalPaidAmount: 500,
+          paid: true,
+          status: 'paid',
+          paymentMonth: '2026-10',
+          cppPartilha: 0.434,
+        },
+        '2026-10#2026-11': {
+          principalPaidAmount: 1000,
+          paid: true,
+          status: 'paid',
+          paymentMonth: '2026-11',
+          cppPartilha: 0.434,
+        },
+      },
+    });
+
+    // The Oct cash event predates the actual-CPP cutover. The Nov partial
+    // settles the same guide and must replace Oct's legacy estimate once.
+    expect(partialGuidePayments.cpp12).toBeCloseTo(
+      base.cpp12 + 434,
+      2,
+    );
+  });
+
   it('passa a usar FS12/RBT12 anualizados a partir do terceiro mês', () => {
     const txs = [receita('2026-11-15', 10000)]
     const pl = { '2026-11': 3000 }
@@ -441,7 +536,7 @@ describe('Fator R no início de atividade a partir de 2027', () => {
     expect(result.fatorR).toBeCloseTo(0.30, 10)
     expect(result.atingiu).toBe(true)
     expect(result.janelaFatorR.inicio).toBe('2026-11')
-    expect(result.janelaFatorR.fim).toBe('2026-11')
+    expect(result.janelaFatorR.fim).toBe('2026-12')
   })
 })
 

@@ -130,6 +130,22 @@ describe('migração entre versões de backup', () => {
     expect(restoredAgain.irrfMap).toEqual(migrated.irrfMap);
   });
 
+  it('preserves explicit DAS guide competence in v12 backup imports', () => {
+    const dasTx = {
+      ...tx,
+      id: 'das-explicit-competence',
+      tipo: 'despesa',
+      nome: 'DAS',
+      categoria: 'DAS',
+      competencia: '2026-10',
+    };
+    const normalized = normalizeBackup(backup({ txs: [dasTx] }));
+    expect(normalized.txs[0].competencia).toBe('2026-10');
+    expect(() => normalizeBackup(backup({
+      txs: [{ ...dasTx, competencia: '2026-13' }],
+    }))).toThrow(/competência inválida/i);
+  });
+
   it('round-trips PF deductions in backup v12 without dropping fiscal fields', () => {
     const pfDeductions = [{
       id: 'pf-12-1',
@@ -146,8 +162,51 @@ describe('migração entre versões de backup', () => {
     const first = normalizeBackup(backup({ pfDeductions }));
     const restored = normalizeBackup(first);
     expect(first.version).toBe(12);
-    expect(first.pfDeductions).toEqual(pfDeductions);
-    expect(restored.pfDeductions).toEqual(pfDeductions);
+    expect(first.pfDeductions).toEqual(pfDeductions.map(item => ({ ...item, beneficiarioNome: '', fundamentoLegal: '' })));
+    expect(restored.pfDeductions).toEqual(first.pfDeductions);
+  });
+
+  it('preserves PF beneficiary identity and legal basis in v12 backup round-trip', () => {
+    const pfDeductions = [{
+      id: 'pf-education-beneficiary',
+      data: '2026-03-10',
+      categoria: 'Educação',
+      descricao: 'Mensalidade escolar',
+      valor: 5000,
+      beneficiario: 'Dependente',
+      beneficiarioNome: 'Maria Souza',
+      fundamentoLegal: '',
+      comprovante: 'Sim',
+      reembolso: 0,
+      prestador: 'Escola Exemplo',
+      documento: '12345678000199',
+    }];
+    const imported = normalizeBackup(backup({ pfDeductions }));
+    expect(imported.pfDeductions[0]).toMatchObject({
+      beneficiarioNome: 'Maria Souza',
+      fundamentoLegal: '',
+    });
+  });
+
+  it('round-trips the legal dependent count inside the existing PF income map', () => {
+    const current = backup({
+      pfOtherIncomeMap: {
+        '2026': {
+          descricao: 'Aluguel',
+          valor: 12000,
+          irrf: 0,
+          irrfExclusive: 0,
+          incluirBase: true,
+          tributavel: true,
+          dependentesQuantidade: 2,
+        },
+      },
+    });
+    const imported = normalizeBackup(current);
+    expect(imported.pfOtherIncomeMap['2026'].dependentesQuantidade).toBe(2);
+    expect(() => normalizeBackup(backup({
+      pfOtherIncomeMap: { '2026': { dependentesQuantidade: 31 } },
+    }))).toThrow(/quantidade de dependentes inválida/i);
   });
 
   it('imports v11 backups without PF expenses as an empty PF list', () => {

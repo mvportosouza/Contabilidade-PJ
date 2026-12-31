@@ -38,6 +38,7 @@ const fmtDoc = v => {
 const createBlankForm = (date = new Date()) => ({
   valor: "",
   data: date.toISOString().split("T")[0],
+  competencia: "",
   nome: "",
   cnpj: "",
   telefone: "",
