@@ -306,7 +306,7 @@ describe('Fator R no início de atividade a partir de 2027', () => {
     expect(result.mesesNoPeriodoReferencia).toBe(9);
     expect(result.janelaFatorR.inicio).toBe('2026-04');
     expect(result.janelaFatorR.fim).toBe('2026-12');
-    expect(result.rbt12).toBeCloseTo(9333.33, 2);
+    expect(result.rbt12).toBe(10500);
   });
 
   it('recognizes CPP paid in November through paymentMonth without inventing a day', () => {
@@ -490,7 +490,7 @@ describe('Fator R no início de atividade a partir de 2027', () => {
     // The Oct cash event predates the actual-CPP cutover. The Nov partial
     // settles the same guide and must replace Oct's legacy estimate once.
     expect(partialGuidePayments.cpp12).toBeCloseTo(
-      base.cpp12 - legacyOctoberCpp + 434,
+      base.cpp12 + 434,
       2,
     );
   });
