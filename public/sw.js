@@ -1,5 +1,5 @@
 /*
- * Service Worker — Lote 10 / versão 13
+ * Service Worker — Lote 10 / versão 14
  *
  * PWA/offline hardening:
  * - versioned cache with deterministic retirement of older app caches;

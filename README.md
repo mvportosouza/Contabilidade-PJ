@@ -13,7 +13,9 @@ Aplicativo de gestão financeira para dentista PJ (Simples Nacional).
 - Supabase JavaScript SDK 2.121.0
 - Supabase PostgreSQL
 - Row Level Security (RLS)
-- localStorage como cache offline por usuário
+- IndexedDB para armazenamento financeiro local criptografado (AES-GCM-256)
+- Argon2id em Worker para derivação/desbloqueio da chave do cofre local
+- localStorage somente como origem de migração de dados legados; não é armazenamento financeiro ativo
 - PWA
 - ESLint 10.17.0
 - Vitest 5.1.2
@@ -23,19 +25,23 @@ As versões instaladas são controladas pelo `package-lock.json`. Não faça dow
 
 ## Arquitetura de persistência e sincronização
 
-A persistência utiliza uma arquitetura **online-first com fallback offline seguro**:
+A persistência utiliza uma arquitetura **online-first com cofre local criptografado e fila offline**. O `LocalVaultGate` impede a abertura da aplicação até que o cofre da conta autenticada esteja configurado e desbloqueado.
 
 ```text
 Usuário autenticado
        ↓
-cache local por user_id
+LocalVaultGate (frase-senha + chave de recuperação)
        ↓
-fila de alterações offline
-       ↓
+IndexedDB por user_id (envelopes AES-GCM-256)
+       ├─ cache financeiro criptografado
+       └─ fila offline criptografada
+       ↓ sincronização autenticada
 Supabase RPC save_app_state
        ↓
-app_state + RLS
+public.app_state + RLS por usuário
 ```
+
+A chave do cofre é derivada/desbloqueada com Argon2id em Worker; os dados locais são protegidos por AES-GCM-256. As chaves antigas em `localStorage` são lidas apenas para migração automática e compatibilidade com versões anteriores. Novos dados financeiros não devem ser persistidos em texto puro nesse armazenamento.
 
 O aplicativo não sobrescreve silenciosamente uma versão mais nova da nuvem. Em caso de alteração concorrente, o conflito é apresentado ao usuário para escolha explícita.
 
@@ -68,7 +74,8 @@ O Service Worker:
 - utiliza cache-first para assets imutáveis do build;
 - não armazena dados financeiros;
 - não intercepta `/api/` nem chamadas externas/Supabase;
-- mantém os dados financeiros no armazenamento local por usuário e na fila de sincronização existente.
+- mantém cache e fila financeira por usuário no IndexedDB criptografado;
+- utiliza `localStorage` apenas como origem de migração de estruturas legadas, nunca como destino de novas gravações financeiras.
 
 Para instalar no iPhone:
 
