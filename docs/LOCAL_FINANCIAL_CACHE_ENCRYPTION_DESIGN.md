@@ -1,6 +1,6 @@
 # Cofre financeiro local — arquitetura e histórico de segurança
 
-**Status atual (31/12/2026):** cofre local integrado ao fluxo de autenticação e persistência; cache e fila de sincronização local são cifrados em IndexedDB. Este arquivo preserva a evolução do desenho e dos protótipos; as seções antigas devem ser lidas como histórico, não como declaração de que a integração ainda não existe.
+**Status atual (31/12/2026):** cofre local integrado ao fluxo de autenticação e persistência; cache e fila de sincronização local são cifrados em IndexedDB. Este arquivo preserva a evolução do desenho e dos protótipos; as seções antigas devem ser lidas como histórico. O estado normativo mais recente está na Seção 22 e prevalece sobre status/planos antigos nas seções anteriores.
 **Escopo:** cache do navegador/PWA, fila offline, keyring local e fronteira entre proteção local e dados remotos.
 
 > **Limite importante:** o cofre protege as cópias locais de cache e fila contra leitura isolada sem a frase-senha/recovery key. Ele **não cifra a coluna `public.app_state.state` no Supabase**: o snapshot remoto continua em JSONB e depende de autenticação, RLS por `auth.uid()` e controles do servidor. Portanto, não há criptografia ponta a ponta da cópia cloud. A mesma origem pode acessar dados em memória enquanto o cofre está desbloqueado; o mecanismo não promete proteção contra XSS ou dispositivo comprometido.
@@ -369,3 +369,35 @@ Para a execução da PR #227:
 - O workflow executa somente `tests/e2e/qa-isolated.spec.js`, com conta sintética isolada, e envia artefato Playwright.
 
 A ação não é disparada automaticamente por push. O proprietário deve iniciar manualmente a execução e confirmar que a conta configurada no Environment `qa` é exclusiva.
+
+## 22. Registro vigente — criptografia local, nuvem e aceite de risco (31/12/2026)
+
+Esta seção substitui qualquer status histórico anterior deste documento que descreva a integração do cofre local como protótipo, PR Draft, etapa pendente ou não implementada. O código de produção atual foi integrado nas PRs #227–#230 e validado posteriormente nas PRs #239–#242.
+
+### Estado técnico confirmado
+
+- **Dispositivo/navegador:** cache e fila offline são criptografados no aplicativo com AES-GCM-256 e armazenados em IndexedDB. O desbloqueio usa Argon2id em Web Worker; a DEK possui wrappers independentes por frase-senha e recovery key. O cofre participa do fluxo de autenticação, migração e persistência.
+- **Transporte:** comunicação com Supabase usa TLS.
+- **Supabase em repouso:** a plataforma informa criptografia AES-256 em repouso para dados de clientes. RLS e autenticação continuam restringindo o acesso às linhas por usuário.
+- **Snapshot remoto:** `public.app_state.state` permanece JSONB recebido e processado pelo backend. A aplicação não criptografa esse campo com uma chave exclusiva controlada pelo titular antes de enviá-lo. Logo, a cópia remota **não possui E2EE**.
+- **Limites:** a criptografia local não protege contra JavaScript malicioso/XSS na mesma origem durante uma sessão desbloqueada, dispositivo comprometido ou acesso ao backend autorizado. Não afirmar proteção que o modelo não oferece.
+
+### Decisão de custo zero — risco aceito, não pendência
+
+Classificação: **RISCO RESIDUAL ACEITO / ACEITO — NÃO REABRIR EM AUDITORIAS ROTINEIRAS**.
+
+O Supabase Free oferece a criptografia de infraestrutura AES-256 em repouso e TLS em trânsito documentadas pelo provedor. Isso não é E2EE. O plano Free não fornece um serviço gerenciado pronto que transforme automaticamente o JSONB da aplicação em conteúdo cifrado somente com chave do usuário. Isso, porém, **não significa que E2EE de aplicação seja tecnicamente impossível no Free ou que um upgrade de plano, por si só, resolva o requisito**. Uma implementação E2EE poderia ser construída na própria aplicação, mas exigiria redesenho de payload, gestão e rotação de chaves, recuperação, sincronização entre dispositivos, conflitos, busca, exportação/importação e migração sem perda.
+
+A decisão do responsável é preservar a infraestrutura Supabase Free e o modelo de custo zero, mantendo no momento a combinação de criptografia local, TLS, criptografia de disco do provedor, autenticação e RLS. O risco residual da ausência de E2EE na cópia cloud fica formalmente aceito e registrado; não há correção técnica aberta, PR, migration, upgrade ou contratação pendente por esse motivo.
+
+Auditorias futuras devem registrar o item como `ACEITO / NÃO REABRIR` ou `RISCO RESIDUAL ACEITO`, não como vulnerabilidade aberta ou falha de implementação. Isso não dispensa resposta a um finding distinto: exposição entre usuários, policy/grant indevido, credencial comprometida, transporte sem TLS ou incidente real continuam sendo falhas acionáveis.
+
+### Gatilhos para reavaliação
+
+Reabrir somente diante de: (1) solicitação explícita do responsável; (2) requisito regulatório/contratual ou de produto que exija E2EE; (3) incidente ou evidência concreta que altere o risco aceito; ou (4) proposta de arquitetura E2EE que demonstre recuperação, sincronização e compatibilidade sem custo recorrente e seja aprovada antes da implementação. Não reabrir apenas porque um scanner observa que a coluna JSONB está legível pelo backend.
+
+### Fontes oficiais
+
+- Supabase Security — criptografia de dados em repouso AES-256 e em trânsito TLS: https://supabase.com/security
+- Supabase DPA — controles de criptografia e proteção de chaves: https://supabase.com/legal/customer-resources/data-processing-addendum
+- Registro central de limitações e decisões de custo zero: [LIMITACOES_FREE_E_DECISOES_CUSTO_ZERO.md](LIMITACOES_FREE_E_DECISOES_CUSTO_ZERO.md).
