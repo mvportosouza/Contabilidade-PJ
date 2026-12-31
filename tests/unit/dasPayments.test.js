@@ -54,6 +54,47 @@ describe("Conciliação automática de DAS por lançamento", () => {
     });
   });
 
+  it("vincula pagamento atrasado à competência explícita, não ao mês anterior ao caixa", () => {
+    const txs = [
+      receita("2026-10-15", 22000),
+      { ...das("2026-12-20", 2012.19), competencia: "2026-10" },
+    ];
+    const taxation = calcTributacao(
+      txs, historicalPL, 2026, 9, 22000, { activityStartDate: "2026-04-01" },
+    );
+    const result = deriveDASPaidMapFromTransactions(
+      txs, {}, historicalPL, { activityStartDate: "2026-04-01" },
+    );
+
+    expect(result["2026-10"]).toMatchObject({
+      principalPaidAmount: 2012.19,
+      paymentMonth: "2026-12",
+      cppPartilha: taxation.cppPartilha,
+      source: "transaction",
+    });
+    expect(result["2026-11"]).toBeUndefined();
+  });
+
+  it("mantém pagamentos parciais da mesma competência em meses de caixa distintos", () => {
+    const txs = [
+      receita("2026-10-15", 22000),
+      { ...das("2026-12-05", 1000), competencia: "2026-10" },
+      { ...das("2027-01-05", 1012.19), competencia: "2026-10" },
+    ];
+    const result = deriveDASPaidMapFromTransactions(
+      txs, {}, historicalPL, { activityStartDate: "2026-04-01" },
+    );
+
+    expect(result["2026-10"]).toMatchObject({
+      principalPaidAmount: 1000,
+      paymentMonth: "2026-12",
+    });
+    expect(result["2026-10#2027-01"]).toMatchObject({
+      principalPaidAmount: 1012.19,
+      paymentMonth: "2027-01",
+    });
+  });
+
   it("soma despesas DAS da mesma competência e mês de caixa", () => {
     const result = deriveDASPaidMapFromTransactions(
       [receita("2026-10-15", 22000), das("2026-11-05", 1000), das("2026-11-20", 1012.19)],
