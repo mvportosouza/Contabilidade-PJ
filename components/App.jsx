@@ -458,7 +458,7 @@ function App() {
   const openEdit=tx=>{
     setEditId(tx.id);setFormTipo(tx.tipo);
     setFormSuggestion(null);setFormValueTouched(true);setFormDescriptionTouched(true);
-    setForm({valor:fmtIn(String(Math.round(tx.valor*100))),data:tx.data,nome:tx.nome||"",cnpj:tx.cnpj||"",telefone:tx.telefone||"",cep:tx.cep||"",endereco:tx.endereco||"",email:tx.email||"",especialidade:tx.especialidade||"",dente:tx.dente||"",categoria:tx.categoria||"",competencia:tx.competencia||"",descricao:tx.descricao||"",notaGerada:tx.notaGerada||false,numeroNota:tx.numeroNota||"",dataEmissao:tx.dataEmissao||"",taxaISS:tx.taxaISS||"",informadoContab:tx.informadoContab||false,recebido:tx.recebido!==false,
+    setForm({valor:fmtIn(String(Math.round(tx.valor*100))),data:tx.data,nome:tx.nome||"",cnpj:tx.cnpj||"",telefone:tx.telefone||"",cep:tx.cep||"",endereco:tx.endereco||"",email:tx.email||"",especialidade:tx.especialidade||"",dente:tx.dente||"",categoria:tx.categoria||"",competencia:tx.competencia||(tx.tipo==="despesa"&&tx.categoria==="DAS"?getFormSuggestion("despesa","DAS",tx.data)?.competenceKey||"":""),descricao:tx.descricao||"",notaGerada:tx.notaGerada||false,numeroNota:tx.numeroNota||"",dataEmissao:tx.dataEmissao||"",taxaISS:tx.taxaISS||"",informadoContab:tx.informadoContab||false,recebido:tx.recebido!==false,
       cnae:tx.cnae||"8630-5/04",codigoServico:tx.codigoServico||"04.12.01",nbs:tx.nbs||"1.2301.23.00",indOp:tx.indOp||"030102",
       descontoAtivo:tx.descontoAtivo===true,descontoTipo:tx.descontoTipo||"valor",descontoValor:tx.descontoValor||"",issMunicipal:tx.issMunicipal===true,descricaoServico:tx.descricaoServico||"",
       saveAsFav:false,
@@ -537,6 +537,7 @@ function App() {
   const applyFormSuggestion=()=>{
     if(!formSuggestion) return;
     setForm(f=>({...f,valor:suggestionToInput(formSuggestion.amount),
+      ...(formTipo==="despesa"&&formSuggestion.kind==="das"?{competencia:formSuggestion.competenceKey||f.competencia||""}:{}),
       ...(!formDescriptionTouched?{descricao:formSuggestion.description||""}:{})}));
     setFormValueTouched(false);
   };
