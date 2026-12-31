@@ -162,8 +162,8 @@ describe('migração entre versões de backup', () => {
     const first = normalizeBackup(backup({ pfDeductions }));
     const restored = normalizeBackup(first);
     expect(first.version).toBe(12);
-    expect(first.pfDeductions).toEqual(pfDeductions);
-    expect(restored.pfDeductions).toEqual(pfDeductions);
+    expect(first.pfDeductions).toEqual(pfDeductions.map(item => ({ ...item, beneficiarioNome: '', fundamentoLegal: '' })));
+    expect(restored.pfDeductions).toEqual(first.pfDeductions);
   });
 
   it('preserves PF beneficiary identity and legal basis in v12 backup round-trip', () => {
