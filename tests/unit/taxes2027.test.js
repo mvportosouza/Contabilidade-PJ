@@ -10,12 +10,23 @@ import {
   calcIRRF,
   getINSSCeilingReference,
   getSimplesAnnexTables,
+  fatorRPolicy,
 } from '../../lib/taxes';
 
 describe('Motor tributário 2027 — tabelas do Simples Nacional', () => {
   it('mantém as tabelas históricas e seleciona Anexos III/V 2027-2028', () => {
     const old = getSimplesAnnexTables(2026);
     const current = getSimplesAnnexTables(2027);
+    const january = getSimplesAnnexTables(2027, 0);
+    const february = getSimplesAnnexTables(2027, 1);
+    const march = getSimplesAnnexTables(2027, 2);
+    expect(january.referenceYear).toBe(2026);
+    expect(february.referenceYear).toBe(2026);
+    expect(january.III[5].aliquotaNominal).toBe(0.33);
+    expect(march.referenceYear).toBe(2027);
+    expect(fatorRPolicy(2027, 0).shiftedWindow).toBe(false);
+    expect(fatorRPolicy(2027, 1).shiftedWindow).toBe(false);
+    expect(fatorRPolicy(2027, 2).shiftedWindow).toBe(true);
     expect(old.official).toBe(true);
     expect(old.III[0].aliquotaNominal).toBe(0.06);
     expect(current).toMatchObject({ referenceYear: 2027, official: true });
@@ -30,7 +41,12 @@ describe('Motor tributário 2027 — tabelas do Simples Nacional', () => {
     expect(old.valor).toBe(600);
     expect(current.valor).toBe(600);
     expect(current.taxTableOfficial).toBe(true);
-    expect(current.taxTableReferenceYear).toBe(2027);
+    expect(current.taxTableReferenceYear).toBe(2026);
+    const march = calcDAS(120000, 10000, { year: 2027, month: 2, anexo: 'III' });
+    expect(march.taxTableReferenceYear).toBe(2027);
+    expect(march.valor).toBe(600);
+    expect(march.taxPartilha).not.toBeNull();
+    expect(current.taxPartilha).toBeNull();
   });
 
   it('calcula a partilha CBS/IBS de 2027 para o Anexo III e o Anexo V', () => {
