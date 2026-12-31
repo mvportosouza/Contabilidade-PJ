@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { calcRecommendedPL } from "../../lib/taxes";
-import { getFixedExpenseObservation, getLaunchSuggestion } from "../../lib/transactionSuggestions";
+import { getFixedExpenseObservation, getLaunchSuggestion, getMonthlyProLaboreProgress } from "../../lib/transactionSuggestions";
 
 describe("getLaunchSuggestion", () => {
   it("uses the previous competence for DAS, including the year boundary", () => {
@@ -197,5 +197,38 @@ describe("getLaunchSuggestion", () => {
     expect(suggestion.alreadyLaunchedAmount).toBe(6500);
     expect(suggestion.amount).toBe(0);
     expect(suggestion.hint).toContain("Saldo restante sugerido: R$ 0,00");
+  });
+  it("calculates the monthly pró-labore amount still missing using only expenses from the selected competence", () => {
+    const progress = getMonthlyProLaboreProgress({
+      year: 2026,
+      month: 11,
+      targetAmount: 5644.68,
+      transactions: [
+        { tipo: "despesa", categoria: "Pró-Labore", data: "2026-12-28", valor: 2500 },
+        { tipo: "despesa", categoria: "Pró-Labore", data: "2026-12-30", valor: 3032.68 },
+        { tipo: "despesa", categoria: "Pró-Labore", data: "2026-11-30", valor: 900 },
+        { tipo: "despesa", categoria: "Material", data: "2026-12-30", valor: 700 },
+        { tipo: "receita", categoria: "Pró-Labore", data: "2026-12-30", valor: 400 },
+      ],
+    });
+
+    expect(progress.targetAmount).toBe(5644.68);
+    expect(progress.alreadyLaunchedAmount).toBe(5532.68);
+    expect(progress.remainingAmount).toBe(112);
+    expect(progress.progressPercent).toBeCloseTo((5532.68 / 5644.68) * 100, 6);
+  });
+
+  it("reports zero remaining and 100 percent progress when the pró-labore goal is reached or exceeded", () => {
+    const progress = getMonthlyProLaboreProgress({
+      year: 2026,
+      month: 11,
+      targetAmount: 5000,
+      transactions: [
+        { tipo: "despesa", categoria: "Pró-Labore", data: "2026-12-28", valor: 5200 },
+      ],
+    });
+
+    expect(progress.remainingAmount).toBe(0);
+    expect(progress.progressPercent).toBe(100);
   });
 });
