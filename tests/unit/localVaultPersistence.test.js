@@ -898,4 +898,18 @@ describe('persistência IndexedDB do cofre local', () => {
     expect(storage.getItem(cacheKey)).toBeNull()
     expect((await readLocalVaultSnapshot(USER_ID, { indexedDBApi })).userId).toBe(USER_ID)
   })
+
+  it('falha de forma fechada se o snapshot do cofre desaparecer durante uma sessão desbloqueada', async () => {
+    unlockLocalVaultSession({ userId: USER_ID, dataKey: key, idleTimeoutMs: 60_000 })
+
+    await expect(writeVaultState(USER_ID, {
+      cache: {
+        state: { pj_tx2: [{ id: 'no-plaintext-fallback', valor: 999 }] },
+        dirty: true,
+      },
+    })).rejects.toThrow(/bloqueadas para evitar salvar dados sem criptografia/i)
+
+    expect(await readLocalVaultSnapshot(USER_ID, { indexedDBApi })).toBeNull()
+  })
+
 })

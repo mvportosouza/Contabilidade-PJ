@@ -8,7 +8,7 @@ The observability layer records only:
 - event name;
 - category;
 - operation;
-- sanitized error/status code;
+- sanitized error/status code, including an allowlisted exception class where useful;
 - HTTP status, when available;
 - event timestamp.
 
@@ -84,6 +84,10 @@ Look for:
 ### Edge Functions
 
 When the application calls an Edge Function, record the operation as an `edge_function` event and only include the sanitized error/status code. Never forward the function payload, response body, authorization header, token, user ID, or financial data.
+
+### Service Worker
+
+For `api.service_worker_registration_failed`, the `code` field contains only a normalized exception class from a fixed allowlist (for example `securityerror`, `typeerror`, `notallowederror` or `invalidstateerror`). Unrecognized values become `unknown`. Never send `error.message`, raw exception objects, registration URLs, query strings or user data; this event must remain useful without exposing request or account content.
 
 ### Build
 

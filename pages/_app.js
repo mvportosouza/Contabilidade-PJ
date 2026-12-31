@@ -2,6 +2,7 @@ import { logger } from '../lib/logger'
 import '../styles/app-hardening.css'
 import Head from 'next/head'
 import { useEffect } from 'react'
+import { getServiceWorkerErrorCode } from '../lib/serviceWorkerDiagnostics'
 import ErrorBoundary from '../components/ErrorBoundary'
 
 export default function MyApp({ Component, pageProps }) {
@@ -19,7 +20,14 @@ export default function MyApp({ Component, pageProps }) {
               }
             })
           })
-        }).catch((error) => logger.error('api.service_worker_registration_failed', { category: 'api', operation: 'service_worker_register', code: error?.code, status: error?.status }))
+        }).catch((error) => {
+          logger.error('api.service_worker_registration_failed', {
+            category: 'api',
+            operation: 'service_worker_register',
+            code: getServiceWorkerErrorCode(error),
+            status: error?.status,
+          })
+        })
       }
 
       // Do not depend on the window "load" event. In production/fast
