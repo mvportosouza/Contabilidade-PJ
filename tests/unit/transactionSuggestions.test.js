@@ -154,4 +154,48 @@ describe("getLaunchSuggestion", () => {
     expect(suggestion.description).toBe("Distribuição de lucros");
     expect(suggestion.hint).toContain("Não representa saldo bancário");
   });
+
+  it("suggests only the remaining monthly pró-labore after subtracting same-competence launches", () => {
+    const transactions = [
+      { tipo: "despesa", categoria: "Pró-Labore", data: "2026-12-28", valor: 2500 },
+      { tipo: "despesa", categoria: "Pró-Labore", data: "2026-12-30", valor: 3032.68 },
+      { tipo: "despesa", categoria: "Pró-Labore", data: "2026-11-30", valor: 900 },
+      { tipo: "despesa", categoria: "Material", data: "2026-12-30", valor: 700 },
+      { tipo: "receita", categoria: "Pró-Labore", data: "2026-12-30", valor: 400 },
+    ];
+    const suggestion = getLaunchSuggestion({
+      tipo: "despesa",
+      categoria: "Pró-Labore",
+      data: "2026-12-31",
+      transactions,
+      effectivePlMap: {},
+      plManualMap: { "2026-12": 5644.68 },
+      accountingPlMap: {},
+    });
+
+    expect(suggestion.kind).toBe("pro-labore");
+    expect(suggestion.targetAmount).toBe(5644.68);
+    expect(suggestion.alreadyLaunchedAmount).toBe(5532.68);
+    expect(suggestion.amount).toBe(112);
+    expect(suggestion.hint).toContain("diferença restante");
+  });
+
+  it("never suggests a negative pró-labore balance when the monthly target was exceeded", () => {
+    const suggestion = getLaunchSuggestion({
+      tipo: "despesa",
+      categoria: "Pró-Labore",
+      data: "2026-12-31",
+      transactions: [
+        { tipo: "despesa", categoria: "Pró-Labore", data: "2026-12-28", valor: 6500 },
+      ],
+      effectivePlMap: {},
+      plManualMap: { "2026-12": 5000 },
+      accountingPlMap: {},
+    });
+
+    expect(suggestion.targetAmount).toBe(5000);
+    expect(suggestion.alreadyLaunchedAmount).toBe(6500);
+    expect(suggestion.amount).toBe(0);
+    expect(suggestion.hint).toContain("Saldo restante sugerido: R$ 0,00");
+  });
 });
