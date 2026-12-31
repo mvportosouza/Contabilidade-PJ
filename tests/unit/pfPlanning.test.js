@@ -55,8 +55,9 @@ describe('Planejamento PF — elegibilidade das despesas', () => {
 describe('Planejamento PF — rendimentos e IRRF', () => {
   it('respeita os flags de base tributável de outros rendimentos', () => {
     expect(getPFTaxableOtherIncome({ valor: 1200 })).toBe(1200);
-    expect(getPFTaxableOtherIncome({ valor: 1200, incluirBase: false })).toBe(0);
+    expect(getPFTaxableOtherIncome({ valor: 1200, incluirBase: false })).toBe(1200);
     expect(getPFTaxableOtherIncome({ valor: 1200, tributavel: false })).toBe(0);
+    expect(getPFWithheldOtherIncome({ valor: 1200, irrf: 80, incluirBase: false })).toBe(80);
   });
 
   it('não compensa IRRF exclusivo no ajuste anual', () => {
