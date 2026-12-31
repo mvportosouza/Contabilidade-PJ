@@ -36,6 +36,13 @@ describe('Planejamento PF — elegibilidade das despesas', () => {
     expect(result.pgblDeductible).toBe(0);
   });
 
+  it('aplica a dedução anual fixa para cada dependente legal informado', () => {
+    const result = calculatePFExpenseDeductions([], 50000, 1100, 2);
+    expect(result.dependents).toBe(2);
+    expect(result.dependentsDeduction).toBe(4550.16);
+    expect(result.legalDeductions).toBeCloseTo(5650.16, 2);
+  });
+
   it('não trata despesas genéricas nem a categoria Dependentes como dedução automática', () => {
     const result = calculatePFExpenseDeductions([
       { categoria: 'Outras despesas / verificar elegibilidade', valor: 500, comprovante: 'Sim', beneficiario: 'Titular' },
