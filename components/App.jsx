@@ -415,7 +415,7 @@ function App() {
   });
   const suggestionToInput=value=>fmtIn(String(Math.round((Number(value)||0)*100)));
   const activeFixedObservation = formTipo === "despesa"
-    ? getFixedExpenseObservation(form.categoria, form.data)
+    ? getFixedExpenseObservation(form.categoria, form.data, form.competencia)
     : null;
   const registeredSocio = socios.find(socio => socio.cpf === String(form.beneficiarioCpf || "").replace(/\D/g, ""));
   const legacySocioOption = editId && form.beneficiarioCpf
@@ -568,7 +568,7 @@ const handleSubmit=async()=>{
     }
     const valor=parseBRL(form.valor); if(valor<=0){notify("Valor inválido.","err");return;}
     const normalizedData = normalizeDateOnly(form.data); if(!normalizedData){notify("Data inválida.","err");return;}
-    if(formTipo==="despesa"&&form.categoria==="DAS"&&!/^\\d{4}-(0[1-9]|1[0-2])$/.test(form.competencia||"")){notify("Informe a competência da guia DAS (mês/ano).","err");return;}
+    if(formTipo==="despesa"&&form.categoria==="DAS"&&!/^\d{4}-(0[1-9]|1[0-2])$/.test(form.competencia||"")){notify("Informe a competência da guia DAS (mês/ano).","err");return;}
     const fixedObservation=formTipo==="despesa"?getFixedExpenseObservation(form.categoria,normalizedData,form.competencia):null;
     const savedDescription=formTipo==="distribuicao"?distributionObservation(normalizedData):(fixedObservation||form.descricao);
     const isProLaboreLaunch=formTipo==="despesa"&&isProLaboreCategory(form.categoria);
