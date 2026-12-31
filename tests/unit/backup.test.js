@@ -130,6 +130,22 @@ describe('migração entre versões de backup', () => {
     expect(restoredAgain.irrfMap).toEqual(migrated.irrfMap);
   });
 
+  it('preserves explicit DAS guide competence in v12 backup imports', () => {
+    const dasTx = {
+      ...tx,
+      id: 'das-explicit-competence',
+      tipo: 'despesa',
+      nome: 'DAS',
+      categoria: 'DAS',
+      competencia: '2026-10',
+    };
+    const normalized = normalizeBackup(backup({ txs: [dasTx] }));
+    expect(normalized.txs[0].competencia).toBe('2026-10');
+    expect(() => normalizeBackup(backup({
+      txs: [{ ...dasTx, competencia: '2026-13' }],
+    }))).toThrow(/competência inválida/i);
+  });
+
   it('round-trips PF deductions in backup v12 without dropping fiscal fields', () => {
     const pfDeductions = [{
       id: 'pf-12-1',
