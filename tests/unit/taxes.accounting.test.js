@@ -439,6 +439,62 @@ describe('Fator R no início de atividade a partir de 2027', () => {
     expect(month14.janelaFatorR.fim).toBe('2027-02')
   })
 
+  it('substitui a CPP histórica da competência mesmo quando a parcela tardia usa chave sufixada', () => {
+    const txs = [
+      receita('2026-04-15', 3500),
+      receita('2026-05-15', 17408),
+      receita('2026-06-15', 21100.90),
+      receita('2026-07-15', 22380),
+      receita('2026-08-15', 22658),
+      receita('2026-09-15', 22323),
+      receita('2026-10-15', 29074),
+      receita('2026-11-15', 22387.35),
+    ];
+    const pl = {
+      '2026-04': 1621,
+      '2026-05': 4233.24,
+      '2026-06': 5883.61,
+      '2026-07': 6266.40,
+      '2026-08': 6368.88,
+      '2026-09': 6250.44,
+      '2026-10': 8140.72,
+    };
+    const octoberTax = calcTributacao(txs, pl, 2026, 9, 29074, {
+      activityStartDate: '2026-04-01',
+    });
+    const legacyOctoberCpp = Number((29074 * octoberTax.aliquota * octoberTax.cppPartilha).toFixed(2));
+    const base = calcFatorR(txs, pl, 2027, 1, {
+      activityStartDate: '2026-04-01',
+      dasPaidMap: {},
+    });
+    const partialGuidePayments = calcFatorR(txs, pl, 2027, 1, {
+      activityStartDate: '2026-04-01',
+      dasPaidMap: {
+        '2026-10': {
+          principalPaidAmount: 500,
+          paid: true,
+          status: 'paid',
+          paymentMonth: '2026-10',
+          cppPartilha: 0.434,
+        },
+        '2026-10#2026-11': {
+          principalPaidAmount: 1000,
+          paid: true,
+          status: 'paid',
+          paymentMonth: '2026-11',
+          cppPartilha: 0.434,
+        },
+      },
+    });
+
+    // The Oct cash event predates the actual-CPP cutover. The Nov partial
+    // settles the same guide and must replace Oct's legacy estimate once.
+    expect(partialGuidePayments.cpp12).toBeCloseTo(
+      base.cpp12 - legacyOctoberCpp + 434,
+      2,
+    );
+  });
+
   it('passa a usar FS12/RBT12 anualizados a partir do terceiro mês', () => {
     const txs = [receita('2026-11-15', 10000)]
     const pl = { '2026-11': 3000 }
@@ -448,7 +504,7 @@ describe('Fator R no início de atividade a partir de 2027', () => {
     expect(result.fatorR).toBeCloseTo(0.30, 10)
     expect(result.atingiu).toBe(true)
     expect(result.janelaFatorR.inicio).toBe('2026-11')
-    expect(result.janelaFatorR.fim).toBe('2026-11')
+    expect(result.janelaFatorR.fim).toBe('2026-12')
   })
 })
 
