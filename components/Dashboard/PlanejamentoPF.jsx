@@ -55,7 +55,7 @@ export function PlanejamentoPF({ year, month, C, txs = [], plMap = {}, irrfMap =
   const annualTaxableIncome = annualPLTotal + annualOtherIncome;
   const pgblTotal = total((view === "mensal" ? monthItems : yearItems).filter(x=>x.categoria === "Previdência PGBL"));
   const pgblLimit = plTotal * .12;
-  const periodExpenseDeductions = calculatePFExpenseDeductions(periodItems, plTotal, inssTotal, dependentsCount);
+  const periodExpenseDeductions = calculatePFExpenseDeductions(periodItems, plTotal, inssTotal, view === "anual" ? dependentsCount : 0);
   const eligiblePgbl = periodExpenseDeductions.pgblDeductible;
   const medicalNet = periodExpenseDeductions.medical;
   const annualExpenseDeductions = calculatePFExpenseDeductions(yearItems, annualPLTotal, annualINSSTotal, dependentsCount);
