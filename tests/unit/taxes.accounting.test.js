@@ -349,24 +349,37 @@ describe('Fator R no início de atividade a partir de 2027', () => {
     expect(withoutPayment - withPayment).toBeCloseTo(873.29, 2);
   });
 
-  it('fixa Fator R em 28% nos dois primeiros meses após a transição de março/2027', () => {
+  it('fixa Fator R em 28% nos dois primeiros meses desde janeiro/2027', () => {
     const txs = [
-      receita('2027-03-15', 10000),
-      receita('2027-04-15', 12000),
+      receita('2027-01-15', 10000),
+      receita('2027-02-15', 12000),
     ]
     const pl = {
-      '2027-03': 3000,
-      '2027-04': 5000,
+      '2027-01': 3000,
+      '2027-02': 5000,
     }
 
-    const firstMonth = calcFatorR(txs, pl, 2027, 2)
-    const secondMonth = calcFatorR(txs, pl, 2027, 3)
+    const firstMonth = calcFatorR(txs, pl, 2027, 0)
+    const secondMonth = calcFatorR(txs, pl, 2027, 1)
 
     expect(firstMonth.fatorR).toBe(0.28)
     expect(secondMonth.fatorR).toBe(0.28)
     expect(firstMonth.atingiu).toBe(true)
     expect(secondMonth.atingiu).toBe(true)
   })
+
+
+  it('mantém o fator R fixo em 28% para novas empresas em março/abril de 2027', () => {
+    const txs = [
+      receita('2027-03-15', 10000),
+      receita('2027-04-15', 12000),
+    ];
+    const result = calcFatorR(txs, { '2027-03': 0, '2027-04': 0 }, 2027, 2, {
+      activityStartDate: '2027-03-01',
+    });
+    expect(result.fatorR).toBe(0.28);
+    expect(result.atingiu).toBe(true);
+  });
 
   it('usa a primeira faixa do Anexo III nos dois primeiros meses pós-transição', () => {
     const txs = [
