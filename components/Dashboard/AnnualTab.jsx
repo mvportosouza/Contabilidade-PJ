@@ -22,7 +22,7 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
   const [otherModal,setOtherModal]=useState(false);
   const [chartInfo,setChartInfo]=useState(null);
   const [dreExpanded,setDreExpanded]=useState(false);
-  const [otherDraft,setOtherDraft]=useState({descricao:"",valor:"",irrf:"",irrfExclusive:"",incluirBase:true,tributavel:true});
+  const [otherDraft,setOtherDraft]=useState({descricao:"",valor:"",irrf:"",irrfExclusive:"",incluirBase:true,tributavel:true,dependentesQuantidade:0});
   const taxOptions = {
     regimeTributario: empresa?.regimeTributario || "simples_puro",
     cbsIbsRegime: empresa?.regimeTributario === "simples_hibrido" ? "regular" : "simples",
@@ -59,6 +59,7 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
       irrfExclusive:otherIncome.irrfExclusive?String(Math.round(Number(otherIncome.irrfExclusive)*100)/100).replace(".",","):"",
       incluirBase:otherIncome.incluirBase!==false,
       tributavel:otherIncome.tributavel!==false,
+      dependentesQuantidade:Math.min(30,Math.max(0,Math.floor(Number(otherIncome.dependentesQuantidade)||0))),
     });
     setOtherModal(true);
   };
@@ -71,6 +72,7 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
       irrfExclusive:parseMoney(otherDraft.irrfExclusive),
       incluirBase:Boolean(otherDraft.incluirBase),
       tributavel:Boolean(otherDraft.tributavel),
+      dependentesQuantidade:Math.min(30,Math.max(0,Math.floor(Number(otherDraft.dependentesQuantidade)||0))),
     }};
     await savePfOtherIncome(next);
     setOtherModal(false);
