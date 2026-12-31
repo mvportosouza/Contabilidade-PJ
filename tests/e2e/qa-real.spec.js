@@ -694,6 +694,16 @@ test.describe('E2E produção — somente leitura', () => {
 
   test('smoke test — não há erros de console na navegação inicial', async ({ page }) => {
     const errors = []
+    const throttledResponses = []
+    page.on('response', response => {
+      if (response.status() !== 429) return
+      const url = new URL(response.url())
+      throttledResponses.push({
+        method: response.request().method(),
+        url: `${url.origin}${url.pathname}`,
+        resourceType: response.request().resourceType(),
+      })
+    })
     page.on('console', message => {
       if (message.type() !== 'error') return
       const errorText = message.text()
@@ -703,6 +713,6 @@ test.describe('E2E produção — somente leitura', () => {
     })
     await page.reload()
     await ensureVaultUnlocked(page)
-    expect(errors).toEqual([])
+    expect(errors, `Respostas HTTP 429 observadas durante o smoke test: ${JSON.stringify(throttledResponses)}`).toEqual([])
   })
 })
