@@ -4,7 +4,7 @@ import { ReportButton } from "../Reports/ReportButton";
 import { filterLaunchTransactions } from "../../lib/transactionFilters";
 import { TxCard } from "../Transactions/TransactionCard";
 
-export function LancTab({monthTxs,allTxs,month,year,MONTHS,C,fmtBRL,saldoDia01In,setSaldoDia01In,commitSaldoDia01,openNew,openEdit,delTx,dividendSummary,onGeneratePdf}){
+export function LancTab({monthTxs,allTxs,month,year,MONTHS,C,fmtBRL,saldoDia01In,setSaldoDia01In,commitSaldoDia01,openNew,openEdit,delTx,dividendSummary,proLaboreProgress,onGeneratePdf}){
   const [search,setSearch]=useState("");
   const [showFilters,setShowFilters]=useState(false);
   const [period,setPeriod]=useState("mes");
@@ -42,6 +42,50 @@ export function LancTab({monthTxs,allTxs,month,year,MONTHS,C,fmtBRL,saldoDia01In
           <div style={{textAlign:"right",flexShrink:0}}><p style={{margin:0,fontSize:11,fontWeight:"700",color:g.status==="retencao"?C.red:C.navyMid}}>{fmtBRL(g.total)}</p><p style={{margin:"2px 0 0",fontSize:9,color:g.status==="retencao"?C.red:C.muted}}>{g.status==="retencao"?"🔴 retenção":g.status==="limite"?"⚠️ limite atingido":g.status==="proximo"?"⚠️ próximo do limite":"sem retenção"}</p></div>
         </div>)}
       </div>}
+    </div>
+    <div
+      data-testid="pro-labore-progress-card"
+      aria-label={"Progresso do pró-labore de " + MONTHS[month] + " " + year}
+      style={{background:"white",borderRadius:16,padding:"14px 15px",marginBottom:14,boxShadow:"0 1px 8px rgba(0,0,0,0.05)",border:`1px solid ${C.border}`}}
+    >
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12}}>
+        <div style={{minWidth:0}}>
+          <p style={{margin:0,fontSize:10,color:C.muted,letterSpacing:1.7,textTransform:"uppercase"}}>Pró-Labore do mês · {MONTHS[month]} {year}</p>
+          <p style={{margin:"5px 0 0",fontSize:11,color:C.muted}}>
+            {Number(proLaboreProgress?.targetAmount)>0
+              ? Number(proLaboreProgress?.remainingAmount)>0
+                ? "Falta para atingir a meta mensal"
+                : "Meta mensal atingida"
+              : "Meta mensal ainda não calculada"}
+          </p>
+        </div>
+        <div style={{textAlign:"right",flexShrink:0}}>
+          <p style={{margin:0,fontSize:20,fontWeight:"bold",color:C.navyMid,fontVariantNumeric:"tabular-nums"}}>
+            {Number(proLaboreProgress?.targetAmount)>0
+              ? fmtBRL(proLaboreProgress.remainingAmount)
+              : "—"}
+          </p>
+          <p style={{margin:"3px 0 0",fontSize:10,color:C.muted}}>
+            {Number(proLaboreProgress?.targetAmount)>0 ? "valor restante" : "sem meta definida"}
+          </p>
+        </div>
+      </div>
+      {Number(proLaboreProgress?.targetAmount)>0 && <>
+        <div
+          role="progressbar"
+          aria-label="Pró-labore já lançado em relação à meta mensal"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(proLaboreProgress.progressPercent||0)}
+          style={{height:6,background:"#F0ECE5",borderRadius:99,overflow:"hidden",marginTop:12}}
+        >
+          <div style={{height:"100%",width:String(Math.max(0,Math.min(100,Number(proLaboreProgress.progressPercent)||0)))+"%",background:`linear-gradient(90deg,${C.gold},#B89454)`,borderRadius:99,transition:"width 180ms ease"}}/>
+        </div>
+        <div style={{display:"flex",justifyContent:"space-between",gap:8,marginTop:7,fontSize:10,color:C.muted}}>
+          <span>Já lançado: {fmtBRL(proLaboreProgress.alreadyLaunchedAmount)}</span>
+          <span>Meta: {fmtBRL(proLaboreProgress.targetAmount)}</span>
+        </div>
+      </>}
     </div>
     <div style={{margin:"0 0 12px",display:"grid",gap:8}}>
       <label style={{fontSize:10,color:C.muted,letterSpacing:2,textTransform:"uppercase"}}>Pesquisar Lançamento</label>
