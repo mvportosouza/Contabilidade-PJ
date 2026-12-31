@@ -1,23 +1,23 @@
-# Proposta de criptografia do cache financeiro local
+# Cofre financeiro local — arquitetura e histórico de segurança
 
-**Status:** desenho técnico para revisão; nenhuma alteração de armazenamento foi aplicada.  
-**Data da inspeção:** 2026-12-28  
-**Escopo:** cache do navegador/PWA e fila de sincronização offline.
+**Status atual (31/12/2026):** cofre local integrado ao fluxo de autenticação e persistência; cache e fila de sincronização local são cifrados em IndexedDB. Este arquivo preserva a evolução do desenho e dos protótipos; as seções antigas devem ser lidas como histórico, não como declaração de que a integração ainda não existe.
+**Escopo:** cache do navegador/PWA, fila offline, keyring local e fronteira entre proteção local e dados remotos.
 
-## 1. Inventário confirmado no código
+> **Limite importante:** o cofre protege as cópias locais de cache e fila contra leitura isolada sem a frase-senha/recovery key. Ele **não cifra a coluna `public.app_state.state` no Supabase**: o snapshot remoto continua em JSONB e depende de autenticação, RLS por `auth.uid()` e controles do servidor. Portanto, não há criptografia ponta a ponta da cópia cloud. A mesma origem pode acessar dados em memória enquanto o cofre está desbloqueado; o mecanismo não promete proteção contra XSS ou dispositivo comprometido.
 
-A inspeção de `lib/storage.js` na linha principal confirmou:
+## 1. Inventário confirmado no código — estado atual
 
-- O snapshot financeiro é salvo em `localStorage` na chave `pj_app_state_cache_v3_<userId>`.
-- A fila offline guarda outro snapshot completo em `pj_app_state_sync_queue_v2_<userId>`.
-- Os dois envelopes são serializados com `JSON.stringify`; portanto, os valores do estado financeiro ficam legíveis para qualquer código com acesso à origem.
-- Ainda existem caminhos de leitura/migração de chaves antigas: cache `v2`, fila `v1` e chaves legadas `pj_tx2`, `pj_favs2`, `pj_pl`, `pj_plm`, `pj_ctb`, `pj_irrf`, `pj_das_paid`, `pj_socios` e `pj_empresa`.
-- O estado mantém `STORAGE_VERSION = 3`; cache e fila são separados e ambos precisam ser tratados numa migração.
-- O Supabase Auth usa `storageKey: 'contabilidade-pj-auth'` com sessão persistida, auto-refresh e PKCE. Essa sessão não deve ser confundida com a chave criptográfica do cofre.
-- O Service Worker `public/sw.js` não intercepta `/api/` e não cacheia respostas Supabase. Seu cache versionado contém shell, assets estáticos e arquivos `/_next/static/`, não snapshots financeiros.
-- Logout chama `clearStorageCache()` com `clearLocal=true`; a exclusão explícita da conta também limpa o estado local após excluir o registro remoto.
+- `lib/storage.js` usa `readVaultState`/`writeVaultState` e delega o snapshot local ao `lib/localVaultStorageAdapter.js` quando o cofre do usuário existe.
+- Cache e fila são cifrados separadamente com AES-GCM-256 e guardados no mesmo registro de IndexedDB por usuário. A atualização de ambos usa uma transação `readwrite` de snapshot, com controle de revisão para evitar sobrescrita concorrente.
+- A DEK é uma `CryptoKey` AES-GCM não extraível, mantida em memória e vinculada ao `userId`. O keyring guarda dois invólucros cifrados: um derivado da frase-senha local e outro protegido por uma recovery key aleatória de 256 bits.
+- A derivação padrão usa Argon2id v1.3 em Web Worker, com 47.104 KiB, t=1 e p=1. PBKDF2 permanece apenas para leitura de keyrings legados; indisponibilidade de Worker/WASM falha explicitamente, sem downgrade silencioso.
+- `components/LocalVaultGate.jsx` exige a criação/desbloqueio do cofre, confirmação de armazenamento da recovery key e migração automática das cópias legadas. O bloqueio por inatividade ocorre após 30 minutos; logout/troca de conta descartam a referência da DEK em memória.
+- `lib/localVaultMigration.js` só remove origens em texto claro após gravação, leitura de volta e verificação dos envelopes cifrados. Divergências, alterações concorrentes ou falhas preservam as cópias de origem para nova tentativa/revisão.
+- `public/sw.js` pré-carrega o Worker Argon2id e o bundle WASM para permitir o desbloqueio local offline; não cacheia endpoints `/api/` nem respostas Supabase.
+- A política CSP usa `'wasm-unsafe-eval'` apenas para compilar WebAssembly no Worker; não usa `'unsafe-eval'` nem `unsafe-inline`.
+- O Supabase Auth usa `storageKey: 'contabilidade-pj-auth'` com sessão persistida e PKCE. A sessão da conta não é usada como segredo criptográfico do cofre.
 
-**Conclusão do inventário:** criptografar somente o cache principal é insuficiente. A fila de sincronização também contém dados financeiros completos e precisa ser criptografada na mesma transação lógica.
+**Conclusão atual:** cache e fila locais estão protegidos por criptografia em repouso no aplicativo. A cópia remota do estado no Supabase continua sem E2EE e deve permanecer identificada como risco residual de arquitetura, não como um defeito corrigível por simples configuração RLS.
 
 ## 2. Modelo de ameaça e limites
 
