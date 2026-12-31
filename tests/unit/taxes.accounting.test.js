@@ -5,6 +5,7 @@ import {
   calcTributacao,
   FATOR_R_MINIMO,
   SALARIO_MINIMO_2026,
+  SALARIO_MINIMO_2027,
 } from '../../lib/taxes'
 
 const receita = (data, valor, id = data) => ({
@@ -368,6 +369,28 @@ describe('Fator R no início de atividade a partir de 2027', () => {
     expect(secondMonth.atingiu).toBe(true)
   })
 
+
+  it('aplica a primeira faixa e mantém o pró-labore mínimo nos dois primeiros PAs de 2027', () => {
+    const january = calcTributacao([], {}, 2027, 0, 10000, {
+      activityStartDate: '2027-01-01',
+    });
+    const february = calcTributacao([], {}, 2027, 1, 12000, {
+      activityStartDate: '2027-01-01',
+    });
+
+    expect(january.fatorR).toBe(0.28);
+    expect(february.fatorR).toBe(0.28);
+    expect(january.rbt12).toBe(0);
+    expect(february.rbt12).toBe(0);
+    expect(january.faixa).toBe(1);
+    expect(february.faixa).toBe(1);
+    expect(january.das).toBe(600);
+    expect(february.das).toBe(720);
+    expect(calcRecommendedPL([], {}, 2027, 0, { activityStartDate: '2027-01-01' }))
+      .toBe(SALARIO_MINIMO_2027);
+    expect(calcRecommendedPL([], {}, 2027, 1, { activityStartDate: '2027-01-01' }))
+      .toBe(SALARIO_MINIMO_2027);
+  });
 
   it('mantém o fator R fixo em 28% para novas empresas em março/abril de 2027', () => {
     const txs = [
