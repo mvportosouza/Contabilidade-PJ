@@ -16,7 +16,7 @@ import {
   calcTributacao,
 } from "../lib/taxes";
 import { deriveDASPaidMapFromTransactions } from "../lib/dasPayments";
-import { getFixedExpenseObservation, getLaunchSuggestion } from "../lib/transactionSuggestions";
+import { getFixedExpenseObservation, getLaunchSuggestion, getMonthlyProLaboreProgress } from "../lib/transactionSuggestions";
 import {
   LOGO, MONTHS, TIPOS_DESP, TIPOS_REC, ESPS, SAL_MIN, C, iSt,
   fmtBRL, parseBRL, fmtIn, fmtDoc, createBlankForm, formatPhone, formatCep,
@@ -217,6 +217,16 @@ function App() {
   const PLef = hasManualPL
     ? Math.max(0, Number(plManual[plKey]) || 0)
     : PLautomatic;
+
+  const proLaboreProgress = useMemo(
+    () => getMonthlyProLaboreProgress({
+      transactions: txs,
+      year,
+      month,
+      targetAmount: PLef,
+    }),
+    [txs, year, month, PLef],
+  );
 
   useEffect(() => {
     // O campo sempre acompanha a sugestão automática até o usuário alterá-lo.
@@ -1002,7 +1012,7 @@ const handleSubmit=async()=>{
             month={month} year={year} MONTHS={MONTHS} C={C} fmtBRL={fmtMoney}
             saldoDia01In={saldoDia01In} setSaldoDia01In={setSaldoDia01In} commitSaldoDia01={commitSaldoDia01}
             openNew={openNew} openEdit={openEdit} delTx={delTx}
-            dividendSummary={dividendSummary}
+            dividendSummary={dividendSummary} proLaboreProgress={proLaboreProgress}
             onGeneratePdf={filteredTransactions => generateTransactionsReportPdf({ transactions: filteredTransactions, empresa, socios })}
           />
         )}
