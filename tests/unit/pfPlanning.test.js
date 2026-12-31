@@ -28,6 +28,26 @@ describe('Planejamento PF — elegibilidade das despesas', () => {
     expect(result.pgblDeductible).toBe(1200);
   });
 
+  it('aplica o limite de instrução separadamente ao titular e a cada dependente identificado', () => {
+    const result = calculatePFExpenseDeductions([
+      { categoria: 'Educação', valor: 5000, comprovante: 'Sim', beneficiario: 'Titular' },
+      { categoria: 'Educação', valor: 5000, comprovante: 'Sim', beneficiario: 'Dependente', beneficiarioNome: 'João da Silva' },
+      { categoria: 'Educação', valor: 4000, comprovante: 'Sim', beneficiario: 'Dependente', beneficiarioNome: 'Maria Souza' },
+      { categoria: 'Educação', valor: 2000, comprovante: 'Sim', beneficiario: 'Dependente', beneficiarioNome: 'João da Silva' },
+    ], 10000, 0);
+    expect(result.education).toBe(10684.50);
+  });
+
+  it('só deduz pensão alimentícia comprovada e amparada por instrumento legal', () => {
+    const result = calculatePFExpenseDeductions([
+      { categoria: 'Pensão alimentícia', valor: 1000, comprovante: 'Sim', beneficiario: 'Outra pessoa', beneficiarioNome: 'Alimentanda A', fundamentoLegal: 'Decisão judicial' },
+      { categoria: 'Pensão alimentícia', valor: 2000, comprovante: 'Sim', beneficiario: 'Outra pessoa', beneficiarioNome: 'Alimentanda B' },
+      { categoria: 'Pensão alimentícia', valor: 500, comprovante: 'Não', beneficiario: 'Outra pessoa', beneficiarioNome: 'Alimentanda C', fundamentoLegal: 'Escritura pública' },
+    ], 10000, 0);
+    expect(result.alimony).toBe(1000);
+    expect(result.legalDeductions).toBe(1000);
+  });
+
   it('não permite dedução PGBL quando não existe contribuição oficial informada', () => {
     const result = calculatePFExpenseDeductions([
       { categoria: 'Previdência PGBL', valor: 1000, comprovante: 'Sim', beneficiario: 'Titular' },
