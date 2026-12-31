@@ -232,7 +232,7 @@ jobs:
         env:
           CI: true
           E2E_TARGET: qa
-          E2E_QA_PREVIEW_MODE: ${{ github.ref == 'refs/heads/security/vault-idb-migration-foundation-20261228' && 'true' || 'false' }}
+          E2E_QA_PREVIEW_MODE: ${{ (github.ref == 'refs/heads/security/vault-idb-migration-foundation-20261228' || github.ref == 'refs/heads/fix/fiscal-precision-closeout-20261231') && 'true' || 'false' }}
           E2E_BASE_URL: ${{ inputs.preview_url }}
           E2E_QA_BACKEND_ID: ${{ vars.E2E_QA_BACKEND_ID }}
           E2E_QA_EXPECTED_BACKEND_ID: ${{ vars.E2E_QA_EXPECTED_BACKEND_ID }}
