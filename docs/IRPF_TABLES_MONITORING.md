@@ -77,8 +77,8 @@ A automação é somente de monitoramento: não edita arquivos, não altera cons
 
 ## 7. Classificação para auditorias
 
-| Estado | Significado | Classificação
-|---|---|
+| Estado | Significado | Classificação |
+|---|---|---|
 | Publicado e implementado | Fonte oficial vigente e motor/testes alinhados | `CONFORME`
 | Publicado, PR em andamento | Mudança oficial identificada e correção versionada em revisão | `EM IMPLEMENTAÇÃO`, com PR e prazo definidos
 | Ainda não publicado | Nenhum parâmetro oficial aplicável foi publicado para o ano futuro | `MONITORADO / AGUARDANDO PUBLICAÇÃO OFICIAL`, não pendência
