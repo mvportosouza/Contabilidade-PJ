@@ -526,7 +526,29 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     }
   })
 
-  test('exporta, importa e recupera backup fiscal criptografado sem expor plaintext no IndexedDB', async ({ page }) => {
+  test('CORS QA — preflight delete-account aceita somente a origem oficial QA', async ({ page }) => {
+    const origin = 'https://contabilidade-pj-git-qa-mvportosouza.vercel.app'
+    const response = await page.request.fetch(
+      `https://${approvedQaBackendId}.supabase.co/functions/v1/delete-account`,
+      {
+        method: 'OPTIONS',
+        headers: {
+          Origin: origin,
+          'Access-Control-Request-Method': 'POST',
+          'Access-Control-Request-Headers': 'authorization, x-client-info, apikey, content-type',
+        },
+      },
+    )
+
+    expect(response.status()).toBe(204)
+    expect(response.headers()['access-control-allow-origin']).toBe(origin)
+    expect(response.headers()['access-control-allow-methods']).toContain('POST')
+    expect(response.headers()['access-control-allow-methods']).toContain('OPTIONS')
+    expect(response.headers()['access-control-allow-headers']).toContain('authorization')
+    expect(response.headers()['access-control-allow-headers']).toContain('content-type')
+  })
+
+  test('exporta, importa e recupera backup fiscal e despesas PF criptografadas sem expor plaintext no IndexedDB', async ({ page }) => {
     test.setTimeout(90_000)
     const marker = `E2E QA BACKUP ${Date.now()}`
     const transactionName = `${marker} Clínica`
@@ -558,7 +580,28 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     await page.reload()
     await ensureVaultUnlocked(page)
 
+    // Remove only synthetic leftovers from interrupted backup-v12 test runs.
+    // The QA account is isolated; no customer or production records match these prefixes.
+    await page.locator('.app-bottom-nav').getByRole('button', { name: 'Planejamento PF' }).click()
+    const stalePfRows = page.locator('[data-testid="pf-expense-row"]').filter({
+      hasText: /E2E QA PF \d+ consulta/,
+    })
+    for (let index = await stalePfRows.count() - 1; index >= 0; index -= 1) {
+      await stalePfRows.nth(index).getByRole('button', { name: 'Excluir', exact: true }).click()
+    }
+    await settleQaStorage(page)
+
     await openTransactions(page)
+    const staleBackupCards = page.locator('[data-testid="transaction-card"]').filter({
+      hasText: /E2E QA BACKUP \d+ Clínica/,
+    })
+    for (let index = await staleBackupCards.count() - 1; index >= 0; index -= 1) {
+      const staleCard = staleBackupCards.nth(index)
+      await openCardActions(page, staleCard)
+      await staleCard.getByRole('button', { name: /Excluir/i }).click()
+    }
+    await settleQaStorage(page)
+
     const dialog = await openNewRevenue(page)
     await fillRevenueForm(page, dialog, transactionName, '12345', { submit: false })
     await dialog.getByPlaceholder('Descreva o serviço prestado e o período correspondente')
@@ -595,6 +638,22 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     await clickToggleAndConfirm(dialog.getByText('✅ Sim', { exact: true }).last())
 
     await submitRevenueForm(page, dialog, transactionName)
+
+    const pfExpenseDescription = `E2E QA PF ${Date.now()} consulta`
+    await page.locator('.app-bottom-nav').getByRole('button', { name: 'Planejamento PF' }).click()
+    await page.getByRole('button', { name: '+ Cadastrar', exact: true }).click()
+    const pfDialog = page.getByRole('dialog').last()
+    await expect(pfDialog.getByText('Cadastro de Despesas Dedutíveis')).toBeVisible()
+    await pfDialog.locator('select').first().selectOption({ label: 'Despesas médicas' })
+    await pfDialog.getByPlaceholder('Ex.: consulta odontológica').fill(pfExpenseDescription)
+    await pfDialog.locator('input[type="date"]').fill(new Date().toISOString().slice(0, 10))
+    await pfDialog.locator('input[placeholder="0,00"]').first().fill('35000')
+    await pfDialog.getByRole('button', { name: 'Salvar despesa', exact: true }).click()
+    const seededPfRow = page.locator('[data-testid="pf-expense-row"]').filter({ hasText: pfExpenseDescription })
+    await expect(seededPfRow).toHaveCount(1)
+    await settleQaStorage(page)
+    await openTransactions(page)
+
     const seededCard = page.locator('[data-testid="transaction-card"]').filter({ hasText: transactionName })
     const seededVault = await readVaultSnapshotMetadata(page)
     expect(seededVault).toMatchObject({ schemaVersion: 1, hasKeyring: true, hasCache: true, hasQueue: false })
@@ -626,12 +685,14 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     const encryptedEnvelope = JSON.parse(backupText)
     expect(backupText).not.toContain(marker)
     expect(backupText).not.toContain(fiscal.numeroNota)
+    expect(backupText).not.toContain(pfExpenseDescription)
     expect(encryptedEnvelope).toMatchObject({
       format: 'contabilidade-pj-encrypted-backup',
       version: 2,
       algorithm: 'AES-256-GCM',
       kdf: 'PBKDF2-SHA-256',
       iterations: 250000,
+      backupVersion: 12,
       integrity: { algorithm: 'SHA-256' },
     })
     expect(encryptedEnvelope.integrity.value).toMatch(/^[a-f0-9]{64}$/)
@@ -645,6 +706,13 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     await cardToRemove.getByRole('button', { name: /Excluir/i }).click()
     await expect(page.getByText(transactionName, { exact: true })).toHaveCount(0)
 
+    await page.locator('.app-bottom-nav').getByRole('button', { name: 'Planejamento PF' }).click()
+    const pfRowToRemove = page.locator('[data-testid="pf-expense-row"]').filter({ hasText: pfExpenseDescription })
+    await expect(pfRowToRemove).toHaveCount(1)
+    await pfRowToRemove.getByRole('button', { name: 'Excluir', exact: true }).click()
+    await expect(pfRowToRemove).toHaveCount(0)
+    await settleQaStorage(page)
+
     await page.getByRole('button', { name: 'Configurações' }).click()
     const importButton = page.getByRole('button').filter({ hasText: '📥 Importar dados' })
     await importButton.click()
@@ -653,6 +721,10 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     })
     await expect.poll(() => promptCount, { timeout: 10_000 }).toBe(3)
 
+    // Restore intentionally keeps the current dashboard tab. The test
+    // started the import from Planejamento PF, so navigate back to Lançamentos
+    // before asserting the restored transaction card.
+    await openTransactions(page)
     // Import success notifications are intentionally transient. Assert the
     // durable restored state instead of racing the toast's short display time.
     const importedCard = page.locator('[data-testid="transaction-card"]').filter({ hasText: transactionName })
@@ -662,6 +734,13 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
 
     await page.reload()
     await ensureVaultUnlocked(page)
+
+    await page.locator('.app-bottom-nav').getByRole('button', { name: 'Planejamento PF' }).click()
+    const restoredPfRow = page.locator('[data-testid="pf-expense-row"]').filter({ hasText: pfExpenseDescription })
+    await expect(restoredPfRow).toHaveCount(1, { timeout: 20_000 })
+    await expect(restoredPfRow).toContainText('Despesas médicas')
+    await expect(restoredPfRow).toContainText('350,00')
+    await settleQaStorage(page)
     await openTransactions(page)
 
     const restoredCard = page.locator('[data-testid="transaction-card"]').filter({ hasText: transactionName })
@@ -679,8 +758,17 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     expect(restoredVault).toMatchObject({ schemaVersion: 1, hasKeyring: true, hasCache: true, hasQueue: false })
     expect(restoredVault.serialized).not.toContain(marker)
     expect(restoredVault.serialized).not.toContain(fiscal.numeroNota)
+    expect(restoredVault.serialized).not.toContain(pfExpenseDescription)
 
-    const beforeInvalid = restoredVault.serialized
+    await page.locator('.app-bottom-nav').getByRole('button', { name: 'Planejamento PF' }).click()
+    const pfCleanupRow = page.locator('[data-testid="pf-expense-row"]').filter({ hasText: pfExpenseDescription })
+    await expect(pfCleanupRow).toHaveCount(1)
+    await pfCleanupRow.getByRole('button', { name: 'Excluir', exact: true }).click()
+    await expect(pfCleanupRow).toHaveCount(0)
+    await settleQaStorage(page)
+
+    const beforeInvalid = await readVaultSnapshotMetadata(page)
+    const keyringBeforeInvalid = beforeInvalid.keyringSerialized
     const corrupted = JSON.parse(JSON.stringify(encryptedEnvelope))
     corrupted.integrity.value = '0'.repeat(64)
     const corruptBuffer = Buffer.from(JSON.stringify(corrupted))
@@ -691,11 +779,24 @@ test.describe('E2E QA — conta isolada (operações sintéticas)', () => {
     await expect.poll(() => promptCount, { timeout: 10_000 }).toBe(4)
     await expect(page.getByText(/Backup corrompido|integridade/i)).toBeVisible({ timeout: 15_000 })
     const afterInvalid = await readVaultSnapshotMetadata(page)
-    expect(afterInvalid.serialized).toBe(beforeInvalid)
+    // Background vault persistence can advance the revision and re-encrypt the
+    // same cache with a fresh AES-GCM IV while the invalid backup is rejected.
+    // The rejection must preserve the keyring and the visible financial state.
+    expect(afterInvalid.keyringSerialized).toBe(keyringBeforeInvalid)
+    expect(afterInvalid).toMatchObject({ schemaVersion: 1, hasKeyring: true, hasCache: true, hasQueue: false })
+    expect(afterInvalid.serialized).not.toContain(marker)
+    expect(afterInvalid.serialized).not.toContain(fiscal.numeroNota)
+    expect(afterInvalid.serialized).not.toContain(pfExpenseDescription)
 
     await page.getByRole('dialog').getByRole('button', { name: '✕' }).click()
+    await page.locator('.app-bottom-nav').getByRole('button', { name: 'Planejamento PF' }).click()
+    const pfAfterInvalid = page.locator('[data-testid="pf-expense-row"]').filter({ hasText: pfExpenseDescription })
+    await expect(pfAfterInvalid).toHaveCount(0)
     await openTransactions(page)
     const finalCard = page.locator('[data-testid="transaction-card"]').filter({ hasText: transactionName })
+    await expect(finalCard).toHaveCount(1)
+    await expect(finalCard).toContainText(fiscal.numeroNota)
+    await expect(finalCard).toContainText(fiscal.descricaoServico)
     await openCardActions(page, finalCard)
     await finalCard.getByRole('button', { name: /Excluir/i }).click()
     await expect(page.getByText(transactionName, { exact: true })).toHaveCount(0)

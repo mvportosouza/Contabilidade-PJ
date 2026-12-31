@@ -6,7 +6,7 @@ import { useLocalVaultControls } from "../lib/localVaultContext";
 import { normalizeExpenseCategory, normalizeExpenseTransaction, normalizeExpenseFavorite } from "../lib/expenseCategories";
 import { updatePassword, deleteAccount } from "../lib/auth";
 import { ACCOUNTING_PL_BY_MONTH, COMPANY_ACTIVITY_START_DATE, reconcileLegacyAccountingPL, reconcileNoopManualPLOverrides } from "../lib/accounting";
-import { BACKUP_VERSION, MAX_BACKUP_BYTES, cryptoId, formatCnpj, isValidCnpj, isValidCpf, normalizeBackup, normalizeCnpj, normalizeDateOnly, normalizeEmpresa, normalizeMonthKey, normalizeSocio } from "../lib/validators";
+import { BACKUP_VERSION, MAX_BACKUP_BYTES, cryptoId, formatCnpj, isValidCnpj, isValidCpf, normalizeBackup, resolveBackupPFDeductions, normalizeCnpj, normalizeDateOnly, normalizeEmpresa, normalizeMonthKey, normalizeSocio } from "../lib/validators";
 import { calculateMonthlyDividends, distributionObservation, updateDistributionCompanyData, withCalculatedDividendHistory } from "../lib/dividends";
 import { calculateMonthlyFinance } from "../lib/finance";
 import {
@@ -48,7 +48,7 @@ function proLaboreObservation(data, partnerName) {
   return `Pró-Labore — ${partnerName} — referente ao mês de ${MONTHS[month - 1]} ${year}`;
 }
 function createBlankEmpresa() {
-  return { cnpj:"", inscricaoMunicipal:"", razaoSocial:"", dataAbertura:"", endereco:"", cep:"", email:"", telefone:"" };
+  return { cnpj:"", inscricaoMunicipal:"", razaoSocial:"", dataAbertura:"", endereco:"", cep:"", email:"", telefone:"", regimeTributario:"simples_puro" };
 }
 
 function App() {
@@ -190,7 +190,12 @@ function App() {
     }),
     [txs,dasPaidMap,effectivePlMap],
   );
-  const taxOptions = { dasPaidMap:effectiveDasPaidMap, activityStartDate:COMPANY_ACTIVITY_START_DATE };
+  const taxOptions = {
+    dasPaidMap:effectiveDasPaidMap,
+    activityStartDate:COMPANY_ACTIVITY_START_DATE,
+    regimeTributario:empresa?.regimeTributario || "simples_puro",
+    cbsIbsRegime:empresa?.regimeTributario === "simples_hibrido" ? "regular" : "simples",
+  };
   const tributacao = calcTributacao(txs, effectivePlMap, year, month, receitas, taxOptions);
   const {
     rbt12,
@@ -223,18 +228,18 @@ function App() {
 
 
 
-  const INSS = calcINSS(PLef);
+  const INSS = calcINSS(PLef, { year });
 
   const CTB = Object.prototype.hasOwnProperty.call(ctbMap, plKey)
     ? Math.max(0, Number(ctbMap[plKey]) || 0)
     : 0;
 
-  const IRRFautoData = calcIRRF(PLef, { inss: INSS });
+  const IRRFautoData = calcIRRF(PLef, { inss: INSS, year });
   const IRRFauto = IRRFautoData.valor;
   // O IR é sempre calculado pelo motor a partir do pró-labore e do INSS.
   const IRRFef = IRRFauto;
 
-  const totalObrig = DAS + INSS + CTB + IRRFef;
+  const totalObrig = DAS == null ? null : DAS + INSS + CTB + IRRFef;
 
   // Saldo atual parte do saldo bancário informado no dia 01 do mês selecionado
   // e soma o resultado dos lançamentos do próprio mês. O saldo informado é
@@ -762,7 +767,7 @@ const handleSubmit=async()=>{
     return first;
   };
 
-  const buildBackup=()=>normalizeBackup({
+  const buildBackup=(pfDeductions=[])=>normalizeBackup({
     version:BACKUP_VERSION,
     schema:"contabilidade-pj-backup",
     txs,
@@ -774,6 +779,7 @@ const handleSubmit=async()=>{
     ctbMap,
     irrfMap,
     pfOtherIncomeMap,
+    pfDeductions,
     saldoMap:saldoDia01Map,
     dasPaidMap,
     exportedAt:new Date().toISOString(),
@@ -786,7 +792,8 @@ const handleSubmit=async()=>{
       );
       if(password===null) return;
 
-      const backup=buildBackup();
+      const pfDeductions=await sGet("pj_pf_despesas")||[];
+      const backup=buildBackup(pfDeductions);
       const plaintextSize=textEncoder.encode(JSON.stringify(backup)).byteLength;
       if(plaintextSize>MAX_BACKUP_BYTES) throw new Error("O backup excede o limite de 5 MB.");
       const encrypted=await encryptBackup(backup,password);
@@ -839,9 +846,15 @@ const handleSubmit=async()=>{
         backupData=parsed;
       }
 
+      // Backups created before v12 never contained PF deductions. Preserve the
+      // current local collection when importing them; absence is not an instruction
+      // to erase data created after the old backup. A v12 empty array is explicit.
+      const existingPFDeductions = await sGet("pj_pf_despesas") || [];
+
       // Strict validation happens before any write, including type checks,
       // version/schema checks, unknown-field checks and collection limits.
       const d=normalizeBackup(backupData);
+      const pfDeductionsData = resolveBackupPFDeductions(backupData, d, existingPFDeductions);
       const {txs:txData,favs:favData,socios:socioData,empresa:empresaData,plMap:plData,plManual:manualData,ctbMap:ctbData,irrfMap:irrfData,pfOtherIncomeMap:pfOtherData,saldoMap:saldoData,dasPaidMap:dasPaidData}=d;
       const payrollInputs={...ACCOUNTING_PL_BY_MONTH,...manualData};
       const dasFromTransactions=deriveDASPaidMapFromTransactions(txData,dasPaidData,payrollInputs,{
@@ -861,6 +874,7 @@ const handleSubmit=async()=>{
         pj_ctb:ctbData,
         pj_irrf:irrfData,
         pj_pf_outros:pfOtherData,
+        pj_pf_despesas:pfDeductionsData,
         pj_saldos:saldoData,
         pj_das_paid:dasPaidData,
       });
@@ -872,6 +886,7 @@ const handleSubmit=async()=>{
       setCtbMap(ctbData);
       setIrrfMap(irrfData);
       setPfOtherIncomeMap(pfOtherData);
+      window.dispatchEvent(new CustomEvent("pj-pf-deductions-restored",{detail:pfDeductionsData}));
       setSaldoDia01Map(saldoData);
       setDasPaidMap(dasPaidData);
       setPlManual(manualData);
@@ -968,7 +983,8 @@ const handleSubmit=async()=>{
             contasPagar={getPreviousMonthPayables({
               txs, effectivePlMap, plManualMap:plManual, accountingPlMap:ACCOUNTING_PL_BY_MONTH,
               ctbMap, year, month, calcTributacao, calcIRRF,
-              dasPaidMap:effectiveDasPaidMap, activityStartDate:COMPANY_ACTIVITY_START_DATE
+              dasPaidMap:effectiveDasPaidMap, activityStartDate:COMPANY_ACTIVITY_START_DATE,
+              regimeTributario:empresa?.regimeTributario || "simples_puro"
             })}
           />
         )}
@@ -1341,11 +1357,16 @@ const handleSubmit=async()=>{
             <div style={{paddingBottom:14}}>
               <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:6}}>
                 <div><p style={{margin:0,fontSize:13,fontWeight:"600",color:C.text}}>DAS — Simples Nacional</p><p style={{margin:"2px 0 0",fontSize:11,color:C.muted}}>Alíquota efetiva: {(aliq*100).toFixed(2)}% (Anexo {anexo})</p></div>
-                <p style={{margin:0,fontSize:16,fontWeight:"bold",color:"#E67E22"}}>{fmtMoney(DAS)}</p>
+                <p style={{margin:0,fontSize:16,fontWeight:"bold",color:"#E67E22"}}>{DAS == null ? "—" : fmtMoney(DAS)}</p>
               </div>
               <div style={{background:"#FFFBF0",borderRadius:10,padding:"8px 12px",border:"1px solid #F0E0A0"}}>
                 <p style={{margin:0,fontSize:11,color:"#7A5800",lineHeight:1.5}}>📊 RBT12 considerado: <b>{fmtMoney(rbt12)}</b>{mesesR<13&&<span><br/>📈 Regra de início de atividade · {mesesR} {mesesR===1?"mês":"meses"}</span>}</p>
               </div>
+              {tributacao.cbsIbsRegime === "regular" && tributacao.cbsIbsCollectionActive && !tributacao.cbsIbsCalculationAvailable && (
+                <p style={{margin:"8px 0 0",fontSize:11,color:"#8A641F",lineHeight:1.5}}>
+                  Regime híbrido selecionado. O valor final de DAS + CBS/IBS não está disponível porque ainda faltam bases, alíquotas e créditos da operação. O aplicativo não exibirá um valor incompleto.
+                </p>
+              )}
             </div>
             <Div/>
             <div style={{paddingBottom:14}}>
@@ -1387,7 +1408,7 @@ const handleSubmit=async()=>{
             <Div/>
             <div style={{paddingTop:14,display:"flex",justifyContent:"space-between",alignItems:"center"}}>
               <p style={{margin:0,fontSize:14,fontWeight:"700",color:C.text}}>Total de Obrigações</p>
-              <p style={{margin:0,fontSize:18,fontWeight:"bold",color:C.red}}>{fmtMoney(totalObrig)}</p>
+              <p style={{margin:0,fontSize:18,fontWeight:"bold",color:C.red}}>{totalObrig == null ? "Pendente de dados CBS/IBS" : fmtMoney(totalObrig)}</p>
             </div>
           </Card>
         </Modal>
@@ -1537,6 +1558,13 @@ const handleSubmit=async()=>{
             </Field>
             <Field label="Inscrição Municipal">
               <input value={empresaDraft.inscricaoMunicipal} onChange={e=>setEmpresaDraft(v=>({...v,inscricaoMunicipal:e.target.value}))} placeholder="Inscrição Municipal" style={iSt}/>
+            </Field>
+            <Field label="Modalidade de Tributação">
+              <select value={empresaDraft.regimeTributario || "simples_puro"} onChange={e=>setEmpresaDraft(v=>({...v,regimeTributario:e.target.value}))} style={iSt}>
+                <option value="simples_puro">Simples Nacional Puro</option>
+                <option value="simples_hibrido">Simples Nacional Híbrido (CBS/IBS pelo regime regular)</option>
+              </select>
+              <p style={{margin:"6px 0 0",fontSize:10,color:C.muted,lineHeight:1.45}}>O modo híbrido pressupõe opção formal já realizada na Receita Federal. Este campo apenas registra a modalidade e orienta as estimativas do aplicativo.</p>
             </Field>
             <Field label="Razão Social">
               <input value={empresaDraft.razaoSocial} onChange={e=>setEmpresaDraft(v=>({...v,razaoSocial:e.target.value}))} placeholder="Razão Social" style={iSt}/>

@@ -15,8 +15,10 @@ describe('validação e backup',()=>{
  it('normaliza os dados cadastrais da empresa e valida CNPJ e data',()=>{
    expect(normalizeEmpresa({cnpj:'12.ABC.345/01DE-35',razaoSocial:'  Empresa   Exemplo LTDA  ',dataAbertura:'2020-03-15'})).toEqual({
      cnpj:'12ABC34501DE35',inscricaoMunicipal:'',razaoSocial:'Empresa Exemplo LTDA',dataAbertura:'2020-03-15',
-     endereco:'',cep:'',email:'',telefone:''
+     endereco:'',cep:'',email:'',telefone:'',regimeTributario:'simples_puro'
    });
+   expect(normalizeEmpresa({regimeTributario:'simples_hibrido'}).regimeTributario).toBe('simples_hibrido');
+   expect(()=>normalizeEmpresa({regimeTributario:'lucro_real'})).toThrow(/Modalidade de tributação inválida/i);
    expect(()=>normalizeEmpresa({cnpj:'12ABC34501DE36'})).toThrow(/CNPJ.*inválido/i);
    expect(()=>normalizeEmpresa({dataAbertura:'2026-02-30'})).toThrow(/Data de Abertura inválida/i);
  });
@@ -225,7 +227,7 @@ describe('validação e backup',()=>{
      favs:[],
      darfReconciliationMap:{'2026-11':{guideInssAmount:593.47,guideIrrfAmount:147.68}},
    });
-   expect(backup.version).toBe(11);
+   expect(backup.version).toBe(12);
    expect(backup).not.toHaveProperty('darfReconciliationMap');
  });
 });

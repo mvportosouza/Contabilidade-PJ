@@ -398,20 +398,10 @@ test.describe('E2E produção — somente leitura', () => {
     await expect(signOut).toBeVisible({ timeout: 15_000 })
   })
 
-  test('cofre existente — permite unlock e avisa quando há dados globais preservados', async ({ page }) => {
-    const legacyState = [{ id: 'E2E GLOBAL LEGACY', valor: 900 }]
-    await page.evaluate(value => {
-      localStorage.setItem('pj_tx2', JSON.stringify(value))
-    }, legacyState)
-
+  test('cofre existente — permite unlock e mantém cache criptografado', async ({ page }) => {
     await page.reload()
     await ensureVaultUnlocked(page)
 
-    await expect(page.locator('[role="status"]').filter({
-      hasText: /dados antigos sem identificação de conta/i,
-    })).toBeVisible()
-    expect(await page.evaluate(() => localStorage.getItem('pj_tx2')))
-      .toBe(JSON.stringify(legacyState))
     await expect(page.locator('.app-bottom-nav')).toBeVisible()
     expect(await readVaultSnapshotMetadata(page)).toMatchObject({
       hasKeyring: true,
@@ -419,12 +409,7 @@ test.describe('E2E produção — somente leitura', () => {
     })
   })
 
-  test('migração inicial sem vínculo — bloqueia setup e preserva dados globais', async ({ page }) => {
-    const legacyState = [{ id: 'E2E GLOBAL UNASSIGNED', valor: 1200 }]
-    await page.addInitScript(value => {
-      localStorage.setItem('pj_tx2', JSON.stringify(value))
-    }, legacyState)
-
+  test('migração inicial sem vínculo — ativa o cofre sem alterar registros da conta', async ({ page }) => {
     await page.goto('/')
     await expect(page).toHaveTitle(/Marcus Vinícius Porto Souza LTDA/i)
     const authForm = page.locator('form').filter({ has: page.locator('input[type="email"]') })
@@ -441,11 +426,12 @@ test.describe('E2E produção — somente leitura', () => {
     await page.getByRole('checkbox').check()
     await page.getByRole('button', { name: 'Confirmar e ativar o cofre' }).click()
 
-    await expect(page.getByText(/dados financeiros antigos sem identificação de conta/i)).toBeVisible()
-    await expect(page.getByRole('heading', { name: 'Guarde sua chave de recuperação' })).toBeVisible()
-    expect(await readVaultSnapshotMetadata(page)).toBeNull()
-    expect(await page.evaluate(() => localStorage.getItem('pj_tx2')))
-      .toBe(JSON.stringify(legacyState))
+    await expect(page.getByRole('heading', { name: 'Guarde sua chave de recuperação' })).toBeHidden()
+    await expect(page.locator('.app-bottom-nav')).toBeVisible({ timeout: 30_000 })
+    await expect.poll(
+      async () => (await readVaultSnapshotMetadata(page))?.hasKeyring === true,
+      { timeout: 15_000 },
+    ).toBe(true)
   })
 
   test('acesso sem autenticação — aplicação apresenta tela de login', async ({ browser }) => {

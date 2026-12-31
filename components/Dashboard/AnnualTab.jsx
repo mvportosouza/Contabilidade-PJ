@@ -23,7 +23,11 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
   const [chartInfo,setChartInfo]=useState(null);
   const [dreExpanded,setDreExpanded]=useState(false);
   const [otherDraft,setOtherDraft]=useState({descricao:"",valor:"",irrf:"",irrfExclusive:"",incluirBase:true,tributavel:true});
-  const data=getAnnualStatistics(txs,plMap,irrfMap,year,calcIRRF,calcTributacao)
+  const taxOptions = {
+    regimeTributario: empresa?.regimeTributario || "simples_puro",
+    cbsIbsRegime: empresa?.regimeTributario === "simples_hibrido" ? "regular" : "simples",
+  };
+  const data=getAnnualStatistics(txs,plMap,irrfMap,year,calcIRRF,calcTributacao,calcINSS,taxOptions)
     .map((row,i)=>({...row,mes:MS[i]}));
   const quarterlyDre = getQuarterlyManagementDre(data);
 
@@ -32,10 +36,10 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
   const annualIrrfPf=Array.from({length:12},(_,i)=>{
     const key=`${year}-${String(i+1).padStart(2,"0")}`;
     const pl=Number(plMap?.[key]||0);
-    const inss=typeof calcINSS==="function"?calcINSS(pl):pl*0.11;
+    const inss=typeof calcINSS==="function"?calcINSS(pl,{year}):pl*0.11;
     return Object.prototype.hasOwnProperty.call(irrfMap||{},key) && Number(irrfMap[key])>0
       ? Number(irrfMap[key])
-      : (typeof calcIRRF==="function" ? Number(calcIRRF(pl,{inss})?.valor||0) : 0);
+      : (typeof calcIRRF==="function" ? Number(calcIRRF(pl,{inss,year})?.valor||0) : 0);
   }).reduce((sum,v)=>sum+Math.max(0,v),0);
 
   const highIncome=calculateHighIncomeEstimate({
@@ -43,7 +47,7 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
     plMap,
     year,
     otherIncome,
-    calcINSS,
+    calcINSS:(pl)=>calcINSS(pl,{year}),
     irrfPf:annualIrrfPf,
   });
 
@@ -81,6 +85,10 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
   const withMovingAverage=(rows,key)=>{
     let values=[];
     return rows.map((row)=>{
+      if (row[key] == null) {
+        values = [];
+        return {...row,mediaMovel:null};
+      }
       values=[...values,Number(row[key]||0)].slice(-3);
       return {...row,mediaMovel:values.reduce((sum,v)=>sum+v,0)/values.length};
     });
@@ -174,25 +182,33 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
     if(ch.key==="evolucao") chartData=active.map((d,i)=>({...d,evolucao:i===0?0:d.receita-active[i-1].receita}));
     chartData=withMovingAverage(chartData,ch.key);
 
-    const total=ch.key==="evolucao"
-      ? chartData.reduce((s,d)=>s+d.evolucao,0)
-      : chartData.reduce((s,d)=>s+Number(d[ch.key]||0),0);
+    const chartUnavailable = chartData.some(row => row[ch.key] == null
+      || (ch.ratioNumerator && row[ch.ratioNumerator] == null));
+    const total=chartUnavailable
+      ? null
+      : ch.key==="evolucao"
+        ? chartData.reduce((s,d)=>s+d.evolucao,0)
+        : chartData.reduce((s,d)=>s+Number(d[ch.key]||0),0);
     const ratioRevenueTotal=active.reduce((sum,row)=>sum+Number(row.receita||0),0);
-    const ratioNumeratorTotal=ch.ratioNumerator
+    const ratioNumeratorTotal=ch.ratioNumerator && !chartUnavailable
       ? active.reduce((sum,row)=>sum+Number(row[ch.ratioNumerator]||0),0)
       : 0;
-    const avg=ch.ratioNumerator
-      ? ratioRevenueTotal>0 ? (ratioNumeratorTotal/ratioRevenueTotal)*100 : 0
-      : ch.format==="percent"
-        ? chartData.length?chartData.reduce((s,d)=>s+Number(d[ch.key]||0),0)/chartData.length:0
-        : ch.key==="mediaReceitaAcumulada"
-        ? (active[active.length-1]?.mediaReceitaAcumulada || 0)
-        : chartData.length?total/chartData.length:0;
-    const headlineValue=ch.key==="mediaReceitaAcumulada"
-      ? fmtBRL(avg)
-      : ch.format==="percent"
-        ? pct(avg)
-        : fmtBRL(total);
+    const avg=chartUnavailable
+      ? null
+      : ch.ratioNumerator
+        ? ratioRevenueTotal>0 ? (ratioNumeratorTotal/ratioRevenueTotal)*100 : 0
+        : ch.format==="percent"
+          ? chartData.length?chartData.reduce((s,d)=>s+Number(d[ch.key]||0),0)/chartData.length:0
+          : ch.key==="mediaReceitaAcumulada"
+            ? (active[active.length-1]?.mediaReceitaAcumulada || 0)
+            : chartData.length?total/chartData.length:0;
+    const headlineValue=chartUnavailable
+      ? "N/D"
+      : ch.key==="mediaReceitaAcumulada"
+        ? fmtBRL(avg)
+        : ch.format==="percent"
+          ? pct(avg)
+          : fmtBRL(total);
 
     return (
       <div key={ch.key} style={{background:"white",borderRadius:18,padding:"18px",marginBottom:12,boxShadow:"0 2px 16px rgba(0,0,0,0.06)"}}>
@@ -208,7 +224,9 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
             {ch.key==="evolucao" && <p style={{margin:"2px 0 0",fontSize:10,color:C.muted}}>Variação acumulada</p>}
           </div>
         </div>
-        <ResponsiveContainer width="100%" height={180}>
+        {chartUnavailable
+          ? <p style={{margin:"20px 0",fontSize:11,color:C.muted,lineHeight:1.5}}>Indicador indisponível enquanto faltarem bases, alíquotas e créditos específicos de CBS/IBS do regime híbrido.</p>
+          : <ResponsiveContainer width="100%" height={180}>
           <ComposedChart data={chartData} margin={{top:8,right:8,left:-8,bottom:0}}>
             <CartesianGrid strokeDasharray="3 3" stroke="#F0EBE3" vertical={false}/>
             <XAxis dataKey="mes" tick={{fontSize:10,fill:C.muted}} axisLine={false} tickLine={false}/>
@@ -244,8 +262,8 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
             />
             <Line type="monotone" dataKey="mediaMovel" stroke="#6C7A89" strokeWidth={2} dot={false} activeDot={{r:3}}/>
           </ComposedChart>
-        </ResponsiveContainer>
-        {ch.clickTax && <p style={{margin:"8px 0 0",fontSize:10,color:"#AAA"}}>Toque em uma barra para ver DAS + INSS + IRRF PF.</p>}
+        </ResponsiveContainer>}
+        {ch.clickTax && !chartUnavailable && <p style={{margin:"8px 0 0",fontSize:10,color:"#AAA"}}>Toque em uma barra para ver DAS + INSS + IRRF PF.</p>}
       </div>
     );
   };
@@ -297,7 +315,7 @@ export function AnualTab({txs,plMap,irrfMap,year,C,fmtBRL,calcIRRF,calcTributaca
                   </td>
                   {quarterlyDre.periods.map((period,i)=>(
                     <td key={period.key} style={{padding:"8px 7px",textAlign:"right",whiteSpace:"nowrap",color:row.unavailable?C.muted:row.kind==="total"?C.navyMid:C.text,fontWeight:row.kind==="total"||row.kind==="subtotal"?"bold":"normal"}}>
-                      {row.unavailable?"N/D":fmtBRL(row.values[i]||0)}
+                      {row.unavailable || row.values[i] == null ? "N/D" : fmtBRL(row.values[i])}
                     </td>
                   ))}
                 </tr>

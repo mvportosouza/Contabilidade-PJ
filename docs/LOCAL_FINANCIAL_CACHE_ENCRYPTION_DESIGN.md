@@ -292,9 +292,9 @@ Esta etapa ainda não altera `lib/storage.js`, `AuthGate`, localStorage, Indexed
 Foi preparada uma camada isolada de persistência, ainda sem conectar o fluxo financeiro de `lib/storage.js`:
 
 - `lib/localVaultIndexedDb.js`: um único registro por usuário no IndexedDB contém keyring, envelope do cache e envelope da fila. O commit usa uma única transação `readwrite` e uma única operação `put`, evitando snapshots parciais entre cache e fila.
-- `lib/localVaultMigration.js`: lê apenas as chaves versionadas e vinculadas ao usuário (cache v2/v3 e fila v1/v2), prioriza a fila pendente, reconstrói fila quando o cache está `dirty` e a fila foi perdida, cifra com AAD separado por tipo de registro, grava em IndexedDB, lê de volta e descriptografa para conferir equivalência.
+- `lib/localVaultMigration.js`: migra cache/fila versionados vinculados ao usuário e também as chaves globais legadas. Para as chaves globais, consulta primeiro o estado remoto da conta autenticada; combina lançamentos, favoritos e sócios por ID, preserva o registro atual da conta em colisões, combina mapas por chave com prioridade para a conta e preenche somente campos cadastrais vazios. O resultado é persistido como cache/fila criptografados com a revisão remota correta.
 - As chaves antigas só são removidas depois da conferência. Falha na transação ou no read-back mantém as cópias antigas. Se uma limpeza antiga falhar após o commit criptografado verificado, o novo registro é mantido e a próxima execução repete a verificação antes de tentar finalizar a limpeza.
-- Chaves globais sem identificação de usuário (como `pj_app_state_cache_v1`) não são removidas nem migradas automaticamente, para evitar atribuir dados de uma pessoa a outra.
+- Chaves globais sem `userId` são atribuídas ao usuário Supabase autenticado somente após uma leitura bem-sucedida do estado remoto dessa mesma conta. A associação e o merge são automáticos, sem tela de revisão ou confirmação manual. O snapshot e a fila são cifrados com AAD por tipo, relidos e descriptografados antes da remoção das origens em texto claro.
 - `lib/localVaultSession.js`: mantém a DEK exclusivamente em memória, restringe o acesso ao mesmo `userId`, bloqueia ao trocar de usuário e renova o timeout de inatividade de 30 minutos. Logout/lock descarta a referência da chave sem apagar ciphertexts.
 - Testes cobrem gravação/leitura, isolamento por usuário, prioridade da fila, reconstrução de fila perdida, migração idempotente e falha da transação sem apagar dados de origem; também cobrem timeout e troca de usuário.
 
@@ -322,8 +322,8 @@ Esta etapa prepara a primeira integração funcional em branch isolada; não est
 
 ### Legado e atribuição
 - Cache/fila versionados e vinculados ao userId são migrados e conferidos antes da remoção.
-- No primeiro setup, chaves globais antigas sem userId (`pj_tx2`, `pj_empresa`, `pj_app_state_cache_v1` e outras) interrompem a migração e permanecem intactas. Não serão atribuídas automaticamente à conta conectada, pois podem pertencer a uma sessão/conta anterior.
-- Se já existir um snapshot criptografado íntegro, a presença de chaves globais sem userId não bloqueia o desbloqueio: a interface avisa e preserva essas chaves para revisão. Antes disso, cache/fila versionados são comparados ao snapshot; divergência ou formato inválido continua bloqueando o unlock para não ocultar alterações financeiras não sincronizadas.
+- No primeiro setup ou em um desbloqueio posterior, chaves globais antigas sem `userId` (`pj_tx2`, `pj_empresa`, `pj_app_state_cache_v1` e outras) são combinadas automaticamente com o estado da conta autenticada. A leitura remota é obrigatória quando não há base local pendente; sem conexão e sem uma revisão remota conhecida, as origens ficam intactas e a próxima tentativa de desbloqueio repete o processo automaticamente. Registros com ID repetido não são duplicados: prevalece o registro já pertencente à conta. O conteúdo antigo que não colide é incorporado.
+- Se já existir um snapshot criptografado íntegro, as chaves globais são incorporadas na mesma operação transacional com revisão otimista do IndexedDB; a fila resultante é sincronizada pelo fluxo normal da aplicação. Se a origem mudar em outra aba, a migração não apaga a versão nova e tenta novamente no próximo desbloqueio.
 - Caso uma cópia versionada restante divirja do snapshot criptografado em uma tentativa repetida, a migração interrompe a limpeza e preserva a cópia divergente para revisão.
 
 ### CSP
