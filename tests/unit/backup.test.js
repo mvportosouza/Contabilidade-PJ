@@ -166,6 +166,27 @@ describe('migração entre versões de backup', () => {
     expect(restored.pfDeductions).toEqual(pfDeductions);
   });
 
+  it('round-trips the legal dependent count inside the existing PF income map', () => {
+    const current = backup({
+      pfOtherIncomeMap: {
+        '2026': {
+          descricao: 'Aluguel',
+          valor: 12000,
+          irrf: 0,
+          irrfExclusive: 0,
+          incluirBase: true,
+          tributavel: true,
+          dependentesQuantidade: 2,
+        },
+      },
+    });
+    const imported = normalizeBackup(current);
+    expect(imported.pfOtherIncomeMap['2026'].dependentesQuantidade).toBe(2);
+    expect(() => normalizeBackup(backup({
+      pfOtherIncomeMap: { '2026': { dependentesQuantidade: 31 } },
+    }))).toThrow(/quantidade de dependentes inválida/i);
+  });
+
   it('imports v11 backups without PF expenses as an empty PF list', () => {
     const legacy = backup({ version: 11 });
     delete legacy.pfDeductions;
