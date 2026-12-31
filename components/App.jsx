@@ -1006,7 +1006,7 @@ const handleSubmit=async()=>{
           <AnualTab txs={txs} plMap={effectivePlMap} irrfMap={irrfMap} year={year} C={C} fmtBRL={fmtMoney} calcIRRF={calcIRRF} calcTributacao={calcTributacao} calcINSS={calcINSS} pfOtherIncomeMap={pfOtherIncomeMap} savePfOtherIncome={savePfOtherIncome} empresa={empresa} socios={socios}/>
         )}
 
-        {tab==="planejamentoPF" && <PlanejamentoPF year={year} month={month} C={C} txs={txs} plMap={effectivePlMap} irrfMap={irrfMap} pfOtherIncomeMap={pfOtherIncomeMap} calcINSS={calcINSS} calcIRRF={calcIRRF} />}
+        {tab==="planejamentoPF" && <PlanejamentoPF year={year} month={month} C={C} txs={txs} plMap={effectivePlMap} irrfMap={irrfMap} pfOtherIncomeMap={pfOtherIncomeMap} savePfOtherIncome={savePfOtherIncome} calcINSS={calcINSS} calcIRRF={calcIRRF} />}
 
         {tab==="estatistica" && (
           <StatTab
