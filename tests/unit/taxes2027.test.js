@@ -27,6 +27,10 @@ describe('Motor tributário 2027 — tabelas do Simples Nacional', () => {
     expect(fatorRPolicy(2027, 0).shiftedWindow).toBe(false);
     expect(fatorRPolicy(2027, 1).shiftedWindow).toBe(false);
     expect(fatorRPolicy(2027, 2).shiftedWindow).toBe(true);
+    expect(fatorRPolicy(2027, 0).fixedStartupFactor).toBe(true);
+    expect(fatorRPolicy(2027, 1).fixedStartupFactor).toBe(true);
+    expect(fatorRPolicy(2027, 2).fixedStartupFactor).toBe(true);
+    expect(fatorRPolicy(2026, 11).fixedStartupFactor).toBe(false);
     expect(old.official).toBe(true);
     expect(old.III[0].aliquotaNominal).toBe(0.06);
     expect(current).toMatchObject({ referenceYear: 2027, official: true });
