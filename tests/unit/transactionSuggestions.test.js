@@ -198,6 +198,7 @@ describe("getLaunchSuggestion", () => {
     expect(suggestion.amount).toBe(0);
     expect(suggestion.hint).toContain("Saldo restante sugerido: R$ 0,00");
   });
+
   it("calculates the monthly pró-labore amount still missing using only expenses from the selected competence", () => {
     const progress = getMonthlyProLaboreProgress({
       year: 2026,
