@@ -459,10 +459,6 @@ describe('Fator R no início de atividade a partir de 2027', () => {
       '2026-09': 6250.44,
       '2026-10': 8140.72,
     };
-    const octoberTax = calcTributacao(txs, pl, 2026, 9, 29074, {
-      activityStartDate: '2026-04-01',
-    });
-    const legacyOctoberCpp = Number((29074 * octoberTax.aliquota * octoberTax.cppPartilha).toFixed(2));
     const base = calcFatorR(txs, pl, 2027, 1, {
       activityStartDate: '2026-04-01',
       dasPaidMap: {},
