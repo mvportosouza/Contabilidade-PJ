@@ -166,6 +166,28 @@ describe('migração entre versões de backup', () => {
     expect(restored.pfDeductions).toEqual(pfDeductions);
   });
 
+  it('preserves PF beneficiary identity and legal basis in v12 backup round-trip', () => {
+    const pfDeductions = [{
+      id: 'pf-education-beneficiary',
+      data: '2026-03-10',
+      categoria: 'Educação',
+      descricao: 'Mensalidade escolar',
+      valor: 5000,
+      beneficiario: 'Dependente',
+      beneficiarioNome: 'Maria Souza',
+      fundamentoLegal: '',
+      comprovante: 'Sim',
+      reembolso: 0,
+      prestador: 'Escola Exemplo',
+      documento: '12345678000199',
+    }];
+    const imported = normalizeBackup(backup({ pfDeductions }));
+    expect(imported.pfDeductions[0]).toMatchObject({
+      beneficiarioNome: 'Maria Souza',
+      fundamentoLegal: '',
+    });
+  });
+
   it('round-trips the legal dependent count inside the existing PF income map', () => {
     const current = backup({
       pfOtherIncomeMap: {
