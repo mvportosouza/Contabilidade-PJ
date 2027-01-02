@@ -1,5 +1,6 @@
 import { sSet } from "../lib/storage";
-import { calcINSS, calcIRRF, calcRecommendedPL, calculateProLaboreMap, getSalarioMinimo } from "../lib/taxes";
+import { calcINSS, calcIRRF, calcRecommendedPL, getSalarioMinimo } from "../lib/taxes";
+import { reconcileProLaboreAndDAS } from "../lib/dasPayments";
 import { calculateCompetenceDarf, getObligationPaymentStatus } from "../lib/payables";
 
 /* ─── Logo ─────────────────────────────────────── */
@@ -88,12 +89,17 @@ const storedMoneyInput = value => value ? fmtIn(String(Math.round(Number(value) 
 
 /* ─── Tax Calculations ───────────────────────────── */
 async function cascadePL(txs, manual = {}, { persist = true, ...taxOptions } = {}) {
-  const map = calculateProLaboreMap(txs, manual, taxOptions);
+  const { proLaboreMap } = reconcileProLaboreAndDAS(
+    txs,
+    taxOptions.dasPaidMap || {},
+    manual,
+    taxOptions,
+  );
 
   // Durante hidratação e cálculos de apresentação, o mapa é derivado em memória.
   // A persistência só ocorre quando a chamada vem de uma ação explícita.
-  if (persist) await sSet("pj_pl", map);
-  return map;
+  if (persist) await sSet("pj_pl", proLaboreMap);
+  return proLaboreMap;
 }
 
 /* ─── Ordenação estável ───────────────────────────── */
