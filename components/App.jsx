@@ -15,7 +15,7 @@ import {
   calcRecommendedPL,
   calcTributacao,
 } from "../lib/taxes";
-import { deriveDASPaidMapFromTransactions } from "../lib/dasPayments";
+import { deriveDASPaidMapFromTransactions, reconcileProLaboreAndDAS } from "../lib/dasPayments";
 import { getFixedExpenseObservation, getLaunchSuggestion, getMonthlyProLaboreProgress } from "../lib/transactionSuggestions";
 import {
   LOGO, MONTHS, TIPOS_DESP, TIPOS_REC, ESPS, SAL_MIN, C, iSt,
@@ -175,18 +175,23 @@ function App() {
     groups: dividendGroups,
   };
 
-  // Mapa efetivo do pró-labore: valores da contabilidade corrigem os meses
-  // informados, enquanto um override manual do usuário continua tendo prioridade.
-  const effectivePlMap = useMemo(
-    () => ({ ...plMap, ...ACCOUNTING_PL_BY_MONTH, ...plManual }),
-    [plMap,plManual],
+  // Recalcula a folha automática em sequência cronológica e reconcilia
+  // a CPP dos DAS pagos. pj_pl é apenas cache; somente valores contábeis
+  // e overrides manuais podem fixar uma competência histórica.
+  const payrollFixedMap = useMemo(
+    () => ({ ...ACCOUNTING_PL_BY_MONTH, ...plManual }),
+    [plManual],
   );
-  const effectiveDasPaidMap = useMemo(
-    () => deriveDASPaidMapFromTransactions(txs,dasPaidMap,effectivePlMap,{
+  const payrollReconciliation = useMemo(
+    () => reconcileProLaboreAndDAS(txs, dasPaidMap, payrollFixedMap, {
       activityStartDate:COMPANY_ACTIVITY_START_DATE,
+      regimeTributario:empresa?.regimeTributario || "simples_puro",
+      cbsIbsRegime:empresa?.regimeTributario === "simples_hibrido" ? "regular" : "simples",
     }),
-    [txs,dasPaidMap,effectivePlMap],
+    [txs,dasPaidMap,payrollFixedMap,empresa?.regimeTributario],
   );
+  const effectivePlMap = payrollReconciliation.proLaboreMap;
+  const effectiveDasPaidMap = payrollReconciliation.dasPaidMap;
   const taxOptions = {
     dasPaidMap:effectiveDasPaidMap,
     activityStartDate:COMPANY_ACTIVITY_START_DATE,
