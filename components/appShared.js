@@ -1,5 +1,5 @@
 import { sSet } from "../lib/storage";
-import { calcINSS, calcIRRF, calcRecommendedPL, getSalarioMinimo } from "../lib/taxes";
+import { calcINSS, calcIRRF, calcRecommendedPL, calculateProLaboreMap, getSalarioMinimo } from "../lib/taxes";
 import { calculateCompetenceDarf, getObligationPaymentStatus } from "../lib/payables";
 
 /* ─── Logo ─────────────────────────────────────── */
@@ -88,35 +88,7 @@ const storedMoneyInput = value => value ? fmtIn(String(Math.round(Number(value) 
 
 /* ─── Tax Calculations ───────────────────────────── */
 async function cascadePL(txs, manual = {}, { persist = true, ...taxOptions } = {}) {
-  const keys = new Set();
-
-  (txs || [])
-    .filter(t => t?.tipo === "receita" && t?.data)
-    .forEach(t => {
-      const d = new Date(t.data + "T12:00:00");
-      if (!Number.isNaN(d.getTime())) {
-        keys.add(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`);
-      }
-    });
-
-  Object.keys(manual || {}).forEach(key => keys.add(key));
-
-  const map = {};
-
-  for (const key of [...keys].sort()) {
-    if (manual?.[key] != null && Number.isFinite(Number(manual[key]))) {
-      map[key] = Math.max(0, Number(manual[key]));
-      continue;
-    }
-
-    const [y, ms] = key.split("-");
-    const yNum = Number(y);
-    const mNum = Number(ms) - 1;
-
-    if (!Number.isFinite(yNum) || !Number.isFinite(mNum)) continue;
-
-    map[key] = calcRecommendedPL(txs, map, yNum, mNum, taxOptions);
-  }
+  const map = calculateProLaboreMap(txs, manual, taxOptions);
 
   // Durante hidratação e cálculos de apresentação, o mapa é derivado em memória.
   // A persistência só ocorre quando a chamada vem de uma ação explícita.
