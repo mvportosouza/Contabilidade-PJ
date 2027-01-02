@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { calcDAS, calcIRRF, calcINSS, calcRBT12, calcRecommendedPL, calcTributacao, FATOR_R_MINIMO, SALARIO_MINIMO_2026, SALARIO_MINIMO_2027, INSS_TETO_2026 } from '../../lib/taxes'
-import { deriveDASPaidMapFromTransactions } from '../../lib/dasPayments'
+import { deriveDASPaidMapFromTransactions, reconcileProLaboreAndDAS } from '../../lib/dasPayments'
 import { calculateCompetenceDarf } from '../../lib/payables'
 
 const tx = (data, valor=10000, id=data) => ({ id, tipo:'receita', valor, data })
@@ -129,29 +129,21 @@ describe('Reconciliación Contabilizei — diciembre 2026', () => {
   };
 
   it('reproduces the December gross remuneration and combined DARF from Contabilizei', () => {
-    const dasPaidMap = deriveDASPaidMapFromTransactions(
+    const savedDasMap = {
+      '2026-09': { principalPaidAmount:1500.02, paid:true, status:'paid', paymentMonth:'2026-10', cppPartilha:0.434 },
+      '2026-10': { principalPaidAmount:2012.19, paid:true, status:'paid', paymentMonth:'2026-11', cppPartilha:0.434 },
+    };
+    const taxOptions = { activityStartDate:'2026-04-01' };
+    const reconciliation = reconcileProLaboreAndDAS(
       transactions,
-      {
-        '2026-09': { principalPaidAmount:1500.02, paid:true, status:'paid', paymentMonth:'2026-10', cppPartilha:0.434 },
-        '2026-10': { principalPaidAmount:2012.19, paid:true, status:'paid', paymentMonth:'2026-11', cppPartilha:0.434 },
-      },
-      effectivePlMap,
-      { activityStartDate:'2026-04-01' },
+      savedDasMap,
+      accountingPl,
+      taxOptions,
     );
+    const dasPaidMap = reconciliation.dasPaidMap;
+    const recalculatedPL = reconciliation.proLaboreMap;
     expect(dasPaidMap['2026-10']?.cppPartilha).toBe(0.434);
     expect(dasPaidMap['2026-10']?.anexo).toBe('III');
-    const taxOptions = { activityStartDate:'2026-04-01', dasPaidMap };
-    const recalculatedPL = { ...accountingPl };
-    for (let month = 7; month <= 11; month += 1) {
-      const key = `2026-${String(month + 1).padStart(2, '0')}`;
-      recalculatedPL[key] = calcRecommendedPL(
-        transactions,
-        recalculatedPL,
-        2026,
-        month,
-        taxOptions,
-      );
-    }
 
     const novemberPL = recalculatedPL['2026-11'];
     const proLabore = recalculatedPL['2026-12'];
@@ -167,7 +159,7 @@ describe('Reconciliación Contabilizei — diciembre 2026', () => {
       calcRecommendedPL,
       calcINSS,
       calcIRRF,
-      taxOptions,
+      taxOptions: { ...taxOptions, dasPaidMap },
     });
 
     expect(novemberPL).toBe(5395.17);
