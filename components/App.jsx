@@ -786,7 +786,7 @@ const handleSubmit=async()=>{
     favs,
     socios,
     empresa,
-    plMap,
+    plMap: effectivePlMap,
     plManual,
     ctbMap,
     irrfMap,
