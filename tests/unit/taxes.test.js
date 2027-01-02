@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { calcDAS, calcIRRF, calcINSS, calcRBT12, calcRecommendedPL, calcTributacao, FATOR_R_MINIMO, SALARIO_MINIMO_2026, SALARIO_MINIMO_2027, INSS_TETO_2026 } from '../../lib/taxes'
+import { deriveDASPaidMapFromTransactions } from '../../lib/dasPayments'
+import { calculateCompetenceDarf } from '../../lib/payables'
 
 const tx = (data, valor=10000, id=data) => ({ id, tipo:'receita', valor, data })
 const months = (y,m,count) => Array.from({length:count},(_,i)=>{ const d=new Date(y,m+i,15); return d.toISOString().slice(0,10) })
@@ -88,5 +90,81 @@ describe('fronteiras tributárias e arredondamento', () => {
     expect(calcINSS(123.41)).toBe(13.58);
     expect(calcDAS(120000, 10.85, { anexo: 'III' }).valor).toBe(0.65);
     expect(calcDAS(120000, 10.95, { anexo: 'III' }).valor).toBe(0.66);
+  });
+});
+
+
+describe('Reconciliación Contabilizei — diciembre 2026', () => {
+  const transactions = [
+    tx('2026-04-15',3500),
+    tx('2026-05-15',17408),
+    tx('2026-06-15',21100.90),
+    tx('2026-07-15',22380),
+    tx('2026-08-15',22658),
+    tx('2026-09-15',22323),
+    tx('2026-10-15',29074),
+    tx('2026-11-15',22387.35),
+    tx('2026-12-15',23795),
+    { tipo:'despesa', data:'2026-10-20', categoria:'DAS', nome:'DAS', valor:1500.02 },
+    { tipo:'despesa', data:'2026-11-19', categoria:'DAS', nome:'DAS', valor:2012.19 },
+    { tipo:'despesa', data:'2026-12-21', categoria:'DAS', nome:'DAS', valor:1624.48 },
+  ];
+
+  const effectivePlMap = {
+    '2026-04':1621,
+    '2026-05':4233.24,
+    '2026-06':5883.61,
+    '2026-07':6266.40,
+    '2026-08':6368.88,
+    '2026-09':6250.44,
+    '2026-10':8140.72,
+    '2026-11':5708.07,
+  };
+
+  const accountingPl = {
+    '2026-04':1621,
+    '2026-05':4233.24,
+    '2026-06':5883.61,
+    '2026-07':6266.40,
+  };
+
+  it('reproduces the December gross remuneration and combined DARF from Contabilizei', () => {
+    const dasPaidMap = deriveDASPaidMapFromTransactions(
+      transactions,
+      {
+        '2026-09': { principalPaidAmount:1500.02, paid:true, status:'paid', paymentMonth:'2026-10', cppPartilha:0.434 },
+        '2026-10': { principalPaidAmount:2012.19, paid:true, status:'paid', paymentMonth:'2026-11', cppPartilha:0.434 },
+      },
+      effectivePlMap,
+      { activityStartDate:'2026-04-01' },
+    );
+    const taxOptions = { activityStartDate:'2026-04-01', dasPaidMap };
+
+    const proLabore = calcRecommendedPL(transactions, effectivePlMap, 2026, 11, taxOptions);
+    const inss = calcINSS(proLabore, { year:2026 });
+    const irrf = calcIRRF(proLabore, { inss, year:2026 });
+    const darf = calculateCompetenceDarf({
+      transactions,
+      year:2026,
+      month:11,
+      effectivePlMap,
+      plManualMap:{},
+      accountingPlMap:accountingPl,
+      calcRecommendedPL,
+      calcINSS,
+      calcIRRF,
+      taxOptions,
+    });
+
+    expect(proLabore).toBe(5957.58);
+    expect(inss).toBe(655.33);
+    expect(irrf.valor).toBe(363.99);
+    expect(darf).toMatchObject({
+      competenceKey:'2026-12',
+      proLabore:5957.58,
+      inss:655.33,
+      irrf:363.99,
+      total:1019.32,
+    });
   });
 });
