@@ -15,7 +15,7 @@ import {
   calcRecommendedPL,
   calcTributacao,
 } from "../lib/taxes";
-import { deriveDASPaidMapFromTransactions, reconcileProLaboreAndDAS } from "../lib/dasPayments";
+import { reconcileProLaboreAndDAS } from "../lib/dasPayments";
 import { getFixedExpenseObservation, getLaunchSuggestion, getMonthlyProLaboreProgress } from "../lib/transactionSuggestions";
 import {
   LOGO, MONTHS, TIPOS_DESP, TIPOS_REC, ESPS, SAL_MIN, C, iSt,
