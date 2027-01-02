@@ -138,6 +138,8 @@ describe('Reconciliación Contabilizei — diciembre 2026', () => {
       effectivePlMap,
       { activityStartDate:'2026-04-01' },
     );
+    expect(dasPaidMap['2026-10']?.cppPartilha).toBe(0.434);
+    expect(dasPaidMap['2026-10']?.anexo).toBe('III');
     const taxOptions = { activityStartDate:'2026-04-01', dasPaidMap };
 
     const proLabore = calcRecommendedPL(transactions, effectivePlMap, 2026, 11, taxOptions);
