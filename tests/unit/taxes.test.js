@@ -141,8 +141,20 @@ describe('Reconciliación Contabilizei — diciembre 2026', () => {
     expect(dasPaidMap['2026-10']?.cppPartilha).toBe(0.434);
     expect(dasPaidMap['2026-10']?.anexo).toBe('III');
     const taxOptions = { activityStartDate:'2026-04-01', dasPaidMap };
+    const recalculatedPL = { ...accountingPl };
+    for (let month = 7; month <= 11; month += 1) {
+      const key = `2026-${String(month + 1).padStart(2, '0')}`;
+      recalculatedPL[key] = calcRecommendedPL(
+        transactions,
+        recalculatedPL,
+        2026,
+        month,
+        taxOptions,
+      );
+    }
 
-    const proLabore = calcRecommendedPL(transactions, effectivePlMap, 2026, 11, taxOptions);
+    const novemberPL = recalculatedPL['2026-11'];
+    const proLabore = recalculatedPL['2026-12'];
     const inss = calcINSS(proLabore, { year:2026 });
     const irrf = calcIRRF(proLabore, { inss, year:2026 });
     const darf = calculateCompetenceDarf({
@@ -158,6 +170,7 @@ describe('Reconciliación Contabilizei — diciembre 2026', () => {
       taxOptions,
     });
 
+    expect(novemberPL).toBe(5395.17);
     expect(proLabore).toBe(5957.58);
     expect(inss).toBe(655.33);
     expect(irrf.valor).toBe(363.99);
