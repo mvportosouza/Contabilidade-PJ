@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { calcRecommendedPL } from "../../lib/taxes";
+import { reconcileProLaboreAndDAS } from "../../lib/dasPayments";
 import { getFixedExpenseObservation, getLaunchSuggestion, getMonthlyProLaboreProgress } from "../../lib/transactionSuggestions";
 
 describe("getLaunchSuggestion", () => {
@@ -90,16 +91,28 @@ describe("getLaunchSuggestion", () => {
       // Simulates the stale value previously produced by cascadePL.
       "2026-12": 5994.58,
     };
+    const accountingPlMap = {
+      "2026-04": 1621,
+      "2026-05": 4233.24,
+      "2026-06": 5883.61,
+      "2026-07": 6266.40,
+    };
     const taxOptions = {
       activityStartDate: "2026-04-01",
       dasPaidMap: {},
     };
+    const payrollReconciliation = reconcileProLaboreAndDAS(
+      transactions,
+      {},
+      accountingPlMap,
+      taxOptions,
+    );
     const dashboardValue = calcRecommendedPL(
       transactions,
-      effectivePlMap,
+      payrollReconciliation.proLaboreMap,
       2026,
       11,
-      taxOptions,
+      { ...taxOptions, dasPaidMap: payrollReconciliation.dasPaidMap },
     );
 
     const suggestion = getLaunchSuggestion({
@@ -109,7 +122,7 @@ describe("getLaunchSuggestion", () => {
       transactions,
       effectivePlMap,
       plManualMap: {},
-      accountingPlMap: {},
+      accountingPlMap,
       taxOptions,
     });
 
