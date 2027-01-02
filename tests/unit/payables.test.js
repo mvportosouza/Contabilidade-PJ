@@ -77,10 +77,10 @@ describe("DARF por competência no Contas a Pagar", () => {
 
     expect(calcRecommendedPL).toHaveBeenCalledWith(
       [],
-      { "2026-11": 5708.07 },
+      {},
       2026,
       10,
-      {},
+      { dasPaidMap: {} },
     );
     expect(result).toMatchObject({
       competenceKey: "2026-11",
