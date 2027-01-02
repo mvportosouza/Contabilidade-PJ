@@ -135,12 +135,9 @@ function App() {
         : pm;
       // Referências históricas alimentam a FS12, mas não travam o campo como manual.
       setFavs(fv); setSocios(Array.isArray(storedSocios)?storedSocios:[]); setEmpresa(normalizedEmpresa); setEmpresaDraft(normalizedEmpresa); setCtbMap(ct); setIrrfMap(irrf); setPfOtherIncomeMap(pfOther); setSaldoDia01Map(saldoMap); setPlManual(pm); setDasPaidMap(dasPaid);
-      const dasFromTransactions=deriveDASPaidMapFromTransactions(t,dasPaid,payrollInputs,{
-        activityStartDate:COMPANY_ACTIVITY_START_DATE,
-      });
       const updated=await cascadePL(t,payrollInputs,{
         persist:false,
-        dasPaidMap:dasFromTransactions,
+        dasPaidMap:dasPaid,
         activityStartDate:COMPANY_ACTIVITY_START_DATE,
       });
       setTxs(t); setPlMap(updated);
@@ -276,11 +273,8 @@ function App() {
     setTxs(sorted); await sSet("pj_tx2",sorted);
     const freshM=await sGet("pj_plm")||{};
     const payrollInputs={...ACCOUNTING_PL_BY_MONTH,...freshM};
-    const dasFromTransactions=deriveDASPaidMapFromTransactions(sorted,dasPaidMap,payrollInputs,{
-      activityStartDate:COMPANY_ACTIVITY_START_DATE,
-    });
     const up=await cascadePL(sorted,payrollInputs,{
-      dasPaidMap:dasFromTransactions,
+      dasPaidMap,
       activityStartDate:COMPANY_ACTIVITY_START_DATE,
     });
     setPlMap(up);
@@ -325,7 +319,7 @@ function App() {
     setPlInputDirty(false);
     await sSet("pj_plm",next);
     const updated=await cascadePL(txs,{...ACCOUNTING_PL_BY_MONTH,...next},{
-      dasPaidMap:effectiveDasPaidMap,
+      dasPaidMap,
       activityStartDate:COMPANY_ACTIVITY_START_DATE,
     });
     setPlMap(updated);
@@ -340,7 +334,7 @@ function App() {
       const newManual={...plManual}; delete newManual[plKey];
       setPlManual(newManual); await sSet("pj_plm",newManual);
       setPlInputDirty(false);
-      const up=await cascadePL(txs,{...ACCOUNTING_PL_BY_MONTH,...newManual},{dasPaidMap:effectiveDasPaidMap,activityStartDate:COMPANY_ACTIVITY_START_DATE});
+      const up=await cascadePL(txs,{...ACCOUNTING_PL_BY_MONTH,...newManual},{dasPaidMap,activityStartDate:COMPANY_ACTIVITY_START_DATE});
       setPlMap(up); notify("Voltou ao valor automático/referência contábil.");
       return;
     }
@@ -351,7 +345,7 @@ function App() {
     setPlManual(newManual); await sSet("pj_plm",newManual);
     setPlInputDirty(false);
     const up=await cascadePL(txs,{...ACCOUNTING_PL_BY_MONTH,...newManual},{
-      dasPaidMap:effectiveDasPaidMap,
+      dasPaidMap,
       activityStartDate:COMPANY_ACTIVITY_START_DATE,
     });
     setPlMap(up);
@@ -870,10 +864,7 @@ const handleSubmit=async()=>{
       const pfDeductionsData = resolveBackupPFDeductions(backupData, d, existingPFDeductions);
       const {txs:txData,favs:favData,socios:socioData,empresa:empresaData,plMap:plData,plManual:manualData,ctbMap:ctbData,irrfMap:irrfData,pfOtherIncomeMap:pfOtherData,saldoMap:saldoData,dasPaidMap:dasPaidData}=d;
       const payrollInputs={...ACCOUNTING_PL_BY_MONTH,...manualData};
-      const dasFromTransactions=deriveDASPaidMapFromTransactions(txData,dasPaidData,payrollInputs,{
-        activityStartDate:COMPANY_ACTIVITY_START_DATE,
-      });
-      const up=await cascadePL(txData,payrollInputs,{persist:false,dasPaidMap:dasFromTransactions,activityStartDate:COMPANY_ACTIVITY_START_DATE});
+      const up=await cascadePL(txData,payrollInputs,{persist:false,dasPaidMap:dasPaidData,activityStartDate:COMPANY_ACTIVITY_START_DATE});
 
       // One storage transaction replaces the complete application state.
       // No individual backup field is persisted before this point.
